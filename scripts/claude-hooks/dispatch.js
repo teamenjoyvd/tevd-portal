@@ -84,7 +84,7 @@ function postWriteWarning(filePath, content) {
 function bashWarning(command) {
   const cmd = commandSkeleton(command);
   if (cmd.includes(PROD_REF) || /\bsupabase\s+db\s+push\b/.test(cmd)) {
-    return `WARNING: command may target a hosted Supabase project. Prod DDL (${PROD_REF}) goes exclusively through the gated migrate-prod workflow — never from a dev machine.`;
+    return `WARNING: command may target a hosted Supabase project. Prod DDL (${PROD_REF}) goes exclusively through the migrate-prod workflow (DEV first, then PROD, on merge to main) — never from a dev machine.`;
   }
   return null;
 }

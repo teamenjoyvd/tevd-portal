@@ -1,14 +1,23 @@
-# Gated prod migration (#570). On merge to main, applies pending migrations to
-# the production Supabase project via the CLI — the single schema_migrations
-# ledger writer. The `migrate` job waits at the GitHub `production` environment
-# gate (required reviewers); the ungated `detect` job skips the gate entirely
-# for merges that touch no migrations.
+# Automatic migrations on merge to main (#570, 2611-DEV-805). Three jobs, each
+# needing the one before, all on the same commit:
 #
-# Prerequisites (manual, one-time):
-#   - GitHub environment `production` with required reviewers
-#   - Secrets: SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD_PROD
+#   1. replay  every migration from scratch on a disposable local stack, plus
+#              schema lint and the ticketing SQL tests (same as the PR check)
+#   2. dev     apply to the DEV project, then prove its ledger holds every
+#              local migration
+#   3. prod    apply to the PROD project
+#
+# PROD is reached only when the same commit replayed cleanly AND landed on DEV.
+# There is no approval click: the `Production` environment keeps its
+# main-only branch policy and its secrets, and has no required reviewers.
+# The CLI is the single schema_migrations ledger writer on both projects.
+#
+# Prerequisites (one-time):
+#   - Secrets: SUPABASE_DB_PASSWORD_DEV, SUPABASE_DB_PASSWORD_PROD
 #   - Prod ledger audited/repaired per docs/runbooks/PROD_MIGRATION_LEDGER_REPAIR.md
-name: Migrate Prod
+#
+# The file keeps its old name so links to it keep working.
+name: Migrate DEV then Prod
 
 on:
   push:
@@ -42,7 +51,7 @@ jobs:
             exit 0
           fi
           BEFORE="${{ github.event.before }}"
-          # New branch or force push: fall back to running the gated job.
+          # New branch or force push: fall back to running the pipeline.
           if [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then
             echo "has_migrations=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -53,10 +62,70 @@ jobs:
             echo "has_migrations=false" >> "$GITHUB_OUTPUT"
           fi
 
-  migrate:
-    name: Apply migrations to production
+  replay:
+    name: Replay migrations from scratch
     needs: detect
     if: needs.detect.outputs.has_migrations == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Keeps image-pull connections off Supabase's fixed host ports, which sit in
+      # the ephemeral range; reasoning in ci.yml "Reserve Supabase ports".
+      - name: Reserve Supabase ports from the ephemeral range
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+      - uses: supabase/setup-cli@v3
+        with:
+          # Pinned, never `latest` (#781). Same version in every workflow.
+          version: 2.122.1
+      - name: Start local Supabase and replay all migrations
+        run: |
+          supabase start
+          supabase db reset
+      - name: Lint database schema
+        run: supabase db lint --level error
+      - name: Test ticketing SQL
+        run: node scripts/test-ticket-sql.mjs
+
+  dev:
+    name: Apply migrations to DEV
+    needs: replay
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD_DEV }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.122.1
+      # The DEV ref is written out, like the PROD ref below, so the target is
+      # auditable from this file alone. Pooler host: the IPv4 session pooler
+      # (runners have no IPv6 route to db.<ref>.supabase.co).
+      - name: Build pooler connection string
+        run: |
+          ENC_PW=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p|@uri')
+          echo "::add-mask::$ENC_PW"
+          echo "DB_URL=postgresql://postgres.iymwxdewcpvpjgzewtzk:${ENC_PW}@aws-0-eu-west-1.pooler.supabase.com:5432/postgres" >> "$GITHUB_ENV"
+      # A migration applied to DEV before merge (to test a preview) is already
+      # in the ledger: then there is nothing to push. Pushing anyway would fail
+      # whenever DEV also holds another open branch's migration.
+      - name: Apply pending migrations
+        run: |
+          set -o pipefail
+          supabase migration list --db-url "$DB_URL" | tee before.txt
+          if node scripts/check-migration-ledger.js < before.txt; then
+            echo "DEV already holds every migration on main; nothing to push."
+          else
+            supabase db push --db-url "$DB_URL"
+          fi
+      - name: Prove the DEV ledger holds every local migration
+        run: |
+          set -o pipefail
+          supabase migration list --db-url "$DB_URL" | tee after.txt
+          node scripts/check-migration-ledger.js < after.txt
+
+  migrate:
+    name: Apply migrations to production
+    needs: dev
     runs-on: ubuntu-latest
     environment: Production
     env:
@@ -69,9 +138,6 @@ jobs:
           # a hosted target and `--db-url` is deprecated for `--remote`: moving
           # to v3 means changing the commands below in the same PR.
           version: 2.122.1
-      # GitHub-hosted runners have no IPv6 route and the direct DB host
-      # (db.<ref>.supabase.co) is IPv6-only, so `supabase link` cannot
-      # connect from CI. Connect explicitly through the IPv4 session pooler.
       - name: Build pooler connection string
         run: |
           ENC_PW=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p|@uri')
@@ -81,5 +147,8 @@ jobs:
         run: supabase migration list --db-url "$DB_URL"
       - name: Apply pending migrations
         run: supabase db push --db-url "$DB_URL"
-      - name: Log ledger state after push
-        run: supabase migration list --db-url "$DB_URL"
+      - name: Prove the PROD ledger holds every local migration
+        run: |
+          set -o pipefail
+          supabase migration list --db-url "$DB_URL" | tee after.txt
+          node scripts/check-migration-ledger.js < after.txt

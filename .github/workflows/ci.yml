@@ -114,8 +114,9 @@ jobs:
     name: Authenticated E2E (Clerk)
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    # Skips (not fails) until CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-    # secrets are added — see #560. Never targets Preview/prod Supabase: this job
+    # FAILS when CLERK_SECRET_KEY or NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is missing:
+    # a skipped E2E run must never read as green, since PRs auto-merge on green
+    # checks (2611-DEV-805; it used to skip, #560). Never targets Preview/prod Supabase: this job
     # boots a disposable local Supabase stack (Docker) and only writes there.
     #
     # The secrets check runs as a step (not a job-level `if:`) because the
@@ -128,7 +129,8 @@ jobs:
           if [ -n "$CLERK_SECRET_KEY" ] && [ -n "$CLERK_PUBLISHABLE_KEY" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::error::CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY repo secrets are required (Clerk dev-instance keys)."
+            exit 1
           fi
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}

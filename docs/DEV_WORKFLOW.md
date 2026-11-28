@@ -9,6 +9,7 @@ The single source for the dev process: local loop → verification → PR → pr
 | `npm run dev` | Dev server with HMR at <http://localhost:3400> |
 | `npm run verify` | Local mirror of CI: lint → check-types → test → build, visible output |
 | `npm run verify:ci` | Every required CI check, run before marking a PR ready: the pre-push checks, then the build with CI's placeholder env (never your hosted credentials) and, when `supabase/` changed and Docker runs, the migration replay. Prints a PASS / FAIL / NOT RUN summary (`scripts/local-gate.js`) |
+| `npm run pr` | Ship a committed branch: overlap check → `verify:ci` → push → PR opened ready for review → auto-merge (squash) on green. `-- --watch` follows the checks; `-- --no-merge` skips auto-merge (`scripts/pr.js`) |
 | `npm run check:env` | Validates env vars against `.env.example`'s required list; classifies the Supabase target as LOCAL/DEV/PROD/unrecognised **twice** — once for the dev/seed path (`next dev`, `seed-*.js`, Playwright) and once for production mode (`next build`, `next start`), which skip `.env.development.local` and can land on a different project |
 | `npm run test:mobile` | Playwright smoke at 390×844 against the local dev server |
 | `npm run test:e2e` | Full Playwright smoke (all projects) |
@@ -87,7 +88,7 @@ Check: `npm run check:env` passes, and its dev/seed line reports **DEV**. The pr
 
 Check: the home page renders signed in, with no `supabaseUrl is required` error in the terminal.
 
-**6. Local gate.** Drafts are checked on this machine, not on GitHub: CI skips draft PRs and runs once when a PR is marked ready.
+**6. Local gate.** The SessionStart hook sets `core.hooksPath` for every Claude Code session; outside one, set it once by hand. CI skips draft PRs, so a draft is checked on this machine only.
 
 ```bash
 git config core.hooksPath .githooks   # once per clone; every worktree shares it
@@ -107,7 +108,7 @@ npm run test:e2e:auth           # authenticated role-gate and flow specs
 
 Check: all three Playwright runs report 0 failed. Skipped specs name the fixture they're missing; see "Authenticated E2E (Clerk)" below.
 
-**8. Worktrees.** Agent sessions run in `.claude/worktrees/*`, which don't inherit the env files. Run `npm run env:worktree` once in each new worktree.
+**8. Worktrees.** Agent sessions run in `.claude/worktrees/*`, which don't inherit the env files or `node_modules`. The SessionStart hook (`scripts/claude-hooks/session-start.js`) copies the env files and runs `npm ci` on a session's first start; by hand: `npm run env:worktree`, `npm ci`.
 
 ## Hosted dev database
 
@@ -149,7 +150,7 @@ Covers the authenticated pass-through path (`proxy.ts` + role gates in `lib/supa
 2. `npm run e2e:seed-clerk` — idempotently creates two Clerk test-instance users (`E2E_CLERK_MEMBER_EMAIL`/`E2E_CLERK_ADMIN_EMAIL`, default `e2e-{member,admin}-tevd-portal@example.com`) via `@clerk/backend` and upserts matching `profiles` rows. It also seeds the on-behalf fixture `e2e/payments-on-behalf.spec.ts` needs to run rather than self-skip: a downline profile (`clerk_id = seed_e2e_downline_tevd_portal`, `abo_number` from `E2E_CLERK_DOWNLINE_ABO`, default `E2E-DOWNLINE-0001`) with a `tree_nodes` row under the member, and one active `payable_items` row titled **E2E Test Fee**. These land in the **shared** DEV database like any other write from this workflow — synthetic and easy to spot, but not private to your session, and the payable item *is* visible to everyone else's payment drawer on DEV. The member's own tree node is only planted when it has none, so re-running never reparents an existing LOS position.
 3. `npm run test:e2e:auth` — signs in as each user via `@clerk/testing`'s ticket-strategy `clerk.signIn({ emailAddress })` (no password ever generated or stored) and asserts the role-gate baseline: non-admin redirected off `/admin/*` + `403` from `/api/admin/*`; admin gets `200` on both.
 
-CI (`e2e-authenticated` job in `ci.yml`) does the same against a fresh local Supabase stack, gated on the `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` repo secrets (the existing local dev-instance keys) — the job skips (not fails) until those are added.
+CI (`e2e-authenticated` job in `ci.yml`) does the same against a fresh local Supabase stack, using the `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` repo secrets (the local dev-instance keys). The job **fails** when either is missing: PRs auto-merge on green, so a skipped E2E run must never count as one.
 
 ## The local loop
 
@@ -157,21 +158,29 @@ CI (`e2e-authenticated` job in `ci.yml`) does the same against a fresh local Sup
 2. Check your work in the browser:
    - **390px first**: devtools → device toolbar → 390 width (hard constraint: every new UI surface must render correctly at 390px), then desktop.
    - Dark mode toggle if the surface has themed styles.
-3. `git push` runs the fast gate itself (`.githooks/pre-push`, enabled in "macOS setup" step 6). Before marking a PR ready: `npm run verify:ci`. It mirrors CI's required checks with CI's placeholder env, so green here means green there apart from what only GitHub has (secrets, a clean runner).
+3. `git push` runs the fast gate itself (`.githooks/pre-push`, enabled in "macOS setup" step 6). `npm run pr` runs the full `verify:ci` before it pushes. It mirrors CI's required checks with CI's placeholder env, so green here means green there apart from what only GitHub has (secrets, a clean runner).
 4. Optionally `npm run test:mobile` when you touched layout.
 
-## Branch → PR → merge
+## Branch → PR → merge → Done
+
+Nothing in this flow waits on a person. Every step is a check a script or workflow runs.
 
 1. Every change starts from a GitHub issue. ID format `[YYMM]-DEV-[GH#]` — the issue number is canonical (see [AGENTS.md](../AGENTS.md#issues-branches-ids)).
-2. Branch `dev/[YYMM]-DEV-[GH#]` off `main`. **Never push to `main` directly.**
-3. Check for overlap first: open PRs, remote `dev/*` branches and worktrees (see [AGENTS.md](../AGENTS.md#pr-flow) "PR flow"). The draft PR is the claim.
+2. Branch `dev/[YYMM]-DEV-[GH#]` off `origin/main`, without tracking it (`git branch --unset-upstream`). **Never push to `main` directly.**
+3. Check for overlap before cutting the branch: open PRs, remote `dev/*` branches and worktrees (see [AGENTS.md](../AGENTS.md#pr-flow) "PR flow"). `npm run pr` repeats the open-PR part before it pushes.
 4. Commit prefix and PR title: `[YYMM]-DEV-[GH#] description`.
-5. Push (agents: only with an explicit user go-ahead) → draft PR opens → automatically:
-   - **GitHub Actions** skip drafts: every job in [ci.yml](../.github/workflows/ci.yml), `migrations-check.yml` and `attribution.yml` is gated on `draft != true`, and reports as skipped. Drafts are checked locally (step 3 of "The local loop"). Marking the PR ready runs them all once: typecheck, lint, colours, test, build, audit, authenticated E2E, migration replay, attribution. A skipped run is not a green run.
-   - **Vercel**: preview deployment (~2 min), URL in the PR comment
-   - **preview-smoke**: Playwright 390px smoke against the preview URL once the deployment is READY — advisory (not a required check) for now. Covers navigation over the public routes plus one real guest flow (`e2e/library-guide.spec.ts`: open `/library` → click a guide card → detail page). That flow needs a stable guest-visible guide in DEV (`npm run seed:smoke-guide`, seeded once — see the Database section); the spec skips with a pointer when the guide is absent, so an unseeded DB never fails the run.
-   - **CodeRabbit** review once the PR leaves draft; fixes go in one batched push (see [AGENTS.md](../AGENTS.md#pr-flow))
-6. Merge only when CI is green **and** the Vercel preview is READY (never mark work Done on static analysis alone).
+5. `npm run pr` → overlap check, `verify:ci`, push, PR opened ready for review with `Closes #N`, auto-merge (squash) on. Then automatically:
+   - **GitHub Actions** run every job in [ci.yml](../.github/workflows/ci.yml), `migrations-check.yml` and `attribution.yml` on each push.
+   - **Vercel** builds the preview (~2 min) and comments the URL; **preview-smoke** then runs the 390px smoke against it (navigation over the public routes plus `e2e/library-guide.spec.ts`, which needs `npm run seed:smoke-guide` seeded once in DEV and skips with a pointer when it is absent).
+   - **CodeRabbit**, when it reviews, is advisory; fixes go in one batched push (see [AGENTS.md](../AGENTS.md#pr-flow)).
+6. **Merge:** GitHub merges the PR once every required check in the `protect-main` ruleset passes: Lint, Type Check, Colour Tokens, Test, Build, Security Audit, Authenticated E2E (Clerk), Replay migrations from scratch, No AI Attribution, and 390px smoke vs preview. To hold a PR, turn auto-merge off (`gh pr merge --disable-auto`).
+7. **After merge**, on `main`:
+   - [migrate-prod.yml](../.github/workflows/migrate-prod.yml) (when migrations changed): replay from scratch → apply to DEV → prove the DEV ledger holds every migration (`scripts/check-migration-ledger.js`) → apply to PROD → prove the PROD ledger. Each job needs the one before, on the same commit, so a migration that fails anywhere never reaches PROD.
+   - Vercel deploys production; **production-smoke** (in `preview-smoke.yml`) runs the read-only public-route smoke against `https://www.teamenjoyvd.com`.
+   - `Closes #N` closes the issue.
+8. **Done** = those runs are green. A red run is the next task. `npm run clean:weekly -- --apply` removes merged worktrees (clean, nothing committed after the merge) and their branches.
+
+**One-time repo settings** this flow relies on: `allow_auto_merge` on; `delete_branch_on_merge` on; the `Production` environment keeps its `main` branch policy and secrets but has no required reviewers; the `protect-main` ruleset lists the required checks in step 6.
 
 ## Git worktrees
 
@@ -184,7 +193,7 @@ Worktrees, branches, and scratch files accumulate fast — run the weekly hygien
 
 ## Database
 
-- Migrations live in `supabase/migrations/`. **DEV**: applied from agent/CLI sessions via `supabase db push` (CLI is the single `schema_migrations` ledger writer — MCP `apply_migration` on DEV must be reconciled with `supabase migration repair --status applied` before the next push). **PR**: `migrations-check.yml` replays all migrations from scratch on a disposable local Supabase whenever `supabase/**` changes. **Prod**: on merge to `main`, `migrate-prod.yml` waits at the `production` environment gate — approve it in GitHub Actions to apply pending migrations via the CLI; it auto-passes when nothing is pending. Never apply prod DDL by hand or via MCP (#570; first gated run requires the ledger audit in `docs/runbooks/PROD_MIGRATION_LEDGER_REPAIR.md`).
+- Migrations live in `supabase/migrations/`. **DEV**: applied from agent/CLI sessions via `supabase db push` (CLI is the single `schema_migrations` ledger writer — MCP `apply_migration` on DEV must be reconciled with `supabase migration repair --status applied` before the next push). **PR**: `migrations-check.yml` replays all migrations from scratch on a disposable local Supabase whenever `supabase/**` changes. **Main → DEV → Prod**: on merge to `main`, `migrate-prod.yml` replays every migration from scratch, applies to DEV, proves the DEV ledger, then applies to PROD — no approval click; it skips when the merge touched no migration. A branch whose preview needs its migration may `supabase db push` it to DEV first; the workflow then finds it already there. Never apply prod DDL by hand or via MCP (#570; first gated run requires the ledger audit in `docs/runbooks/PROD_MIGRATION_LEDGER_REPAIR.md`).
 - **Expand/contract (hard constraint)**: migrations merged with code must be backward-compatible with the currently deployed code; destructive changes (drops/renames) ship in a later PR after no code references the old shape. Vercel deploys on merge while the migration awaits approval, so both orderings must be safe.
 - Refs: dev `iymwxdewcpvpjgzewtzk` (`tevd-portal-dev`, the default link in `supabase/config.toml`, also the day-to-day local dev target per #563), prod `ynykjpnetfwqzdnsgkkg`. Never link/push prod from a dev machine without an explicit ticket.
 - Local Supabase stack (Docker, #547): superseded by the hosted DEV project (#563) for all local dev, including the authenticated E2E suite — see "Authenticated E2E (Clerk)" above. Keep the local stack option only if you specifically need per-machine data isolation.

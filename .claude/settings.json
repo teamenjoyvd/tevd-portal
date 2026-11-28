@@ -7,6 +7,17 @@
                                   ]
                     },
     "hooks":  {
+                  "SessionStart":  [
+                                       {
+                                           "hooks":  [
+                                                         {
+                                                             "type":  "command",
+                                                             "command":  "node scripts/claude-hooks/session-start.js",
+                                                             "timeout":  600
+                                                         }
+                                                     ]
+                                       }
+                                   ],
                   "PreToolUse":  [
                                      {
                                          "matcher":  "Write|Edit|Bash|mcp__github-tevd__push_files|mcp__github-tevd__create_or_update_file|mcp__github-tevd__create_branch",

@@ -6,6 +6,10 @@
  *   npm run clean:weekly -- --apply # delete the two safe categories below
  *
  * Deletes (only with --apply):
+ *   0. Worktrees under .claude/worktrees/ whose branch's PR merged, when the
+ *      worktree is clean and its HEAD is the commit that merged (nothing was
+ *      committed after). `git worktree remove` itself refuses a dirty tree.
+ *      Never the worktree this script runs in. (2611-DEV-805)
  *   1. Local branches whose tip is reachable from origin/main (ancestry-merged),
  *      or whose PR is confirmed MERGED via `gh` (covers squash merges).
  *      Never: main, the current branch, or a branch checked out in any worktree.
@@ -43,6 +47,54 @@ try {
   git('fetch', '--prune')
 } catch (e) {
   console.warn(`WARN: git fetch --prune failed (offline?): ${e.message.split('\n')[0]} — continuing with stale remote refs`)
+}
+
+// The main checkout, also when this runs inside a worktree (where
+// --show-toplevel is the worktree itself).
+const mainRoot = path.dirname(
+  execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', cwd: repoRoot }).trim()
+)
+
+// ---- 0. Merged worktrees ----------------------------------------------------
+header('Merged worktrees')
+{
+  const entries = git('worktree', 'list', '--porcelain').split('\n\n').filter(Boolean).map((block) => {
+    const lines = block.split('\n')
+    const get = (k) => (lines.find((l) => l.startsWith(k + ' ')) || '').slice(k.length + 1)
+    return { path: path.resolve(get('worktree')), head: get('HEAD'), branch: get('branch').replace('refs/heads/', '') }
+  })
+  const wtRoot = path.join(mainRoot, '.claude', 'worktrees') + path.sep
+  let removable = 0
+  for (const wt of entries) {
+    if (!wt.path.startsWith(wtRoot) || !wt.branch || wt.path === path.resolve(repoRoot)) continue
+    let pr = null
+    try { pr = JSON.parse(tryGh('pr', 'list', '--head', wt.branch, '--state', 'merged', '--json', 'number,headRefOid') || '[]')[0] } catch { pr = null }
+    if (!pr) continue
+    const { number: num, headRefOid: oid } = pr
+    const name = path.basename(wt.path)
+    if (oid !== wt.head) {
+      console.log(`  keep:   ${name} — PR #${num} merged, but HEAD has moved since`)
+      continue
+    }
+    let dirty = ''
+    try { dirty = execFileSync('git', ['-C', wt.path, 'status', '--porcelain'], { encoding: 'utf8' }).trim() } catch { dirty = '?' }
+    if (dirty) {
+      console.log(`  keep:   ${name} — PR #${num} merged, but it has uncommitted changes`)
+      continue
+    }
+    removable++
+    if (APPLY) {
+      try {
+        git('worktree', 'remove', wt.path)
+        console.log(`  REMOVED ${name} — PR #${num} merged`)
+      } catch (e) {
+        console.warn(`  FAILED to remove ${name}: ${e.message.split('\n')[0]}`)
+      }
+    } else {
+      console.log(`  remove: ${name} — PR #${num} merged`)
+    }
+  }
+  if (removable === 0) console.log('  none')
 }
 
 // ---- 1. Local branches -----------------------------------------------------
@@ -90,7 +142,7 @@ if (deletable.length === 0) console.log('  nothing to delete')
 
 // ---- 2. Orphaned worktree directories -------------------------------------
 header('Worktrees (.claude/worktrees)')
-const wtDir = path.join(repoRoot, '.claude', 'worktrees')
+const wtDir = path.join(mainRoot, '.claude', 'worktrees')
 const registered = new Set(
   git('worktree', 'list', '--porcelain')
     .split('\n')

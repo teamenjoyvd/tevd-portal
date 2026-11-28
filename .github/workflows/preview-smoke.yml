@@ -1,13 +1,14 @@
-name: Preview Smoke
+name: Preview and Production Smoke
 
 # Runs the Playwright smoke against each Vercel PREVIEW deployment once
 # Vercel reports it ready: public-route navigation plus one real guest flow
 # (e2e/library-guide.spec.ts). Previews use the DEV Supabase project
 # (Pre-Production-scoped Vercel env vars) since 2026-07-16.
 #
-# Advisory-only for now: deployment_status-triggered runs are not attached
-# to the PR as required checks by default. Once trusted, add the "smoke"
-# job as a required status check in branch protection.
+# "390px smoke vs preview" is a required check in the protect-main ruleset
+# (2611-DEV-805): its check run lands on the PR's head commit, and PRs
+# auto-merge on green. The production-smoke job below covers the live domain
+# after a production deploy.
 
 on:
   deployment_status:
@@ -66,5 +67,36 @@ jobs:
         if: failure()
         with:
           name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+  # Production half of "Done" (2611-DEV-805): once Vercel reports a production
+  # deployment ready, the read-only public-route smoke runs against the live
+  # domain. Navigation only (mobile-smoke.spec.ts): no seeding, no writes, no
+  # credentials, so nothing here can touch production data.
+  production-smoke:
+    name: 390px smoke vs production
+    if: >
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=mobile-390 e2e/mobile-smoke.spec.ts
+        env:
+          BASE_URL: https://www.teamenjoyvd.com
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-production
           path: playwright-report/
           retention-days: 7
