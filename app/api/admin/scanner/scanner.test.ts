@@ -58,7 +58,7 @@ beforeEach(() => {
   h.rpc.mockReset()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   h.tables = {
-    profiles: [{ id: 's1', clerk_id: 'u1', role: 'core', first_name: 'Sta', last_name: 'Ff' }],
+    profiles: [{ id: 's1', clerk_id: 'u1', role: 'admin', first_name: 'Sta', last_name: 'Ff' }],
     calendar_events: [{ id: EV, start_time: iso(-5), end_time: iso(60), series_key: 'tuesday', tickets_cancelled_at: null }],
     ticket_products: [
       { id: 'pT', event_id: null, series_key: 'tuesday' },
@@ -88,7 +88,7 @@ describe('access', () => {
     ['walk-in', () => walkIn.POST(req({ event_id: EV, name: 'Bo' }))],
   ] as const
   describe.each(calls)('%s', (_name, call) => {
-    it.each(['member', 'guest'])('403 for %s', async (role) => {
+    it.each(['core', 'member', 'guest'])('403 for %s', async (role) => {
       h.tables.profiles[0].role = role
       expect((await call()).status).toBe(403)
       expect(h.rpc).not.toHaveBeenCalled()

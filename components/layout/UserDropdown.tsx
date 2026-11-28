@@ -157,6 +157,25 @@ export default function UserDropdown() {
             </DropdownMenuItem>
           )}
 
+          {/* My tickets: personal, so here rather than in the main nav (2611-DEV-806) */}
+          <DropdownMenuItem asChild>
+            <Link
+              href="/tickets"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer"
+              style={{ color: 'var(--text-primary)' }}
+              onMouseEnter={e => (e.currentTarget.style.backgroundColor = 'var(--bg-global)')}
+              onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'transparent')}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+                <path d="M13 5v2" /><path d="M13 17v2" /><path d="M13 11v2" />
+              </svg>
+              {lang === 'en' ? 'My tickets' : 'Моите билети'}
+            </Link>
+          </DropdownMenuItem>
+
           {/* Language — borderTop is now unconditional */}
           <DropdownMenuItem
             onSelect={e => e.preventDefault()}

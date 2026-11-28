@@ -23,12 +23,12 @@ export type DoorPass = {
   admitted: DoorEntry[]
 }
 
-/** Admin or core, or the response to return. */
+/** Admins only (2611-DEV-806), or the response to return. */
 export async function doorStaff() {
   const { userId } = await auth()
   if (!userId) return { response: Response.json({ error: 'Unauthorized' }, { status: 401 }) } as const
   const supabase = createServiceClient()
-  const ctx = await getCallerContext(userId, supabase, 'adminOrCore')
+  const ctx = await getCallerContext(userId, supabase, 'admin')
   if (ctx.guard) return { response: ctx.guard } as const
   return { response: null, supabase, staffId: ctx.profile.id } as const
 }
