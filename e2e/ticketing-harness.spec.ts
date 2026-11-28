@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { TicketRun, randomIp, requireFakes } from './ticket-fixtures'
+import { TicketRun, requireFakes } from './ticket-fixtures'
 
 /** Proves the ticketing fakes are in the path (2611-DEV-803). Needs no sign-in. */
 test.use({ viewport: { width: 390, height: 844 } })
@@ -12,7 +12,7 @@ test('a free registration reaches the fake Zoom and the fake inbox', async ({ br
   test.setTimeout(180_000)
   const event = await run.event()
   await run.product(event.id, 'free_registration')
-  const context = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': randomIp() } })
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': run.ip() } })
   const page = await context.newPage()
   await page.goto(`/events/${event.id}/register?lang=en`)
   await page.locator('#ticket-name').fill('Ann Lee')

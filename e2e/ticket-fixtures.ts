@@ -32,11 +32,19 @@ export class TicketRun {
   readonly id = randomUUID().slice(0, 8)
   readonly sb: SupabaseClient
   private events: { id: string; session: string }[] = []
+  private ips: string[] = []
 
   constructor() {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
     if (!isSafeSupabaseTarget(url)) throw new Error('Ticket specs need local or DEV Supabase')
     this.sb = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
+  }
+
+  /** A fresh client IP, so rate limits never carry over between tests; `cleanup` frees its slots. */
+  ip(): string {
+    const ip = randomIp()
+    this.ips.push(ip)
+    return ip
   }
 
   email(who: string): string {
@@ -125,6 +133,14 @@ export class TicketRun {
     if (products.length > 0) await ok(this.sb.from('ticket_products').delete().in('id', products))
     if (ids.length > 0) await ok(this.sb.from('calendar_events').delete().in('id', ids))
     await ok(this.sb.from('notification_delivery_log').delete().like('recipient', `e2e-ticket-${this.id}-%`))
+    // Rate-limit slots the run consumed: its recipients, IPs, events and admissions.
+    await ok(this.sb.from('rate_limit_events').delete().like('bucket_key', `email:e2e-ticket-${this.id}-%`))
+    const keys = [
+      ...this.ips.flatMap((ip) => [`ticket-checkout:${ip}`, `ticket-code:ip:${ip}`]),
+      ...ids.map((id) => `guest-reg:event:${id}`),
+      ...admissions.map((id) => `ticket-device:${id}`),
+    ]
+    if (keys.length > 0) await ok(this.sb.from('rate_limit_events').delete().in('bucket_key', keys))
     for (const { session } of this.events) await fake('/forget', { session, emailPart: `e2e-ticket-${this.id}-` })
   }
 }
