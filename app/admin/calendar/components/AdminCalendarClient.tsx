@@ -25,6 +25,7 @@ import { EventForm, emptyForm, DEFAULT_AVAILABLE_ROLES, type EventFormState } fr
 import { useAdminCalendarMutations } from './useAdminCalendarMutations'
 import { Pill } from './Pill'
 import { NeedsAttention } from './NeedsAttention'
+import { EventPriceBox } from './EventPriceBox'
 import { LinkZoomSeriesForm, type ZoomSeriesOptions } from './LinkZoomSeriesForm'
 
 // Tracked fields (kept in sync with lib/notifications/guest-event-changes.ts
@@ -418,6 +419,7 @@ export default function AdminCalendarClient() {
           : t('admin.calendar.drawer.newTitle')
         }
       >
+        {editing && <EventPriceBox eventId={editing.id} />}
         <EventForm
           f={form}
           setF={setForm}
