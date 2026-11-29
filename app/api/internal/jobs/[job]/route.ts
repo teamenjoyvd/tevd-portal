@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
+import { finaliseCancellations } from '@/lib/server/event-cancellations'
 import { emailJoinLink } from '@/lib/server/tickets/link-email'
 import { retryPassEmails } from '@/lib/server/tickets/pass-email'
 import { healPendingAdmissions } from '@/lib/server/tickets/redeem'
@@ -14,6 +15,7 @@ const JOBS = new Map<string, Job>([
   ['tickets-heal-zoom', (supabase) => healPendingAdmissions({ supabase, zoom: createZoomPort(supabase), onActive: emailJoinLink })],
   ['tickets-retry-email', retryPassEmails],
   ['tickets-release-left', (supabase) => releaseLeft({ supabase, zoom: createZoomPort(supabase) })],
+  ['event-cancellations', (supabase) => finaliseCancellations({ supabase, zoom: createZoomPort(supabase) })],
 ])
 
 const digest = (value: string) => createHash('sha256').update(value).digest()

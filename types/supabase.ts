@@ -296,6 +296,44 @@ export type Database = {
           },
         ]
       }
+      event_cancel_notices: {
+        Row: {
+          attempts: number
+          created_at: string
+          event_id: string
+          kind: string
+          last_error: string | null
+          recipient: string
+          sent_at: string | null
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          event_id: string
+          kind: string
+          last_error?: string | null
+          recipient: string
+          sent_at?: string | null
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          event_id?: string
+          kind?: string
+          last_error?: string | null
+          recipient?: string
+          sent_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_cancel_notices_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "calendar_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_role_requests: {
         Row: {
           cancelled_at: string | null
@@ -2799,7 +2837,7 @@ export type Database = {
         Returns: boolean
       }
       cancel_ticketed_session: {
-        Args: { p_actor: string; p_event_id: string }
+        Args: { p_actor: string | null; p_event_id: string }
         Returns: {
           admitted_via: string
           attended_online_at: string | null
@@ -3239,6 +3277,7 @@ export type Database = {
         | "trip_attachment"
         | "spouse_link_request"
         | "ticket_alert"
+        | "event_cancelled"
       registration_status: "pending" | "approved" | "denied" | "cancelled"
       reminder_type: "1_hour" | "15_min"
       user_role: "admin" | "core" | "member" | "guest"
@@ -3844,6 +3883,7 @@ export const Constants = {
         "trip_attachment",
         "spouse_link_request",
         "ticket_alert",
+        "event_cancelled",
       ],
       registration_status: ["pending", "approved", "denied", "cancelled"],
       reminder_type: ["1_hour", "15_min"],
