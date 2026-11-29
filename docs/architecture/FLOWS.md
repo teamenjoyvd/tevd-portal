@@ -119,6 +119,13 @@ stateDiagram-v2
 - Cancel routes: member → `POST /api/profile/trips/[id]/cancel`; admin → `POST /api/admin/trips/registrations/[id]/cancel`. Both set `cancelled_at`. 409 if already cancelled.
 - `trip_registrations` has no `cancelled` enum value. Do not add one without a migration that also handles the cancelled_at signal.
 
+### Event cancellation (epic #821)
+One action, `cancel_event(id, source)` (source `admin`, `tickets` or `google`), for every place that ends an event.
+- **Nobody attached** (`event_attachments`: no active registration, no pending or approved role request, no ticket product, door order, admission or covering series pass): the event is deleted.
+- **Otherwise** it is cancelled: `cancelled_at`, `cancelled_source`, and `cancel_finalise_at` (now, or now + 30 min for Google, a grace period in which the event coming back undoes everything). It stays listed, marked, until it ends. Every write path refuses it.
+- **Finalisation**: the `event-cancellations` job (`lib/server/event-cancellations.ts`, pg_cron every 5 min) runs the ticket consequences (`cancelSession`: passes +7 days, admissions revoked, Zoom cancelled), tells each attached person once (recorded in `event_cancel_notices`, three tries per address), deletes the event's queued reminders and sets `cancel_finalised_at`. Ticketing's Cancel session runs the ticket consequences at once; the job skips them.
+- **Restore**: `restore_event` (admin calendar "Restore"). Before finalisation nothing happened. After it the notices went out and the ticket consequences stand; `cancel_finalised_at` stays set.
+
 ---
 
 ## 3. Payment Lifecycle

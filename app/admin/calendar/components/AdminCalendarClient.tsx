@@ -3,13 +3,14 @@
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { apiClient, ApiError } from '@/lib/apiClient'
+import { apiClient } from '@/lib/apiClient'
 import { formatDateTime, toSofiaLocalInput } from '@/lib/format'
 import { Drawer } from '@/components/ui/drawer'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { TranslationKey } from '@/lib/i18n/translations'
 import { ALL_ROLES } from '@/lib/roles'
 import type { AdminCalendarEvent } from '@/types/calendar'
+import type { CancelAudience } from '@/lib/server/event-cancellations'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,7 +42,7 @@ type CategoryFilter = 'All' | 'N21' | 'Personal'
 
 export default function AdminCalendarClient() {
   const { t } = useLanguage()
-  const { syncMutation, createMutation, updateMutation, deleteMutation } = useAdminCalendarMutations()
+  const { syncMutation, createMutation, updateMutation, deleteMutation, restoreMutation } = useAdminCalendarMutations()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [zoomOpen, setZoomOpen] = useState(false)
   const { data: zoom } = useQuery<ZoomSeriesOptions>({
@@ -53,9 +54,14 @@ export default function AdminCalendarClient() {
   const [formError, setFormError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<AdminCalendarEvent | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  // 2608-DEV-764: set once the route has refused with 409, which turns the
-  // delete button into the explicit "delete the registrations too" confirm.
-  const [deleteBlocked, setDeleteBlocked] = useState(false)
+  // 2611-DEV-827: what the delete button will do, asked before the dialog offers it.
+  const { data: audience, isError: audienceFailed } = useQuery<CancelAudience>({
+    queryKey: ['admin-calendar-cancel-preview', deleteTarget?.id],
+    queryFn: () => apiClient<CancelAudience>(`/api/admin/calendar/${deleteTarget!.id}/cancel-preview`),
+    enabled: deleteTarget != null,
+    staleTime: 0,
+    gcTime: 0,
+  })
   const [editConfirmOpen, setEditConfirmOpen] = useState(false)
 
   // ── Filter state ────────────────────────────────────────────────────────────────────
@@ -328,7 +334,13 @@ export default function AdminCalendarClient() {
               style={{ borderTop: i > 0 ? '1px solid var(--border-default)' : 'none', backgroundColor: i % 2 === 0 ? 'var(--bg-card)' : 'var(--bg-global)' }}>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{ev.title}</p>
+                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)', textDecoration: ev.cancelled_at ? 'line-through' : undefined }}>{ev.title}</p>
+                  {ev.cancelled_at && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-control"
+                      style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}>
+                      {t('admin.calendar.badge.cancelled')}
+                    </span>
+                  )}
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-control"
                     style={{ backgroundColor: ev.category === 'N21' ? 'var(--brand-forest)' : 'var(--sienna)', color: ev.category === 'N21' ? 'var(--on-accent)' : 'var(--on-accent-dark)' }}>
                     {ev.category}
@@ -375,11 +387,19 @@ export default function AdminCalendarClient() {
                   className="text-xs hover:opacity-70 transition-opacity" style={{ color: 'var(--text-secondary)' }}>
                   {t('admin.calendar.btn.edit')}
                 </button>
-                <button onClick={() => setDeleteTarget(ev)}
-                  disabled={deleteMutation.isPending}
-                  className="text-xs hover:opacity-70 transition-opacity disabled:opacity-30" style={{ color: 'var(--status-alert-fg)' }}>
-                  {t('admin.calendar.btn.delete')}
-                </button>
+                {ev.cancelled_at ? (
+                  <button onClick={() => restoreMutation.mutate(ev.id)}
+                    disabled={restoreMutation.isPending}
+                    className="text-xs hover:opacity-70 transition-opacity disabled:opacity-30" style={{ color: 'var(--link)' }}>
+                    {t('admin.calendar.btn.restore')}
+                  </button>
+                ) : (
+                  <button onClick={() => setDeleteTarget(ev)}
+                    disabled={deleteMutation.isPending}
+                    className="text-xs hover:opacity-70 transition-opacity disabled:opacity-30" style={{ color: 'var(--status-alert-fg)' }}>
+                    {t('admin.calendar.btn.delete')}
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -429,52 +449,45 @@ export default function AdminCalendarClient() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── Delete confirm ──────────────────────────────────────────────────── */}
-      <AlertDialog open={deleteTarget != null} onOpenChange={open => { if (!open) { setDeleteTarget(null); setDeleteError(null); setDeleteBlocked(false) } }}>
+      {/* ── Delete confirm: states the outcome before it happens (2611-DEV-827) ── */}
+      <AlertDialog open={deleteTarget != null} onOpenChange={open => { if (!open) { setDeleteTarget(null); setDeleteError(null) } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {deleteTarget && t('admin.calendar.confirm.delete').replace('{{title}}', deleteTarget.title)}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t('admin.calendar.confirm.deleteDesc')}{' '}
-              {deleteTarget && (deleteTarget.guest_registration_count ?? 0) > 0 &&
-                t('admin.calendar.confirm.guestWarning').replace('{{count}}', String(deleteTarget.guest_registration_count))}
+              {audienceFailed
+                ? t('admin.calendar.confirm.previewFailed')
+                : audience === undefined
+                  ? t('admin.calendar.confirm.checking')
+                  : audience.outcome === 'delete'
+                    ? `${t('admin.calendar.confirm.willDelete')} ${t('admin.calendar.confirm.deleteDesc')}`
+                    : t('admin.calendar.confirm.willCancel')
+                        .replace('{{guests}}', String(audience.guests))
+                        .replace('{{roles}}', String(audience.roleHolders))
+                        .replace('{{tickets}}', String(audience.ticketHolders))}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {deleteBlocked && (
-            <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>
-              {t('admin.calendar.confirm.deleteBlocked')}
-            </p>
-          )}
           {deleteError && <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{deleteError}</p>}
           <AlertDialogFooter>
             <AlertDialogCancel>{t('admin.calendar.btn.cancel')}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={deleteMutation.isPending}
+              disabled={deleteMutation.isPending || audience === undefined}
               onClick={e => {
-                // 2608-DEV-764: the first click never destroys registrations —
-                // the route answers 409 and this dialog turns into the
-                // delete-with-registrations confirm. Keep it open for that.
                 e.preventDefault()
                 if (!deleteTarget) return
                 setDeleteError(null)
                 deleteMutation.mutate(
-                  { id: deleteTarget.id, deleteRegistrations: deleteBlocked },
+                  { id: deleteTarget.id },
                   {
-                    onSuccess: () => { setDeleteTarget(null); setDeleteBlocked(false) },
-                    onError: (err: Error) => {
-                      if (err instanceof ApiError && err.status === 409) {
-                        setDeleteBlocked(true)
-                        return
-                      }
-                      setDeleteError(err.message)
-                    },
+                    onSuccess: () => setDeleteTarget(null),
+                    onError: (err: Error) => setDeleteError(err.message),
                   },
                 )
               }}
             >
-              {deleteBlocked ? t('admin.calendar.btn.deleteAnyway') : t('admin.calendar.btn.delete')}
+              {audience?.outcome === 'cancel' ? t('admin.calendar.btn.cancelEvent') : t('admin.calendar.btn.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -43,16 +43,17 @@ export function useAdminCalendarMutations() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-calendar'] }),
   })
 
-  // 2608-DEV-764: the route answers 409 when the event still has registrations.
-  // `deleteRegistrations` is the admin's explicit confirmation on the retry;
-  // without it the route refuses rather than destroying the registrations.
+  // 2611-DEV-827: one cancel action. The route deletes an event nobody is
+  // attached to and cancels any other; the dialog has already said which.
   const deleteMutation = useMutation({
-    mutationFn: ({ id, deleteRegistrations = false }: { id: string; deleteRegistrations?: boolean }) =>
-      apiClient(`/api/admin/calendar/${id}${deleteRegistrations ? '?deleteRegistrations=true' : ''}`, {
-        method: 'DELETE',
-      }),
+    mutationFn: ({ id }: { id: string }) => apiClient(`/api/admin/calendar/${id}`, { method: 'DELETE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-calendar'] }),
   })
 
-  return { syncMutation, createMutation, updateMutation, deleteMutation }
+  const restoreMutation = useMutation({
+    mutationFn: (id: string) => apiClient(`/api/admin/calendar/${id}/restore`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-calendar'] }),
+  })
+
+  return { syncMutation, createMutation, updateMutation, deleteMutation, restoreMutation }
 }
