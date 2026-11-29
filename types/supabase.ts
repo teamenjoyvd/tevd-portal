@@ -184,6 +184,10 @@ export type Database = {
       }
       calendar_events: {
         Row: {
+          cancel_finalise_at: string | null
+          cancel_finalised_at: string | null
+          cancelled_at: string | null
+          cancelled_source: string | null
           access_roles: Database["public"]["Enums"]["user_role"][]
           allow_guest_registration: boolean
           available_roles: string[]
@@ -212,6 +216,10 @@ export type Database = {
           zoom_session_ref: string | null
         }
         Insert: {
+          cancel_finalise_at?: string | null
+          cancel_finalised_at?: string | null
+          cancelled_at?: string | null
+          cancelled_source?: string | null
           access_roles?: Database["public"]["Enums"]["user_role"][]
           allow_guest_registration?: boolean
           available_roles?: string[]
@@ -240,6 +248,10 @@ export type Database = {
           zoom_session_ref?: string | null
         }
         Update: {
+          cancel_finalise_at?: string | null
+          cancel_finalised_at?: string | null
+          cancelled_at?: string | null
+          cancelled_source?: string | null
           access_roles?: Database["public"]["Enums"]["user_role"][]
           allow_guest_registration?: boolean
           available_roles?: string[]
@@ -2716,6 +2728,19 @@ export type Database = {
       }
     }
     Functions: {
+      cancel_event: {
+        Args: { p_event_id: string; p_source: string }
+        Returns: string
+      }
+      event_attachments: {
+        Args: { p_event_id: string }
+        Returns: {
+          guests: number
+          role_holders: number
+          ticket_rows: number
+        }[]
+      }
+      restore_event: { Args: { p_event_id: string }; Returns: string }
       abo_to_ltree_label: { Args: { abo: string }; Returns: string }
       admin_delete_event_with_registrations: {
         Args: { p_event_id: string }
