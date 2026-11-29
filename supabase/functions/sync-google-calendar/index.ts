@@ -1,7 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
-import { partitionDeletable, planReconciliation, type WindowRow } from './reconcile.ts'
+import { deletionEnabled, partitionDeletable, planReconciliation, splitCancelled, type WindowRow } from './reconcile.ts'
 import { extractMeetingUrl } from './meeting-url.ts'
 import { syncedFieldsChanged } from './diff.ts'
 
@@ -385,13 +385,20 @@ Deno.serve(async (req: Request) => {
   // block the delete (FK is RESTRICT), and a bulk .in() delete is one
   // statement — without this split, one protected event would fail the whole
   // batch and nothing would ever be reconciled again.
+  //
+  // Deletion is off unless SYNC_DELETE_CANCELLED=true (2611-DEV-822): cancelled
+  // events are then counted and left alone, as PROD's sync always did, until
+  // #828 routes them through cancel_event.
+  const {act: toDelete, skipped: cancelledSkipped} =
+    splitCancelled(plan.cancelled, deletionEnabled(Deno.env.get('SYNC_DELETE_CANCELLED')))
+
   let protectedIds = new Set<string>()
   let protectionLookupFailed = false
-  if (plan.cancelled.length) {
+  if (toDelete.length) {
     const {data:regRows, error:regError} = await sb
       .from('guest_registrations')
       .select('event_id')
-      .in('event_id', plan.cancelled.map(r => r.id))
+      .in('event_id', toDelete.map(r => r.id))
     if (regError) {
       // Fail closed: without this answer every delete is a coin flip on
       // member data, so delete nothing this run and say why.
@@ -403,8 +410,8 @@ Deno.serve(async (req: Request) => {
   }
 
   const {deletable, blocked} = protectionLookupFailed
-    ? {deletable: [] as WindowRow[], blocked: plan.cancelled}
-    : partitionDeletable(plan.cancelled, protectedIds)
+    ? {deletable: [] as WindowRow[], blocked: toDelete}
+    : partitionDeletable(toDelete, protectedIds)
 
   let deletedCount = 0
   if (deletable.length) {
@@ -454,6 +461,8 @@ Deno.serve(async (req: Request) => {
     // response disagree — investigate, do not delete.
     absent:        plan.absent.map(r => r.google_event_id),
     delete_blocked: blocked.map(r => r.google_event_id),
+    // Cancelled in Google and left alone because deletion is off.
+    cancelled_skipped: cancelledSkipped.length,
     skipped_foreign: plan.foreign.length,
     errors,
   }), {

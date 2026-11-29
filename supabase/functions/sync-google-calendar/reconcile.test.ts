@@ -7,8 +7,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  deletionEnabled,
   partitionDeletable,
   planReconciliation,
+  splitCancelled,
   type WindowRow,
 } from './reconcile.ts'
 
@@ -128,5 +130,24 @@ describe('partitionDeletable', () => {
       deletable: [],
       blocked: [],
     })
+  })
+})
+
+describe('deletion switch (2611-DEV-822)', () => {
+  const cancelled = [row({ id: 'a' }), row({ id: 'b' })]
+
+  it('is off unless the env value is exactly "true"', () => {
+    for (const v of [undefined, '', 'false', 'TRUE', '1', 'yes', ' true']) {
+      expect(deletionEnabled(v)).toBe(false)
+    }
+    expect(deletionEnabled('true')).toBe(true)
+  })
+
+  it('acts on no cancelled event when off', () => {
+    expect(splitCancelled(cancelled, false)).toEqual({ act: [], skipped: cancelled })
+  })
+
+  it('acts on every cancelled event when on', () => {
+    expect(splitCancelled(cancelled, true)).toEqual({ act: cancelled, skipped: [] })
   })
 })
