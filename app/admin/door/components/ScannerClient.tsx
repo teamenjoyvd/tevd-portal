@@ -10,6 +10,7 @@ import { formatDate, formatTime } from '@/lib/format'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { TranslationKey } from '@/lib/i18n'
 import type { DoorEntry, DoorEvent, DoorMatch, DoorPass } from '@/lib/server/tickets/door'
+import { PhotoScanner } from './PhotoScanner'
 
 const CameraScanner = dynamic(() => import('./CameraScanner'), { ssr: false })
 
@@ -190,18 +191,30 @@ function ScanPanel({ pending, onFind }: { pending: boolean; onFind: (l: Lookup) 
   const { t } = useLanguage()
   const [camera, setCamera] = useState(false)
   const [code, setCode] = useState('')
+  const scanned = (qr: string) => {
+    setCamera(false)
+    onFind({ via: 'qr', key: { qr: qr.slice(0, 200) } })
+  }
   return (
     <div className="space-y-4">
       {camera ? (
-        <CameraScanner onScan={(qr) => {
-          setCamera(false)
-          onFind({ via: 'qr', key: { qr: qr.slice(0, 200) } })
-        }} />
+        <>
+          <CameraScanner onScan={scanned} />
+          <button type="button" onClick={() => setCamera(false)} className="text-sm underline"
+            style={{ color: 'var(--text-secondary)', minHeight: 44 }}>
+            {t('tickets.door.stopCamera')}
+          </button>
+        </>
       ) : (
         <button type="button" disabled={pending} onClick={() => setCamera(true)} className={BUTTON} style={BUTTON_STYLE}>
           {t('tickets.door.camera')}
         </button>
       )}
+      {/* No getUserMedia: works where the live camera cannot start (2611-DEV-816). */}
+      <PhotoScanner disabled={pending} onScan={scanned} className={`${BUTTON} border`}
+        style={{ ...INPUT_STYLE, minHeight: 44, color: 'var(--text-primary)' }}>
+        {t('tickets.door.photo')}
+      </PhotoScanner>
       <Form onSubmit={() => { if (!pending) onFind({ via: 'code', key: { code: code.trim() } }) }}>
         <input aria-label={t('tickets.code.label')} placeholder={t('tickets.code.label')} required minLength={8} maxLength={10} autoComplete="off"
           autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)}
