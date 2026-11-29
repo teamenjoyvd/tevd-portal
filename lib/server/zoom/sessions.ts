@@ -2,28 +2,38 @@ import type { createServiceClient } from '@/lib/supabase/service'
 import type { Database } from '@/types/supabase'
 import { ALL_ROLES } from '@/lib/roles'
 import { toSofiaLocalInput } from '@/lib/format'
-import { getWebinar, ZoomError } from './client'
+import { getWebinar, ZoomError, type ZoomWebinar } from './client'
 import { sameZoomSession, uniqueMatch } from './session-match'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 type EventInsert = Database['public']['Tables']['calendar_events']['Insert']
 type GoogleCandidate = { id: string; title: string; start_time: string; meeting_url: string | null; description: string | null; location: string | null }
 
-/** A recurring webinar with fixed times; the only kind that has sessions to import. */
+/** 2611-DEV-859: a one-off webinar, one session. */
+const ONE_OFF = 5
+/** A recurring webinar with fixed times. Recurring with no fixed time (6) has no sessions to import. */
 const RECURRING_FIXED = 9
+
+/** ADR-020: what a linked webinar costs until an admin says otherwise. */
+export const DEFAULT_PRICE_CENTS = 500
+/** Validity of the default single of a new series; the seeded Tuesday products use the same. */
+const DEFAULT_SERIES_VALIDITY_DAYS = 60
 
 export type SeriesConfig = {
   eventRef: string
-  seriesKey: string
+  /** Null for a one-off webinar, required for a recurring one. */
+  seriesKey: string | null
   eventType: Database['public']['Enums']['event_type']
   inPersonCapacity: number | null
   onlineCapacity: number | null
 }
 
 export type ImportResult =
-  | { ok: false; code: 'not_recurring' | 'wrong_settings' | 'other_series' }
+  | { ok: false; code: 'not_recurring' | 'wrong_settings' | 'other_series' | 'needs_series' }
   | {
       ok: true
+      /** One-off webinars have a single session and never run low. */
+      recurring: boolean
       created: number
       updated: number
       /** Sessions that took over the Google Calendar event Zoom wrote for them. */
@@ -33,6 +43,23 @@ export type ImportResult =
       /** Ours but no longer in Zoom: never deleted, an admin resolves them. */
       vanished: { id: string; title: string; start_time: string }[]
     }
+
+type Session = { ref: string; start: string; end: string }
+
+function sessionsOf(webinar: ZoomWebinar, eventRef: string): Session[] {
+  const span = (start: string, minutes: number) => ({
+    start: new Date(start).toISOString(),
+    end: new Date(Date.parse(start) + minutes * 60_000).toISOString(),
+  })
+  if (webinar.type === ONE_OFF) {
+    if (webinar.start_time === undefined || webinar.duration === undefined) return []
+    // The webinar's own id is the session ref; the Zoom client sends no occurrence id for it.
+    return [{ ref: eventRef, ...span(webinar.start_time, webinar.duration) }]
+  }
+  return webinar.occurrences
+    .filter((o) => o.status === 'available')
+    .map((o) => ({ ref: o.occurrence_id, ...span(o.start_time, o.duration) }))
+}
 
 /** ISO week of the Sofia date, as the Google sync computes it. */
 export function isoWeek(iso: string): number {
@@ -44,30 +71,33 @@ export function isoWeek(iso: string): number {
 
 const sameInstant = (a: string, b: string) => Date.parse(a) === Date.parse(b)
 
-/** Idempotent. Never writes to Zoom and never deletes a calendar event. */
-export async function importSeries(supabase: ServiceClient, config: SeriesConfig): Promise<ImportResult> {
-  const webinar = await getWebinar(config.eventRef)
-  if (webinar.type !== RECURRING_FIXED) return { ok: false, code: 'not_recurring' }
-  if (webinar.settings.registration_type !== 2 || webinar.settings.approval_type !== 1) {
+/**
+ * Idempotent. Never writes to Zoom and never deletes a calendar event.
+ * ADR-017 amendment: on these rows Zoom owns title, description and times, so
+ * every import copies them again; the site owns everything else.
+ */
+export async function importSeries(supabase: ServiceClient, input: SeriesConfig): Promise<ImportResult> {
+  const webinar = await getWebinar(input.eventRef)
+  if (webinar.type !== RECURRING_FIXED && webinar.type !== ONE_OFF) return { ok: false, code: 'not_recurring' }
+  const recurring = webinar.type === RECURRING_FIXED
+  // Registration on, approved by us (each session separately for a recurring one).
+  if ((recurring && webinar.settings.registration_type !== 2) || webinar.settings.approval_type !== 1) {
     return { ok: false, code: 'wrong_settings' }
   }
+  if (recurring && input.seriesKey === null) return { ok: false, code: 'needs_series' }
+  const config = recurring ? input : { ...input, seriesKey: null }
+  const title = webinar.topic
+  const description = webinar.agenda?.trim() || null
 
   const { data: existing, error } = await supabase
     .from('calendar_events')
-    .select('id, title, start_time, end_time, series_key, zoom_session_ref, tickets_cancelled_at')
+    .select('id, title, description, start_time, end_time, series_key, zoom_session_ref, tickets_cancelled_at')
     .eq('zoom_event_ref', config.eventRef)
   if (error) throw error
   if (existing.some((row) => row.series_key !== config.seriesKey)) return { ok: false, code: 'other_series' }
 
   const now = Date.now()
-  const sessions = webinar.occurrences
-    .filter((o) => o.status === 'available')
-    .map((o) => ({
-      ref: o.occurrence_id,
-      start: new Date(o.start_time).toISOString(),
-      end: new Date(Date.parse(o.start_time) + o.duration * 60_000).toISOString(),
-    }))
-    .filter((s) => Date.parse(s.end) > now)
+  const sessions = sessionsOf(webinar, config.eventRef).filter((s) => Date.parse(s.end) > now)
 
   // 2611-DEV-851: Zoom writes each session into Google Calendar too, and the
   // Google sync may have imported it already. Such a session takes over that
@@ -106,6 +136,8 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
         .from('calendar_events')
         .update({
           source: 'zoom',
+          title,
+          description,
           series_key: config.seriesKey,
           zoom_event_ref: config.eventRef,
           zoom_session_ref: s.ref,
@@ -123,7 +155,8 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
       merged++
     } else if (row === undefined) {
       inserts.push({
-        title: webinar.topic,
+        title,
+        description,
         start_time: s.start,
         end_time: s.end,
         week_number: isoWeek(s.start),
@@ -138,10 +171,15 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
         // Ticketed events never use the guest-registration flow.
         allow_guest_registration: false,
       })
-    } else if (!sameInstant(row.start_time, s.start) || !sameInstant(row.end_time, s.end)) {
+    } else if (
+      !sameInstant(row.start_time, s.start) ||
+      !sameInstant(row.end_time, s.end) ||
+      row.title !== title ||
+      row.description !== description
+    ) {
       const { error: updateError } = await supabase
         .from('calendar_events')
-        .update({ start_time: s.start, end_time: s.end, week_number: isoWeek(s.start) })
+        .update({ title, description, start_time: s.start, end_time: s.end, week_number: isoWeek(s.start) })
         .eq('id', row.id)
       if (updateError) throw updateError
       updated++
@@ -153,6 +191,8 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
       .upsert(inserts, { onConflict: 'zoom_event_ref,zoom_session_ref', ignoreDuplicates: true })
     if (insertError) throw insertError
   }
+
+  await ensureDefaultProduct(supabase, config)
 
   const live = new Set(sessions.map((s) => s.ref))
   const vanished = existing
@@ -167,6 +207,7 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
 
   return {
     ok: true,
+    recurring,
     created: inserts.length,
     updated,
     merged,
@@ -175,13 +216,51 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
   }
 }
 
+/**
+ * ADR-020: a linked webinar is on sale at €5 straight away. A one-off gets a
+ * per-event single; a series with no product of any kind gets a series single.
+ * Existing products are never changed, so a price or "free" an admin set stays.
+ */
+async function ensureDefaultProduct(supabase: ServiceClient, config: SeriesConfig): Promise<void> {
+  if (config.seriesKey !== null) {
+    const { data, error } = await supabase.from('ticket_products').select('id').eq('series_key', config.seriesKey).limit(1)
+    if (error) throw error
+    if (data.length > 0) return
+    const { error: insertError } = await supabase.from('ticket_products').upsert(
+      [{ kind: 'single', series_key: config.seriesKey, price_cents: DEFAULT_PRICE_CENTS, entries: 1, validity_days: DEFAULT_SERIES_VALIDITY_DAYS }],
+      { onConflict: 'series_key,kind', ignoreDuplicates: true },
+    )
+    if (insertError) throw insertError
+    return
+  }
+
+  const { data: events, error } = await supabase.from('calendar_events').select('id').eq('zoom_event_ref', config.eventRef)
+  if (error) throw error
+  if (events.length === 0) return
+  const { data: priced, error: pricedError } = await supabase
+    .from('ticket_products')
+    .select('event_id')
+    .in('event_id', events.map((e) => e.id))
+  if (pricedError) throw pricedError
+  const has = new Set(priced.map((p) => p.event_id))
+  const missing = events.filter((e) => !has.has(e.id))
+  if (missing.length === 0) return
+  const { error: insertError } = await supabase.from('ticket_products').upsert(
+    missing.map((e) => ({ kind: 'single', event_id: e.id, price_cents: DEFAULT_PRICE_CENTS, entries: 1 })),
+    { onConflict: 'event_id,kind', ignoreDuplicates: true },
+  )
+  if (insertError) throw insertError
+}
+
 const LOW_SESSIONS = 3
+/** A one-off webinar is re-imported until a day after it ends. */
+const ONE_OFF_KEEP_MS = 86_400_000
 
 /** Daily job: re-imports every linked series and tells admins what needs a person. */
 export async function importAllSeries(supabase: ServiceClient): Promise<{ series: number; problems: number }> {
   const { data, error } = await supabase
     .from('calendar_events')
-    .select('zoom_event_ref, series_key, event_type, in_person_capacity, online_capacity')
+    .select('zoom_event_ref, series_key, end_time, event_type, in_person_capacity, online_capacity')
     .eq('source', 'zoom')
     .not('zoom_event_ref', 'is', null)
     .order('start_time', { ascending: false })
@@ -189,8 +268,10 @@ export async function importAllSeries(supabase: ServiceClient): Promise<{ series
 
   // The newest row of a series carries its current type and capacities.
   const series = new Map<string, SeriesConfig>()
+  const now = Date.now()
   for (const row of data) {
-    if (row.zoom_event_ref === null || row.series_key === null || series.has(row.zoom_event_ref)) continue
+    if (row.zoom_event_ref === null || series.has(row.zoom_event_ref)) continue
+    if (row.series_key === null && Date.parse(row.end_time) < now - ONE_OFF_KEEP_MS) continue
     series.set(row.zoom_event_ref, {
       eventRef: row.zoom_event_ref,
       seriesKey: row.series_key,
@@ -202,18 +283,17 @@ export async function importAllSeries(supabase: ServiceClient): Promise<{ series
 
   const messages: string[] = []
   for (const config of series.values()) {
+    const name = config.seriesKey ?? `webinar ${config.eventRef}`
     try {
       const result = await importSeries(supabase, config)
-      if (!result.ok) messages.push(`${config.seriesKey}: Zoom settings no longer allow tickets (${result.code}).`)
+      if (!result.ok) messages.push(`${name}: Zoom settings no longer allow tickets (${result.code}).`)
       else {
-        if (result.future < LOW_SESSIONS) messages.push(`${config.seriesKey}: only ${result.future} future Zoom sessions left.`)
-        if (result.vanished.length > 0) messages.push(`${config.seriesKey}: ${result.vanished.length} session(s) no longer exist in Zoom.`)
+        if (result.recurring && result.future < LOW_SESSIONS) messages.push(`${name}: only ${result.future} future Zoom sessions left.`)
+        if (result.vanished.length > 0) messages.push(`${name}: ${result.vanished.length} session(s) no longer exist in Zoom.`)
       }
     } catch (err) {
-      console.error('[zoom] import failed', config.seriesKey, err instanceof Error ? err.name : 'error')
-      messages.push(
-        `${config.seriesKey}: the Zoom import failed${err instanceof ZoomError ? ` (${err.status})` : ''}.`,
-      )
+      console.error('[zoom] import failed', name, err instanceof Error ? err.name : 'error')
+      messages.push(`${name}: the Zoom import failed${err instanceof ZoomError ? ` (${err.status})` : ''}.`)
     }
   }
 

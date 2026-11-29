@@ -1,20 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ZoomError } from '@/lib/server/zoom/client'
 
 const mockAuth = vi.fn()
 const mockImport = vi.fn()
+const mockList = vi.fn()
 let role = 'admin'
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: () => mockAuth() }))
 vi.mock('@/lib/server/zoom/sessions', () => ({ importSeries: (...args: unknown[]) => mockImport(...args) }))
+vi.mock('@/lib/server/zoom/client', async (original) => ({
+  ...(await original<typeof import('@/lib/server/zoom/client')>()),
+  listUpcomingWebinars: () => mockList(),
+}))
+const ok = (data: unknown) => ({ data, error: null })
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
-    from: (table: string) =>
-      table === 'ticket_products'
-        ? { select: () => ({ not: async () => ({ data: [{ series_key: 'tuesday' }, { series_key: 'tuesday' }, { series_key: 'monday' }], error: null }) }) }
-        : { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'p', role } }) }) }) },
+    from: (table: string) => {
+      if (table === 'ticket_products') {
+        return { select: () => ({ not: async () => ok([{ series_key: 'tuesday' }, { series_key: 'tuesday' }, { series_key: 'monday' }]) }) }
+      }
+      if (table === 'calendar_events') {
+        return {
+          select: () => ({
+            // Newest first: the label of a series is its newest event's title.
+            not: () => ({ order: async () => ok([{ series_key: 'tuesday', title: 'Tuesday training' }, { series_key: 'tuesday', title: 'Old' }, { series_key: 'friday', title: 'Friday' }]) }),
+            in: async () => ok([{ zoom_event_ref: '12345678901', series_key: 'tuesday' }, { zoom_event_ref: '22222222222', series_key: null }]),
+          }),
+        }
+      }
+      return { select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'p', role } }) }) }) }
+    },
   }),
 }))
+
+const { ZoomError } = await import('@/lib/server/zoom/client')
 
 const { GET, POST } = await import('./route')
 const valid = { series_key: 'tuesday', zoom_id: '123 4567 8901', event_type: 'hybrid', in_person_capacity: null, online_capacity: 100 }
@@ -24,6 +42,11 @@ beforeEach(() => {
   role = 'admin'
   mockAuth.mockReset().mockResolvedValue({ userId: 'u1' })
   mockImport.mockReset().mockResolvedValue({ ok: true, created: 1, updated: 0, future: 1, vanished: [] })
+  mockList.mockReset().mockResolvedValue([
+    { id: '12345678901', topic: 'Tuesday training', type: 9, start_time: '2026-12-01T17:00:00Z' },
+    { id: '22222222222', topic: 'Night', type: 5, start_time: '2026-12-05T17:00:00Z' },
+    { id: '33333333333', topic: 'New', type: 5 },
+  ])
   for (const name of ['ZOOM_ACCOUNT_ID', 'ZOOM_CLIENT_ID', 'ZOOM_CLIENT_SECRET']) vi.stubEnv(name, 'x')
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -43,19 +66,39 @@ describe('/api/admin/zoom/series', () => {
     expect(mockImport).not.toHaveBeenCalled()
   })
 
-  it('lists each series key once', async () => {
-    expect(await (await GET()).json()).toEqual({ configured: true, series_keys: ['monday', 'tuesday'] })
+  it('lists each series once, named by its newest event, and the webinars with what is linked', async () => {
+    expect(await (await GET()).json()).toEqual({
+      configured: true,
+      series: [
+        { key: 'friday', label: 'Friday' },
+        { key: 'monday', label: 'monday' },
+        { key: 'tuesday', label: 'Tuesday training' },
+      ],
+      webinars: [
+        { id: '12345678901', topic: 'Tuesday training', type: 9, start_time: '2026-12-01T17:00:00Z', linked: 'tuesday' },
+        { id: '22222222222', topic: 'Night', type: 5, start_time: '2026-12-05T17:00:00Z', linked: '' },
+        { id: '33333333333', topic: 'New', type: 5, start_time: null, linked: null },
+      ],
+      webinars_error: null,
+    })
+  })
+
+  it('still answers when Zoom will not list webinars', async () => {
+    mockList.mockRejectedValue(new ZoomError('permanent', 400, 4711))
+    expect(await (await GET()).json()).toMatchObject({ webinars: [], webinars_error: 'zoom_error', series: expect.any(Array) })
   })
 
   it('is off without Zoom settings', async () => {
     vi.stubEnv('ZOOM_CLIENT_ID', '')
-    expect(await (await GET()).json()).toMatchObject({ configured: false })
+    expect(await (await GET()).json()).toMatchObject({ configured: false, webinars: [] })
+    expect(mockList).not.toHaveBeenCalled()
     expect((await post(valid)).status).toBe(503)
     expect(mockImport).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['series', { ...valid, series_key: 'friday' }],
+    ['series', { ...valid, series_key: 'Friday night' }],
+    ['series', { ...valid, series_key: '' }],
     ['id', { ...valid, zoom_id: '12/../34' }],
     ['type', { ...valid, event_type: 'x' }],
     ['capacity', { ...valid, online_capacity: 101 }],
@@ -68,6 +111,13 @@ describe('/api/admin/zoom/series', () => {
   it('links, with spaces removed from the id', async () => {
     expect((await post(valid)).status).toBe(200)
     expect(mockImport).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventRef: '12345678901', seriesKey: 'tuesday' }))
+  })
+
+  it('links a one-off with no series, and a new series key', async () => {
+    expect((await post({ ...valid, series_key: null })).status).toBe(200)
+    expect(mockImport).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ seriesKey: null }))
+    expect((await post({ ...valid, series_key: 'thursday-2' })).status).toBe(200)
+    expect(mockImport).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ seriesKey: 'thursday-2' }))
   })
 
   it('reports a refused webinar', async () => {

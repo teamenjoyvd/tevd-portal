@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRegistrant, deleteRegistrant, getWebinar, resetTokenCache, ZoomError } from './client'
+import { createRegistrant, deleteRegistrant, getWebinar, listUpcomingWebinars, resetTokenCache, ZoomError } from './client'
 import { createZoomPort, splitName } from './port'
 import { importAllSeries, importSeries, isoWeek } from './sessions'
 
@@ -188,6 +188,7 @@ function fakeDb(tables: Record<string, Row[]>) {
     const query = {
       select: () => query,
       order: () => query,
+      limit: () => query,
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), query),
       not: (c: string, _op: string, v: unknown) => (filters.push((r) => r[c] !== v), query),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), query),
@@ -197,9 +198,10 @@ function fakeDb(tables: Record<string, Row[]>) {
         rows.push(...list.map((r) => ({ ...r, id: `${name}${n++}` })))
         return { error: null }
       },
-      upsert: async (list: Record<string, unknown>[]) => {
+      upsert: async (list: Record<string, unknown>[], opts: { onConflict: string }) => {
+        const key = opts.onConflict.split(',')
         for (const r of list) {
-          if (!rows.some((x) => x.zoom_event_ref === r.zoom_event_ref && x.zoom_session_ref === r.zoom_session_ref)) {
+          if (!rows.some((x) => key.every((k) => x[k] === r[k]))) {
             rows.push({ tickets_cancelled_at: null, ...r, id: `${name}${n++}` })
           }
         }
@@ -257,7 +259,7 @@ describe('importSeries', () => {
   })
 
   it.each([
-    ['not_recurring', webinar({ type: 5 })],
+    ['not_recurring', webinar({ type: 6 })],
     ['wrong_settings', webinar({ settings: { registration_type: 1, approval_type: 1 } })],
     ['wrong_settings', webinar({ settings: { registration_type: 2, approval_type: 0 } })],
     ['wrong_settings', webinar({ settings: {} })],
@@ -268,11 +270,120 @@ describe('importSeries', () => {
     expect(tables.calendar_events ?? []).toHaveLength(0)
   })
 
+  it('refuses a recurring webinar without a series', async () => {
+    answer(() => json(200, webinar()))
+    expect(await importSeries(fakeDb({}), { ...config, seriesKey: null })).toEqual({ ok: false, code: 'needs_series' })
+  })
+
+  it('copies the agenda, and keeps title and description in step with Zoom', async () => {
+    const tables: Record<string, Row[]> = {}
+    const db = fakeDb(tables)
+    answer(
+      () => json(200, webinar({ agenda: '  Topic of the night  ' })),
+      () => json(200, webinar({ topic: 'Tuesday training', agenda: '' })),
+    )
+    await importSeries(db, config)
+    expect(tables.calendar_events[0]).toMatchObject({ title: 'Tuesday', description: 'Topic of the night' })
+    expect(await importSeries(db, config)).toMatchObject({ updated: 3 })
+    expect(tables.calendar_events.every((r) => r.title === 'Tuesday training' && r.description === null)).toBe(true)
+  })
+
+  it('prices a new series at 5 € once, and leaves an existing series alone', async () => {
+    const tables: Record<string, Row[]> = {}
+    const db = fakeDb(tables)
+    answer(() => json(200, webinar()), () => json(200, webinar()))
+    await importSeries(db, config)
+    await importSeries(db, config)
+    expect(tables.ticket_products).toEqual([
+      expect.objectContaining({ kind: 'single', series_key: 'tuesday', price_cents: 500, entries: 1, validity_days: 60 }),
+    ])
+
+    const priced: Record<string, Row[]> = { ticket_products: [{ id: 'free', kind: 'free_registration', series_key: 'monday' }] }
+    answer(() => json(200, webinar()))
+    await importSeries(fakeDb(priced), { ...config, seriesKey: 'monday' })
+    expect(priced.ticket_products).toHaveLength(1)
+  })
+
   it('refuses to relink the webinar under another series', async () => {
     const db = fakeDb({})
     answer(() => json(200, webinar()), () => json(200, webinar()))
     await importSeries(db, config)
     expect(await importSeries(db, { ...config, seriesKey: 'monday' })).toEqual({ ok: false, code: 'other_series' })
+  })
+})
+
+// 2611-DEV-859: one-off webinars.
+describe('importSeries with a one-off webinar', () => {
+  const oneOff = (over: object = {}) => ({
+    topic: 'Leadership night',
+    type: 5,
+    agenda: 'Guest speaker',
+    start_time: at(10),
+    duration: 120,
+    settings: { approval_type: 1 },
+    ...over,
+  })
+
+  it('imports its one session under no series, priced at 5 € for that event', async () => {
+    const tables: Record<string, Row[]> = {}
+    const db = fakeDb(tables)
+    answer(() => json(200, oneOff()), () => json(200, oneOff()))
+    expect(await importSeries(db, config)).toMatchObject({ ok: true, recurring: false, created: 1, future: 1 })
+    expect(await importSeries(db, config)).toMatchObject({ created: 0, updated: 0 })
+    expect(tables.calendar_events).toHaveLength(1)
+    const [event] = tables.calendar_events
+    expect(event).toMatchObject({
+      title: 'Leadership night', description: 'Guest speaker', series_key: null, zoom_event_ref: EVENT, zoom_session_ref: EVENT,
+    })
+    expect(Date.parse(String(event.end_time)) - Date.parse(String(event.start_time))).toBe(120 * 60_000)
+    expect(tables.ticket_products).toEqual([expect.objectContaining({ kind: 'single', event_id: event.id, price_cents: 500, entries: 1 })])
+  })
+
+  it('keeps a price an admin changed', async () => {
+    const tables: Record<string, Row[]> = {}
+    const db = fakeDb(tables)
+    answer(() => json(200, oneOff()), () => json(200, oneOff()))
+    await importSeries(db, config)
+    tables.ticket_products[0].active = false
+    await importSeries(db, config)
+    expect(tables.ticket_products).toHaveLength(1)
+  })
+
+  it('needs manual approval', async () => {
+    answer(() => json(200, oneOff({ settings: { approval_type: 0 } })))
+    expect(await importSeries(fakeDb({}), config)).toEqual({ ok: false, code: 'wrong_settings' })
+  })
+
+  it('sends no occurrence id to Zoom for it', async () => {
+    answer(() => json(201, registrant), () => new Response(null, { status: 204 }), () => new Response(null, { status: 204 }))
+    await createRegistrant(EVENT, EVENT, person)
+    await deleteRegistrant(EVENT, EVENT, 'r1')
+    const [create, remove] = apiCalls().map(([url]) => url)
+    expect(create).toMatch(new RegExp(`/webinars/${EVENT}/registrants$`))
+    expect(remove).toMatch(/\/registrants\/r1$/)
+  })
+
+  it('is re-imported daily until a day after it ends, and never warned about as running low', async () => {
+    const tables: Record<string, Row[]> = { profiles: [{ id: 'p1', role: 'admin' }] }
+    const db = fakeDb(tables)
+    answer(() => json(200, oneOff()), () => json(200, oneOff()))
+    await importSeries(db, config)
+    expect(await importAllSeries(db)).toEqual({ series: 1, problems: 0 })
+    tables.calendar_events[0].end_time = at(-2)
+    expect(await importAllSeries(db)).toEqual({ series: 0, problems: 0 })
+  })
+})
+
+describe('listUpcomingWebinars', () => {
+  it('lists upcoming webinars, only allow-listed ones outside production', async () => {
+    const list = { webinars: [{ id: 12345678901, topic: 'A', type: 9 }, { id: 55555555555, topic: 'B', type: 5, start_time: at(3) }] }
+    answer(() => json(200, list))
+    expect(await listUpcomingWebinars()).toEqual([{ id: EVENT, topic: 'A', type: 9 }])
+    expect(apiCalls()[0][0]).toContain('/users/me/webinars?type=upcoming')
+
+    vi.stubEnv('VERCEL_ENV', 'production')
+    answer(() => json(200, list))
+    expect(await listUpcomingWebinars()).toHaveLength(2)
   })
 })
 
