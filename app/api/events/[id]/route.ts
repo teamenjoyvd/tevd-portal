@@ -3,39 +3,42 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { createClient } from '@/lib/supabase/server'
 import { getCallerProfile } from '@/lib/supabase/guards'
 import { canSeeMeetingUrl, isTicketedEvent, sharedMeetingUrl } from '@/lib/server/meeting-url-visibility'
+import { ServerTiming } from '@/lib/server-timing'
 
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<Response> {
-  const { id } = await params
-  const { userId } = await auth()
+  // Segments in the Server-Timing header (2608-DEV-763).
+  const t = new ServerTiming()
+  return t.apply(await handle(t, (await params).id))
+}
+
+async function handle(t: ServerTiming, id: string): Promise<Response> {
+  const { userId } = await t.time('auth', () => auth())
 
   // Unauthenticated — guest view, no slot data, no meeting_url
   if (!userId) {
     const supabase = await createClient()
-    const { data: event, error } = await supabase
-      .from('calendar_events').select('*').eq('id', id).single()
+    const { data: event, error } = await t.time('event', () =>
+      supabase.from('calendar_events').select('*').eq('id', id).single())
     if (error?.code === 'PGRST116') return Response.json({ error: 'Not found' }, { status: 404 })
     if (error) return Response.json({ error: error.message }, { status: 500 })
-    const ticketed = await isTicketedEvent(createServiceClient(), event)
+    const ticketed = await t.time('ticketed', () => isTicketedEvent(createServiceClient(), event))
     return Response.json({ ...event, meeting_url: null, role_slots: [], caller_registration: null, ticketed })
   }
 
   const supabase = createServiceClient()
 
-  const callerProfile = await getCallerProfile(userId, supabase)
+  const callerProfile = await t.time('profile', () => getCallerProfile(userId, supabase))
   if (!callerProfile) return Response.json({ error: 'Profile not found' }, { status: 404 })
 
-  const { data: event, error } = await supabase
-    .from('calendar_events')
-    .select('*')
-    .eq('id', id)
-    .single()
+  const { data: event, error } = await t.time('event', () =>
+    supabase.from('calendar_events').select('*').eq('id', id).single())
   if (error?.code === 'PGRST116') return Response.json({ error: 'Not found' }, { status: 404 })
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
-  const ticketed = await isTicketedEvent(supabase, event)
+  const ticketed = await t.time('ticketed', () => isTicketedEvent(supabase, event))
 
   // Guests never see role section
   if (callerProfile.role === 'guest') {
@@ -43,17 +46,15 @@ export async function GET(
   }
 
   // Fetch all slots for this event
-  const { data: slots } = await supabase
-    .from('event_role_slots')
-    .select('role_label')
-    .eq('event_id', id)
+  const { data: slots } = await t.time('slots', () =>
+    supabase.from('event_role_slots').select('role_label').eq('event_id', id))
 
   // Fetch all requests for this event — chronological order required for pending_profiles
-  const { data: allRequests } = await supabase
+  const { data: allRequests } = await t.time('requests', () => supabase
     .from('event_role_requests')
     .select('id, role_label, status, profile_id, profile:profiles!profile_id(first_name, last_name)')
     .eq('event_id', id)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: true }))
 
   const requests = allRequests ?? []
 
@@ -112,13 +113,13 @@ export async function GET(
   // without a second round-trip.
   let caller_registration: { id: string; status: string } | null = null
   if (event.allow_guest_registration === true) {
-    const { data: reg } = await supabase
+    const { data: reg } = await t.time('registration', () => supabase
       .from('guest_registrations')
       .select('id, status')
       .eq('event_id', id)
       .eq('profile_id', callerProfile.id)
       .is('cancelled_at', null)
-      .maybeSingle()
+      .maybeSingle())
     caller_registration = reg ?? null
   }
 
@@ -127,7 +128,7 @@ export async function GET(
     allowGuestRegistration: event.allow_guest_registration === true,
     hasActiveRegistration: caller_registration !== null,
   })
-    ? await sharedMeetingUrl(supabase, event)
+    ? await t.time('meeting_url', () => sharedMeetingUrl(supabase, event))
     : null
 
   return Response.json({ ...event, meeting_url, role_slots, caller_registration, ticketed })
