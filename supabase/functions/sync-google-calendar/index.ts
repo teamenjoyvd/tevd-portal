@@ -3,7 +3,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 import { planReconciliation, type WindowRow } from './reconcile.ts'
 import { extractMeetingUrl } from './meeting-url.ts'
-import { syncedFieldsChanged } from './diff.ts'
+import { shouldUpdateExisting } from './diff.ts'
 import { sameZoomSession, uniqueMatch } from '../_shared/zoom-session-match.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
@@ -356,9 +356,10 @@ Deno.serve(async (req: Request) => {
       z => sameZoomSession({ title: String(item.summary ?? ''), start_time: startIso, meeting_url: meetingUrl, description: cleanDesc, location }, z),
     )
     if (zoomMatch) {
-      // The Zoom row keeps its source, category, access_roles and ticketing.
+      // The Zoom row keeps its source, category, access_roles, ticketing and content.
       claimedZoom.add(zoomMatch.id)
-      zoomClaims.push({ id: zoomMatch.id, payload: eventPayload })
+      // Only the link: Zoom owns the content (2611-DEV-865).
+      zoomClaims.push({ id: zoomMatch.id, payload: { google_event_id: itemId } })
     } else if (!existingIds.has(itemId)) {
       // New event: full row including category and access_roles.
       newRows.push({
@@ -376,8 +377,8 @@ Deno.serve(async (req: Request) => {
       // at all) preserves any admin customisation post-initial-sync.
       // Only when a synced field changed (2611-DEV-770): an UPDATE with equal
       // values still writes a row version and fires the reminder trigger.
-      const stored = storedById.get(itemId)
-      if (stored && !syncedFieldsChanged(stored, eventPayload)) unchanged++
+      // A linked Zoom row is left to Zoom (2611-DEV-865).
+      if (!shouldUpdateExisting(storedById.get(itemId), eventPayload)) unchanged++
       else updateRows.push(eventPayload)
     }
   }
