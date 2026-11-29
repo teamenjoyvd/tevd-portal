@@ -107,6 +107,19 @@ function main() {
 
   step("Fetch origin");
   if (!run("git", ["fetch", "-q", "origin"]).ok) die("git fetch origin failed.");
+  // The PR refresh workflow (2611-DEV-847) merges main into a waiting PR on the
+  // remote, so the remote branch can hold commits this checkout lacks. Merge
+  // them in rather than push over them (never a force-push).
+  const remoteRef = `refs/remotes/origin/${branch}`;
+  if (run("git", ["rev-parse", "--verify", "-q", remoteRef], { quiet: true }).ok) {
+    const missing = run("git", ["rev-list", "--count", `HEAD..${remoteRef}`], { quiet: true }).stdout;
+    if (missing !== "0") {
+      step(`Merge origin/${branch} (${missing} commit(s) pushed elsewhere)`);
+      if (!run("git", ["merge", "--no-edit", remoteRef]).ok) {
+        die(`merging origin/${branch} conflicted. Resolve it, commit, and run npm run pr again.`);
+      }
+    }
+  }
   const ahead = run("git", ["rev-list", "--count", `${BASE}..HEAD`], { quiet: true }).stdout;
   if (ahead === "0") die(`no commits ahead of ${BASE}.`);
 
