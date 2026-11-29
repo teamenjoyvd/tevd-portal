@@ -102,7 +102,8 @@ export const events = {
   // /roles board (2611-DEV-843)
   'event.roles.year':          { en: 'Year', bg: 'Година' },
   'event.roles.tab.quarter':   { en: 'This quarter', bg: 'Тримесечие' },
-  'event.roles.week':          { en: 'Week {{n}}', bg: 'Седмица {{n}}' },
+  'event.roles.weekShort':     { en: 'W{{n}}', bg: 'С{{n}}' },
+  'event.roles.col.week':      { en: 'Wk', bg: 'Седм.' },
   'event.roles.earlier':       { en: 'Earlier this quarter ({{n}})', bg: 'По-рано това тримесечие ({{n}})' },
   'event.roles.filter.all':    { en: 'All', bg: 'Всички' },
   'event.roles.filter.open':   { en: 'Open slots', bg: 'Свободни роли' },

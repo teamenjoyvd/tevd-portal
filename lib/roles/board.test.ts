@@ -1,6 +1,6 @@
 /** [2611-DEV-843] The /roles board's rules. */
 import { describe, expect, it } from 'vitest'
-import { groupByWeek, isoWeek, matchesFilter, slotState, splitPast } from './board'
+import { boardRows, isoWeek, matchesFilter, slotState, splitBoard, splitPast } from './board'
 import { toRoleEvents } from './queries'
 import type { RoleEvent } from './types'
 import { formatWeekdayDayMonth } from '@/lib/format'
@@ -72,15 +72,30 @@ describe('weeks', () => {
     expect(isoWeek('2027-01-01T10:00:00Z').week).toBe(53)
   })
 
-  it('groups consecutive events by week with Monday and Sunday', () => {
-    const groups = groupByWeek([
+  it('marks the first row of each week', () => {
+    const rows = boardRows([
       ev({ id: 'a', start_time: '2026-12-01T17:00:00Z' }),
       ev({ id: 'b', start_time: '2026-12-02T17:00:00Z' }),
       ev({ id: 'c', start_time: '2026-12-08T17:00:00Z' }),
     ])
-    expect(groups.map((g) => [g.week, g.events.map((e) => e.id)])).toEqual([[49, ['a', 'b']], [50, ['c']]])
-    expect(groups[0].monday.toISOString().slice(0, 10)).toBe('2026-11-30')
-    expect(groups[0].sunday.toISOString().slice(0, 10)).toBe('2026-12-06')
+    expect(rows.map((r) => [r.event.id, r.week, r.firstOfWeek])).toEqual([
+      ['a', 49, true], ['b', 49, false], ['c', 50, true],
+    ])
+  })
+
+  it('keeps the last two ended events above the upcoming ones and folds the rest', () => {
+    const at = (id: string, day: number) => ev({ id, start_time: `2026-11-${day}T17:00:00Z`, end_time: `2026-11-${day}T18:00:00Z` })
+    const now = new Date('2026-11-20T12:00:00Z').getTime()
+    const { shown, earlier } = splitBoard([at('p1', 10), at('p2', 12), at('p3', 14), at('p4', 16), at('u1', 22), at('u2', 24)], now)
+    expect(shown.map((e) => e.id)).toEqual(['p3', 'p4', 'u1', 'u2'])
+    expect(earlier.map((e) => e.id)).toEqual(['p1', 'p2'])
+  })
+
+  it('shows a quarter with nothing left to come in full', () => {
+    const now = new Date('2027-02-01T12:00:00Z').getTime()
+    const { shown, earlier } = splitBoard([ev({ id: 'x' }), ev({ id: 'y' }), ev({ id: 'z' })], now)
+    expect(shown.map((e) => e.id)).toEqual(['x', 'y', 'z'])
+    expect(earlier).toEqual([])
   })
 
   it('splits ended events from the rest', () => {

@@ -58,19 +58,34 @@ export function isoWeek(iso: string): { week: number; monday: Date } {
   return { week, monday }
 }
 
-export type WeekGroup = { key: string; week: number; monday: Date; sunday: Date; events: RoleEvent[] }
+/** One table row: the event, its ISO week, and whether it starts a new week in this list. */
+export type BoardRow = { event: RoleEvent; week: number; firstOfWeek: boolean }
 
-/** Consecutive weeks, events in start order. Input must already be sorted by start_time. */
-export function groupByWeek(events: readonly RoleEvent[]): WeekGroup[] {
-  const groups: WeekGroup[] = []
-  for (const event of events) {
+/** Rows for one table (2611-DEV-845). Input must already be sorted by start_time. */
+export function boardRows(events: readonly RoleEvent[]): BoardRow[] {
+  let lastKey: string | null = null
+  return events.map((event) => {
     const { week, monday } = isoWeek(event.start_time)
     const key = monday.toISOString().slice(0, 10)
-    const last = groups[groups.length - 1]
-    if (last && last.key === key) last.events.push(event)
-    else groups.push({ key, week, monday, sunday: new Date(monday.getTime() + 6 * 86_400_000), events: [event] })
-  }
-  return groups
+    const firstOfWeek = key !== lastKey
+    lastKey = key
+    return { event, week, firstOfWeek }
+  })
+}
+
+/** How many ended events stay in the table above the upcoming ones. */
+export const RECENT_PAST = 2
+
+/**
+ * What the table shows and what folds under "Earlier this quarter"
+ * (2611-DEV-845): the last RECENT_PAST ended events, then everything still to
+ * come. A quarter with nothing left to come shows all of it, nothing folded.
+ */
+export function splitBoard(events: readonly RoleEvent[], now: number): { shown: RoleEvent[]; earlier: RoleEvent[] } {
+  const { past, upcoming } = splitPast(events, now)
+  if (upcoming.length === 0) return { shown: past, earlier: [] }
+  const cut = Math.max(0, past.length - RECENT_PAST)
+  return { shown: [...past.slice(cut), ...upcoming], earlier: past.slice(0, cut) }
 }
 
 /** Past events (already ended) and the rest, order kept. */
