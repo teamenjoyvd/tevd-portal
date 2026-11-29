@@ -24,6 +24,7 @@ export const calendar = {
   'cal.qrDescription':      { en: 'Guests can scan this code to open the event registration page.', bg: 'Гостите могат да сканират този код, за да отворят страницата за регистрация.' },
   'cal.qrDownload':         { en: 'Download PNG',             bg: 'Изтегли PNG'                   },
   'cal.roleRequestsClosed': { en: 'Role requests closed.',    bg: 'Заявките за роли са затворени.' },
+  'cal.cancelled':          { en: 'Cancelled',                bg: 'Отменено'                      },
   'cal.allDay':             { en: 'All day',                  bg: 'Целодневно'                    },
   'cal.dayOf':              { en: 'Day {n}/{m}',              bg: 'Ден {n}/{m}'                   },
   'cal.attend':             { en: 'Attend',                   bg: 'Присъствам'                     },

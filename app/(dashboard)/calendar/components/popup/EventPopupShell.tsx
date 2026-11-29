@@ -50,6 +50,7 @@ export type EventHeader = {
   category: string
   event_type: string | null
   week_number: number
+  cancelled_at?: string | null
 }
 
 type Props = {
@@ -88,8 +89,11 @@ export default function EventPopupShell({
 
   // The action row (Attend for non-admins, plus Share/QR) is deliberately NOT
   // tab-scoped — see the comment on the body block below. 2608-DEV-726.
+  // A cancelled event (2611-DEV-825) keeps its header and meta but offers no
+  // action: no attend, share, QR or ticket link.
+  const cancelled = Boolean(header?.cancelled_at)
   const showActions =
-    event !== undefined && event.allow_guest_registration === true && isGuest === false && !event.ticketed
+    event !== undefined && event.allow_guest_registration === true && isGuest === false && !event.ticketed && !cancelled
 
   return (
     <>
@@ -102,6 +106,12 @@ export default function EventPopupShell({
                 style={{ backgroundColor: header?.category === 'N21' ? 'var(--brand-forest)' : 'var(--brand-sienna)', color: 'var(--on-accent)' }}>
                 {header?.category ?? '…'}
               </span>
+              {cancelled && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-xl"
+                  style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}>
+                  {t('cal.cancelled')}
+                </span>
+              )}
               {eventTypeStyle && (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-xl"
                   style={{ backgroundColor: eventTypeStyle.bg, color: eventTypeStyle.color }}>
@@ -118,7 +128,9 @@ export default function EventPopupShell({
                 size in one place. DialogTitle's own `text-base` is overridden
                 by `text-lg` — Tailwind emits the larger step later. */}
             <DialogTitle className="font-display text-lg font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
-              {header?.title ?? (isLoading ? '…' : undefined)}
+              <span className={cancelled ? 'line-through opacity-60' : undefined}>
+                {header?.title ?? (isLoading ? '…' : undefined)}
+              </span>
             </DialogTitle>
           </div>
           <button onClick={onClose}
@@ -149,8 +161,13 @@ export default function EventPopupShell({
                 giving members the tab bar. Both halves stay inside ONE bordered
                 container so the Roles tab renders exactly as before — a sibling
                 block would add a second divider to a screen that has no bug. */}
-            {(showMeta || showActions || event.ticketed) && (
+            {(showMeta || showActions || event.ticketed || cancelled) && (
               <div className="px-4 py-3 border-b border-border-default">
+                {cancelled && (
+                  <p role="status" className={`text-xs font-semibold${showMeta ? ' mb-2' : ''}`} style={{ color: 'var(--status-alert-fg)' }}>
+                    {t('cal.eventCancelled')}
+                  </p>
+                )}
                 {showMeta && (
                   <>
                     <div className="flex items-center gap-2 text-xs mb-1" style={{ color: 'var(--text-primary)' }}>
@@ -175,7 +192,7 @@ export default function EventPopupShell({
                         <span>{formatTime(event.start_time)} – {formatTime(event.end_time)}</span>
                       </div>
                     )}
-                    {!isGuest && event.meeting_url && (
+                    {!isGuest && !cancelled && event.meeting_url && (
                       <div className="flex items-center gap-2 text-xs mt-1">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
                           stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -195,14 +212,14 @@ export default function EventPopupShell({
                         an event with no meeting_url configured at all must not be told
                         to attend for a link that will never appear. Stays tab-scoped
                         with the meta: it explains an absent meeting_url, which is meta. */}
-                    {!isGuest && !isAdmin && !event.meeting_url && event.allow_guest_registration && event.caller_registration === null && !event.ticketed && (
+                    {!isGuest && !isAdmin && !cancelled && !event.meeting_url && event.allow_guest_registration && event.caller_registration === null && !event.ticketed && (
                       <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
                         {t('cal.attendForLink')}
                       </p>
                     )}
                   </>
                 )}
-                {event.ticketed && (
+                {event.ticketed && !cancelled && (
                   <a
                     href={`/events/${event.id}/register`}
                     className={`inline-flex items-center text-xs font-semibold hover:opacity-70 transition-opacity${showMeta ? ' mt-3' : ''}`}

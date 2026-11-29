@@ -55,7 +55,7 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
   const { pass } = result
   const sale = result.eventId === null ? null : await getSale(createServiceClient(), result.eventId)
   const canJoin = sale !== null && !result.doorAdmitted && pass.status === 'active'
-    && sale.event.tickets_cancelled_at === null && !sale.onlineOver && isDoorOpen(sale.event)
+    && sale.event.tickets_cancelled_at === null && !sale.event.cancelled_at && !sale.onlineOver && isDoorOpen(sale.event)
   const qr = await QRCode.toDataURL(pass.qr_token, { width: 480, margin: 2 })
 
   return (

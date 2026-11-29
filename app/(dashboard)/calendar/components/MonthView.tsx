@@ -134,7 +134,8 @@ export function MonthView({
                       .map(ev => {
                         const keys = sofiaDateKeysBetween(ev.start_time, ev.end_time)
                         const dayNum = keys.indexOf(dateKey) + 1
-                        return keys.length > 1 ? `${ev.title} (Day ${dayNum}/${keys.length})` : ev.title
+                        const label = keys.length > 1 ? `${ev.title} (Day ${dayNum}/${keys.length})` : ev.title
+                        return ev.cancelled_at ? `${label} (${t('cal.cancelled')})` : label
                       })
                       .join(', ')
                 return (

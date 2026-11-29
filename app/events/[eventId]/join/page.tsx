@@ -18,13 +18,15 @@ type Props = {
 
 // -- Sub-components (module-scoped -- never defined inside render fn) ----------
 
-function InvalidState({ eventId, reason, lang }: { eventId: string; reason: 'missing' | 'invalid' | 'expired' | 'revoked' | 'cancelled'; lang: 'en' | 'bg' }) {
+function InvalidState({ eventId, reason, lang }: { eventId: string; reason: 'missing' | 'invalid' | 'expired' | 'revoked' | 'cancelled' | 'eventCancelled'; lang: 'en' | 'bg' }) {
   const message = reason === 'expired'
     ? t('event.join.linkExpired', lang)
     : reason === 'revoked'
     ? t('event.join.linkRevoked', lang)
     : reason === 'cancelled'
     ? t('event.join.linkCancelled', lang)
+    : reason === 'eventCancelled'
+    ? t('cal.eventCancelled', lang)
     : t('event.join.linkInvalid', lang)
 
   return (
@@ -98,6 +100,7 @@ type JoinedEvent = {
   meeting_url: string | null
   start_time:  string
   end_time:    string
+  cancelled_at: string | null
 } | null
 
 export default async function GuestJoinPage({ params, searchParams }: Props) {
@@ -122,7 +125,7 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
   if (token !== undefined) {
     const { data: reg } = await supabase
       .from('guest_registrations')
-      .select('id, name, event_id, expires_at, share_link_id, cancelled_at, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time)')
+      .select('id, name, event_id, expires_at, share_link_id, cancelled_at, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
       .eq('token', token)
       .single()
 
@@ -135,6 +138,10 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
     // read as "not expired", never as "expired at epoch 0".
     if (reg.expires_at !== null && new Date(reg.expires_at) < new Date()) {
       return <InvalidState eventId={eventId} reason="expired" lang={lang} />
+    }
+    // 2611-DEV-825 (#821): no link and no attendance stamp for a cancelled event.
+    if ((reg.calendar_events as unknown as JoinedEvent)?.cancelled_at) {
+      return <InvalidState eventId={eventId} reason="eventCancelled" lang={lang} />
     }
 
     // Stamp attendance + confirm status — idempotent, only writes when not already set
@@ -184,7 +191,7 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
 
     const { data: reg } = await supabase
       .from('guest_registrations')
-      .select('id, name, share_link_id, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time)')
+      .select('id, name, share_link_id, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
       .eq('event_id', eventId)
       .eq('profile_id', profile.id)
       .is('cancelled_at', null)
@@ -193,6 +200,9 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
     // No active member registration — indistinguishable, from here, from any
     // other token-less visit.
     if (!reg) return <InvalidState eventId={eventId} reason="missing" lang={lang} />
+    if ((reg.calendar_events as unknown as JoinedEvent)?.cancelled_at) {
+      return <InvalidState eventId={eventId} reason="eventCancelled" lang={lang} />
+    }
 
     // No expiry check: member rows carry expires_at NULL by construction
     // (2608-DEV-705) — there is nothing to expire.

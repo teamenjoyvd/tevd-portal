@@ -61,4 +61,6 @@ export type EventDetail = {
   caller_registration: CallerRegistration | null
   /** Reached through a personal ticket, not the Attend button. */
   ticketed: boolean
+  /** Set when the event was cancelled (2611-DEV-825, #821). */
+  cancelled_at: string | null
 }

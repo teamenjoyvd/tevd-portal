@@ -38,7 +38,9 @@ export default function EventPopup({
   })
 
   const isAdmin        = userRole === 'admin'
-  const canRequestRole = !!userRole && userRole !== 'guest'
+  // 2611-DEV-825: a cancelled event takes no role requests, admins included.
+  const isCancelled    = Boolean(event?.cancelled_at ?? preview?.cancelled_at)
+  const canRequestRole = !!userRole && userRole !== 'guest' && !isCancelled
   const isGuest        = userRole === 'guest' || userRole === null
   // null == guest/anonymous, who get no tabs at all. Everyone else gets the
   // tabbed actions, including plain members since 2608-DEV-709.
@@ -48,7 +50,7 @@ export default function EventPopup({
   // Role sign-ups close ROLE_CUTOFF_MS before start (60 min since
   // 2608-DEV-749, was 15). Admins always see the full UI. The window itself
   // lives in lib/events/role-cutoff.ts, shared with the route that enforces it.
-  const isClosed = !isAdmin && !!event && isRoleWindowClosed(event.start_time)
+  const isClosed = isCancelled || (!isAdmin && !!event && isRoleWindowClosed(event.start_time))
 
   const isEventEnded = !!event && Date.now() >= new Date(event.end_time).getTime()
 
@@ -219,7 +221,7 @@ export default function EventPopup({
       t={t}
     >
       {actionsRole === null ? (
-        <GuestActions />
+        isCancelled ? null : <GuestActions />
       ) : (
         event && (
           <EventActionsTabs

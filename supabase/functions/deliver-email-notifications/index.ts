@@ -84,11 +84,21 @@ Deno.serve(async (req: Request) => {
 
         const { data: event, error: eventErr } = await sb
           .from('calendar_events')
-          .select('id, source, series_key, title, start_time, meeting_url')
+          .select('id, source, series_key, title, start_time, meeting_url, cancelled_at')
           .eq('id', eventId)
           .single()
 
         if (eventErr || !event) throw new Error(eventErr ? eventErr.message : 'Event not found')
+
+        // A cancelled event sends no reminder (2611-DEV-825). Marked sent, like
+        // the cancelled-registration skip below, so it is not retried.
+        if (event.cancelled_at) {
+          await sb
+            .from('notification_queue')
+            .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null })
+            .eq('id', item.id)
+          continue
+        }
 
         const name = item.payload.name || 'Guest'
 

@@ -205,6 +205,7 @@ describe('listEventsForRole overlap semantics', () => {
       order: vi.fn().mockReturnValue(chain),
       gte,
       lt,
+      or: vi.fn().mockReturnValue(chain),
       limit: vi.fn().mockReturnValue(chain),
       then: (resolve: (v: unknown) => void) => resolve({ data: [overlappingEvent], error: null }),
     })
@@ -237,6 +238,7 @@ describe('listEventsForRole projection', () => {
       order: vi.fn().mockReturnValue(chain),
       gte: vi.fn().mockReturnValue(chain),
       lt: vi.fn().mockReturnValue(chain),
+      or: vi.fn().mockReturnValue(chain),
       limit: vi.fn().mockReturnValue(chain),
       then: (resolve: (v: unknown) => void) => resolve({ data: [], error: null }),
     })
@@ -263,6 +265,51 @@ describe('listEventsForRole projection', () => {
       'access_roles',
       'is_all_day',
       'location',
+      // 2611-DEV-825: reviewed — a timestamp, nothing private.
+      'cancelled_at',
     ])
+  })
+})
+
+// 2611-DEV-825 (#821): a cancelled event is listed, flagged, until it ends.
+describe('listEventsForRole cancelled events', () => {
+  it('keeps cancelled events only until they end', async () => {
+    const or = vi.fn()
+    const chain: Record<string, unknown> = {}
+    Object.assign(chain, {
+      contains: vi.fn().mockReturnValue(chain),
+      order: vi.fn().mockReturnValue(chain),
+      gte: vi.fn().mockReturnValue(chain),
+      lt: vi.fn().mockReturnValue(chain),
+      or,
+      limit: vi.fn().mockReturnValue(chain),
+      then: (resolve: (v: unknown) => void) => resolve({ data: [], error: null }),
+    })
+    or.mockReturnValue(chain)
+    mockCreateServiceClient.mockReturnValue({ from: () => ({ select: () => chain }) })
+
+    const before = Date.now()
+    await listEventsForRole({ role: 'member' })
+
+    expect(or).toHaveBeenCalledTimes(1)
+    const filter = or.mock.calls[0][0] as string
+    const [isNull, ended] = filter.split(',')
+    expect(isNull).toBe('cancelled_at.is.null')
+    expect(ended.startsWith('end_time.gte.')).toBe(true)
+    expect(Date.parse(ended.slice('end_time.gte.'.length))).toBeGreaterThanOrEqual(before - 1000)
+  })
+})
+
+describe('toVEventInput cancelled status', () => {
+  const base = {
+    id: 'e1', title: 'Meeting', description: null, location: null, category: null,
+    is_all_day: false, start_time: '2026-06-15T10:00:00Z', end_time: '2026-06-15T11:00:00Z',
+  }
+  it('marks a cancelled event STATUS:CANCELLED', () => {
+    expect(toVEventInput({ ...base, cancelled_at: '2026-06-14T09:00:00Z' }, PORTAL).status).toBe('CANCELLED')
+  })
+  it('leaves a live event without a status', () => {
+    expect(toVEventInput({ ...base, cancelled_at: null }, PORTAL).status).toBeUndefined()
+    expect(toVEventInput(base, PORTAL).status).toBeUndefined()
   })
 })
