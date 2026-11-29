@@ -25,7 +25,7 @@ export const tickets = {
   'admin.zoom.open': { en: 'Link Zoom webinar', bg: 'Свържи Zoom уебинар' },
   'admin.zoom.notConfigured': { en: 'Zoom is not set up in this environment.', bg: 'Zoom не е настроен в тази среда.' },
   'admin.zoom.intro': { en: 'Imports a webinar and its sessions. Zoom keeps the title, description and times up to date; nothing is changed in Zoom.', bg: 'Импортира уебинар и сесиите му. Заглавието, описанието и часовете идват от Zoom; в Zoom не се променя нищо.' },
-  'admin.zoom.price': { en: 'Linked events go on sale at {{price}} straight away.', bg: 'Свързаните събития се продават веднага по {{price}}.' },
+  'admin.zoom.price': { en: 'Linked events go on sale at {{price}} straight away. To charge another price or make one free, edit the event.', bg: 'Свързаните събития се продават веднага по {{price}}. За друга цена или безплатно събитие редактирайте събитието.' },
   'admin.zoom.webinar': { en: 'Webinar', bg: 'Уебинар' },
   'admin.zoom.pickWebinar': { en: 'Select a webinar…', bg: 'Изберете уебинар…' },
   'admin.zoom.linked': { en: 'linked', bg: 'свързан' },

@@ -926,3 +926,4 @@ An existing product is never changed. A price an admin set, a product they switc
 - A linked event shows its price at once.
 - The €5 lives in one constant on the server and one on the admin form's note. They must change together.
 - Price changes affect new orders only. A sold pass keeps what was paid (ADR-019).
+- Exceptions (#860): the event's edit drawer has a Price box (`EventPriceBox`, `app/api/admin/calendar/[id]/price`, `lib/server/tickets/price.ts`) for an event with its own product: another price, or free. A series-priced event shows the series price and is not edited per event; an event that has ended is read-only. Products are never deleted: making an event free switches its paid products off. Every change writes a `ticket_audit` row (`event_price_changed`).
