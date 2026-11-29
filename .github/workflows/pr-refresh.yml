@@ -1,0 +1,61 @@
+name: PR refresh
+
+# 2611-DEV-847 — a small merge queue: after each push to main, merge main into
+# the oldest auto-merge PR that is behind, so it is tested against what it will
+# land on. One PR at a time; rules in scripts/pr-refresh.js.
+#
+# Pushes with the PR_UPDATE_TOKEN secret (fine-grained, this repo only,
+# Contents + Pull requests read/write). A push made with GITHUB_TOKEN starts no
+# workflows, so the refreshed PR would never get its checks. The token-check
+# job runs on every PR so an expired or under-scoped token shows up at once.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, auto_merge_enabled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  token-check:
+    name: PR refresh token
+    # Only same-repo PRs get secrets.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: The token can read PRs and push to this repo
+        env:
+          GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::PR_UPDATE_TOKEN is not set"; exit 1; fi
+          gh pr list --repo "$REPO" --limit 1 >/dev/null || { echo "::error::PR_UPDATE_TOKEN cannot read pull requests (expired, or missing Pull requests permission)"; exit 1; }
+          # A dry-run push opens the write channel without sending anything:
+          # GitHub refuses it when the token has no Contents write.
+          git init -q probe && cd probe
+          git -c user.name=probe -c user.email=probe@invalid commit -q --allow-empty -m probe
+          git push --dry-run -q "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" HEAD:refs/heads/pr-refresh-probe \
+            || { echo "::error::PR_UPDATE_TOKEN cannot push (missing Contents write)"; exit 1; }
+          echo "PR_UPDATE_TOKEN works."
+
+  refresh:
+    name: Refresh the oldest waiting PR
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    # One refresh at a time across the repo; a newer run waits, never cancels.
+    concurrency:
+      group: pr-refresh
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Refresh
+        env:
+          GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN }}
+        run: node scripts/pr-refresh.js

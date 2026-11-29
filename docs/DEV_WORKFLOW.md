@@ -174,13 +174,14 @@ Nothing in this flow waits on a person. Every step is a check a script or workfl
    - **Vercel** builds the preview (~2 min) and comments the URL; **preview-smoke** then runs the 390px smoke against it (navigation over the public routes plus `e2e/library-guide.spec.ts`, which needs `npm run seed:smoke-guide` seeded once in DEV and skips with a pointer when it is absent).
    - **CodeRabbit**, when it reviews, is advisory; fixes go in one batched push (see [AGENTS.md](../AGENTS.md#pr-flow)).
 6. **Merge:** GitHub merges the PR once every required check in the `protect-main` ruleset passes: Lint, Type Check, Colour Tokens, Test, Build, Security Audit, Authenticated E2E (Clerk), Replay migrations from scratch, No AI Attribution, and 390px smoke vs preview. To hold a PR, turn auto-merge off (`gh pr merge --disable-auto`).
+   **PR refresh** (`pr-refresh.yml`, `scripts/pr-refresh.js`): after every push to `main` and on PR events, it walks the open auto-merge PRs oldest first, skips any with a failing check, merges `main` into the first one that is behind, and stops at the first one that is up to date (its checks are running or it is about to merge, and that merge starts the next refresh). A PR that conflicts gets one comment and is passed over. It pushes with the `PR_UPDATE_TOKEN` secret because a push made with `GITHUB_TOKEN` starts no workflows. The `PR refresh token` job on every PR fails when the token is missing, expired or cannot push. `npm run pr` merges any such remote commits into the local branch before pushing.
 7. **After merge**, on `main`:
    - [migrate-prod.yml](../.github/workflows/migrate-prod.yml) (when migrations changed): replay from scratch → apply to DEV → prove the DEV ledger holds every migration (`scripts/check-migration-ledger.js`) → apply to PROD → prove the PROD ledger. Each job needs the one before, on the same commit, so a migration that fails anywhere never reaches PROD.
    - Vercel deploys production; **production-smoke** (in `preview-smoke.yml`) runs the read-only public-route smoke against `https://www.teamenjoyvd.com`.
    - `Closes #N` closes the issue.
 8. **Done** = those runs are green. A red run is the next task. `npm run clean:weekly -- --apply` removes merged worktrees (clean, nothing committed after the merge) and their branches.
 
-**One-time repo settings** this flow relies on: `allow_auto_merge` on; `delete_branch_on_merge` on; the `Production` environment keeps its `main` branch policy and secrets but has no required reviewers; the `protect-main` ruleset lists the required checks in step 6.
+**One-time repo settings** this flow relies on: `allow_auto_merge` on; `delete_branch_on_merge` on; the `Production` environment keeps its `main` branch policy and secrets but has no required reviewers; the `protect-main` ruleset lists the required checks in step 6. `PR_UPDATE_TOKEN`: a fine-grained personal access token for this repo only, Contents and Pull requests read and write, stored as an Actions secret; renew it before it expires (the `PR refresh token` check goes red when it has).
 
 ## Git worktrees
 
