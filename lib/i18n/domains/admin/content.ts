@@ -235,7 +235,10 @@ export const adminContent = {
   'admin.calendar.lbl.visibleTo': { en: 'Visible to', bg: 'Видимо за' },
   'admin.calendar.lbl.meetingUrl': { en: 'Meeting URL', bg: 'URL за среща' },
   'admin.calendar.lbl.location': { en: 'Location', bg: 'Място' },
-  'admin.calendar.hint.location': { en: 'Events from Google Calendar take their location from Google; a change here is overwritten by the next sync.', bg: 'Събитията от Google Calendar взимат мястото от Google; промяна тук се презаписва при следващата синхронизация.' },
+  // 2611-DEV-867: fields a sync owns are read-only.
+  'admin.calendar.synced.google': { en: 'From Google Calendar: title, description, times, location and meeting link are synced from there, so change them in Google Calendar.', bg: 'От Google Calendar: заглавието, описанието, часовете, мястото и линкът идват оттам, затова ги променяйте в Google Calendar.' },
+  'admin.calendar.synced.zoom': { en: 'From Zoom: title, description and times come from the webinar, so change them in Zoom. The nightly import brings the change here; linking the webinar again brings it at once.', bg: 'От Zoom: заглавието, описанието и часовете идват от уебинара, затова ги променяйте в Zoom. Нощният импорт пренася промяната тук, а повторното свързване на уебинара — веднага.' },
+  'admin.calendar.synced.openZoom': { en: 'Open in Zoom', bg: 'Отвори в Zoom' },
   'admin.calendar.lbl.allowGuestReg': { en: 'Allow guest registration', bg: 'Разреши регистрация на гости' },
   'admin.calendar.lbl.guestCapacity': { en: 'Guest capacity', bg: 'Капацитет за гости' },
   'admin.calendar.placeholder.guestCapacity': { en: 'Unlimited', bg: 'Неограничен' },

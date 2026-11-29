@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
 import { diffEventFields, notifyGuestsOfEventUpdate, type DiffableEvent } from '@/lib/notifications/guest-event-changes'
+import { checkSyncedFields } from '@/lib/events/synced-fields'
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -22,9 +23,29 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     'allow_guest_registration', 'guest_capacity', 'week_number',
     'reminders_enabled',
   ]
-  const update: Record<string, unknown> = {}
+  const requested: Record<string, unknown> = {}
   for (const key of allowed) {
-    if (key in body) update[key] = body[key]
+    if (key in body) requested[key] = body[key]
+  }
+
+  // The pre-update row: which fields a sync owns (2611-DEV-867), and "prev"
+  // for the guest diff-notify below, so it must be read before the update.
+  const { data: prevRow, error: prevRowError } = await supabase
+    .from('calendar_events')
+    .select('source, title, description, start_time, end_time, week_number, location, meeting_url')
+    .eq('id', id)
+    .maybeSingle()
+  if (prevRowError) return Response.json({ error: prevRowError.message }, { status: 500 })
+  if (!prevRow) return Response.json({ error: 'Event not found' }, { status: 404 })
+
+  // A sync would overwrite these, so a changed value is refused, not saved and lost.
+  const { update, changed } = checkSyncedFields(prevRow.source, prevRow, requested)
+  if (changed.length > 0) {
+    const from = prevRow.source === 'zoom' ? 'Zoom' : 'Google Calendar'
+    return Response.json(
+      { error: `${changed.join(', ')} come from ${from}. Change them there.`, code: 'synced_field', fields: changed },
+      { status: 409 },
+    )
   }
 
   if (Object.keys(update).length === 0) {
@@ -68,29 +89,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
   }
 
-  // Fetch the pre-update row for the diff-notify below — must happen before
-  // the update call so "prev" actually reflects the pre-change state.
-  const { data: prevRow, error: prevRowError } = await supabase
-    .from('calendar_events')
-    .select('start_time, end_time, meeting_url')
-    .eq('id', id)
-    .single()
-  if (prevRowError) console.error('Failed to fetch pre-update event row, skipping guest notify:', prevRowError)
-
   const { data, error } = await supabase.from('calendar_events').update(update).eq('id', id).select().single()
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
   // Notify active guest registrants of tracked-field changes — fire-and-forget,
   // must not block this response.
-  if (prevRow) {
-    const nextRow: DiffableEvent = {
-      start_time:  data.start_time,
-      end_time:    data.end_time,
-      meeting_url: data.meeting_url ?? null,
-    }
-    const changedFields = diffEventFields(prevRow as DiffableEvent, nextRow)
-    notifyGuestsOfEventUpdate(id, changedFields)
-  }
+  const pick = (r: { start_time: string; end_time: string; meeting_url: string | null }): DiffableEvent => ({
+    start_time: r.start_time,
+    end_time: r.end_time,
+    meeting_url: r.meeting_url ?? null,
+  })
+  notifyGuestsOfEventUpdate(id, diffEventFields(pick(prevRow), pick(data)))
 
   return Response.json(data)
 }
