@@ -432,7 +432,7 @@ export default function AdminCalendarClient() {
       </Drawer>
 
       <Drawer open={zoomOpen} onClose={() => setZoomOpen(false)} title={t('admin.zoom.open')}>
-        <LinkZoomSeriesForm seriesKeys={zoom?.series_keys ?? []} onClose={() => setZoomOpen(false)} />
+        <LinkZoomSeriesForm options={zoom} onClose={() => setZoomOpen(false)} />
       </Drawer>
 
       {/* ── Edit confirm: tracked fields changed on an event with active guests ── */}

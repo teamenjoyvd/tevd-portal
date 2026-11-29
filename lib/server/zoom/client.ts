@@ -21,11 +21,23 @@ export function isZoomConfigured(): boolean {
 }
 
 /** There is one Zoom account, so outside production only listed webinars may be touched. */
+export function isEventAllowed(eventRef: string): boolean {
+  if (process.env.VERCEL_ENV === 'production') return true
+  const allowed = (process.env.ZOOM_ALLOWED_EVENT_IDS ?? '').split(',').map((id) => id.replace(/\s/g, ''))
+  return allowed.includes(eventRef)
+}
+
 export function assertEventAllowed(eventRef: string): void {
   if (!/^\d{9,12}$/.test(eventRef)) throw new ZoomError('permanent', 400)
-  if (process.env.VERCEL_ENV === 'production') return
-  const allowed = (process.env.ZOOM_ALLOWED_EVENT_IDS ?? '').split(',').map((id) => id.replace(/\s/g, ''))
-  if (!allowed.includes(eventRef)) throw new ZoomError('permanent', 403)
+  if (!isEventAllowed(eventRef)) throw new ZoomError('permanent', 403)
+}
+
+/**
+ * 2611-DEV-859: a one-off webinar (type 5) has one session, stored with the
+ * webinar's own id as its session ref. Zoom takes no occurrence id for it.
+ */
+function occurrence(name: 'occurrence_id' | 'occurrence_ids', eventRef: string, sessionRef: string): string {
+  return sessionRef === eventRef ? '' : `?${new URLSearchParams({ [name]: sessionRef })}`
 }
 
 const TIMEOUT_MS = 15_000
@@ -100,6 +112,10 @@ async function parse<T>(res: Response, schema: z.ZodType<T>): Promise<T> {
 const webinarSchema = z.object({
   topic: z.string(),
   type: z.number(),
+  agenda: z.string().optional(),
+  // Set on a one-off webinar; a recurring one has its times in `occurrences`.
+  start_time: z.string().optional(),
+  duration: z.number().optional(),
   settings: z.object({ registration_type: z.number().optional(), approval_type: z.number().optional() }),
   occurrences: z
     .array(z.object({ occurrence_id: z.string(), start_time: z.string(), duration: z.number(), status: z.string() }))
@@ -112,6 +128,41 @@ export async function getWebinar(eventRef: string): Promise<ZoomWebinar> {
   return parse(await call('GET', `/webinars/${eventRef}`), webinarSchema)
 }
 
+const listSchema = z.object({
+  webinars: z
+    .array(
+      z.object({
+        id: z.union([z.number(), z.string()]).transform(String),
+        topic: z.string(),
+        type: z.number(),
+        start_time: z.string().optional(),
+      }),
+    )
+    .default([]),
+  next_page_token: z.string().optional(),
+})
+export type ZoomWebinarListItem = z.infer<typeof listSchema>['webinars'][number]
+
+const MAX_PAGES = 3
+
+/**
+ * Upcoming webinars on the account, for picking one to link (2611-DEV-859).
+ * Outside production only allow-listed ones are returned.
+ */
+export async function listUpcomingWebinars(): Promise<ZoomWebinarListItem[]> {
+  const found: ZoomWebinarListItem[] = []
+  let pageToken = ''
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const query = new URLSearchParams({ type: 'upcoming', page_size: '300' })
+    if (pageToken !== '') query.set('next_page_token', pageToken)
+    const body = await parse(await call('GET', `/users/me/webinars?${query}`), listSchema)
+    found.push(...body.webinars)
+    pageToken = body.next_page_token ?? ''
+    if (pageToken === '') break
+  }
+  return found.filter((w) => isEventAllowed(w.id))
+}
+
 const registrantSchema = z.object({ registrant_id: z.string().min(1), join_url: z.url() })
 
 /** Same email and session returns the same registration; the name sent last wins. */
@@ -121,14 +172,14 @@ export async function createRegistrant(
   person: { email: string; first_name: string; last_name: string },
 ) {
   assertEventAllowed(eventRef)
-  const query = new URLSearchParams({ occurrence_ids: sessionRef })
-  return parse(await call('POST', `/webinars/${eventRef}/registrants?${query}`, person), registrantSchema)
+  const query = occurrence('occurrence_ids', eventRef, sessionRef)
+  return parse(await call('POST', `/webinars/${eventRef}/registrants${query}`, person), registrantSchema)
 }
 
 export async function approveRegistrant(eventRef: string, sessionRef: string, id: string, email: string) {
   assertEventAllowed(eventRef)
-  const query = new URLSearchParams({ occurrence_id: sessionRef })
-  await call('PUT', `/webinars/${eventRef}/registrants/status?${query}`, {
+  const query = occurrence('occurrence_id', eventRef, sessionRef)
+  await call('PUT', `/webinars/${eventRef}/registrants/status${query}`, {
     action: 'approve',
     registrants: [{ id, email }],
   })
@@ -137,9 +188,9 @@ export async function approveRegistrant(eventRef: string, sessionRef: string, id
 /** DELETE, never `action: cancel`: a cancelled person cannot be registered again. */
 export async function deleteRegistrant(eventRef: string, sessionRef: string, id: string) {
   assertEventAllowed(eventRef)
-  const query = new URLSearchParams({ occurrence_id: sessionRef })
+  const query = occurrence('occurrence_id', eventRef, sessionRef)
   try {
-    await call('DELETE', `/webinars/${eventRef}/registrants/${encodeURIComponent(id)}?${query}`)
+    await call('DELETE', `/webinars/${eventRef}/registrants/${encodeURIComponent(id)}${query}`)
   } catch (err) {
     // Already gone is what the caller wanted. Zoom says so with 400 / 3000, not 404.
     const gone = err instanceof ZoomError && (err.status === 404 || (err.status === 400 && err.zoomCode === 3000))
