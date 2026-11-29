@@ -1,31 +1,19 @@
 import type { Metadata } from 'next'
-import { Playfair_Display, Montserrat, Cormorant_Garamond } from 'next/font/google'
 import { ClerkProvider } from '@clerk/nextjs'
 import { cookies } from 'next/headers'
 import type { Lang } from '@/lib/i18n/translations'
 import { LangProvider } from '@/lib/context/LangProvider'
 import Providers from './providers'
+// Fonts ship from node_modules, not from Google at build time (2611-DEV-841):
+// next/font/google downloads them while compiling, and a failed download made
+// the root layout fail, so every page returned 500 until the E2E server timed
+// out. The families and weights are the ones next/font loaded before.
+import '@fontsource-variable/playfair-display/wght.css'
+import '@fontsource-variable/montserrat/wght.css'
+import '@fontsource/cormorant-garamond/300.css'
+import '@fontsource/cormorant-garamond/600.css'
 import './globals.css'
 import '../styles/brand-tokens.css'
-
-const playfair = Playfair_Display({
-  subsets: ['latin', 'cyrillic'],
-  variable: '--font-playfair',
-  display: 'swap',
-})
-
-const montserrat = Montserrat({
-  subsets: ['latin', 'cyrillic'],
-  variable: '--font-montserrat',
-  display: 'swap',
-})
-
-const cormorant = Cormorant_Garamond({
-  subsets: ['latin', 'cyrillic'],
-  weight: ['300', '600'],
-  variable: '--font-cormorant',
-  display: 'swap',
-})
 
 export const metadata: Metadata = {
   title: 'teamenjoyvd',
@@ -50,7 +38,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <html
         lang={lang}
         data-font-size={fontSizeCookie}
-        className={`${playfair.variable} ${montserrat.variable} ${cormorant.variable}`}
       >
         <head>
           {/*

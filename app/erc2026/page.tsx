@@ -2,14 +2,11 @@
 
 import { useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { Sora } from "next/font/google";
+// Served from node_modules, not downloaded from Google at build time (2611-DEV-841).
+import "@fontsource-variable/sora/wght.css";
 
-const sora = Sora({
-  subsets: ["latin"],
-  variable: "--font-sora",
-  weight: ["400", "600", "700", "800"],
-  display: "swap",
-});
+// The family next/font used to expose as --font-sora; the page reads it by that name.
+const SORA_VARS = { "--font-sora": "'Sora Variable', sans-serif" } as CSSProperties;
 
 const TEAL = "var(--brand-teal)";
 const TEAL_DARK = "var(--link-hover)";
@@ -464,8 +461,8 @@ const QuickFacts = () => (
 export default function ERC2026() {
   return (
     <div
-      className={sora.variable}
       style={{
+        ...SORA_VARS,
         minHeight: "100vh",
         background: "var(--bg-global)",
         fontFamily: "var(--font-body)",
