@@ -190,6 +190,8 @@ function fakeDb(tables: Record<string, Row[]>) {
       order: () => query,
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), query),
       not: (c: string, _op: string, v: unknown) => (filters.push((r) => r[c] !== v), query),
+      is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), query),
+      in: (c: string, list: unknown[]) => (filters.push((r) => list.includes(r[c])), query),
       update: (p: Record<string, unknown>) => ((patch = p), query),
       insert: async (list: Record<string, unknown>[]) => {
         rows.push(...list.map((r) => ({ ...r, id: `${name}${n++}` })))
@@ -271,6 +273,43 @@ describe('importSeries', () => {
     answer(() => json(200, webinar()), () => json(200, webinar()))
     await importSeries(db, config)
     expect(await importSeries(db, { ...config, seriesKey: 'monday' })).toEqual({ ok: false, code: 'other_series' })
+  })
+})
+
+// 2611-DEV-851: Zoom also writes each session into Google Calendar.
+describe('importSeries with the Google Calendar copy', () => {
+  const googleRow = (id: string, over: Record<string, unknown> = {}): Row => ({
+    id, source: 'google', title: 'Tuesday', start_time: occurrence('a', 1).start_time, meeting_url: null,
+    description: null, location: null, zoom_event_ref: null, cancelled_at: null, access_roles: ['member'], ...over,
+  })
+
+  it('takes over the matching Google event instead of adding a second one', async () => {
+    const tables: Record<string, Row[]> = { calendar_events: [googleRow('g1')] }
+    answer(() => json(200, webinar()))
+    expect(await importSeries(fakeDb(tables), config)).toMatchObject({ ok: true, created: 2, merged: 1 })
+    expect(tables.calendar_events).toHaveLength(3)
+    expect(tables.calendar_events.find((r) => r.id === 'g1')).toMatchObject({
+      source: 'zoom', zoom_session_ref: 'a', series_key: 'tuesday', allow_guest_registration: false, access_roles: ['member'],
+    })
+  })
+
+  it('matches by the webinar id in the link when the titles differ', async () => {
+    const tables: Record<string, Row[]> = {
+      calendar_events: [googleRow('g1', { title: 'Обучение', meeting_url: `https://zoom.us/j/${EVENT}` })],
+    }
+    answer(() => json(200, webinar()))
+    expect(await importSeries(fakeDb(tables), config)).toMatchObject({ merged: 1 })
+  })
+
+  it.each([
+    ['two equal candidates', [googleRow('g1'), googleRow('g2')]],
+    ['a cancelled Google event', [googleRow('g1', { cancelled_at: at(0) })]],
+    ['another title and no id', [googleRow('g1', { title: 'Other' })]],
+  ])('adds its own event next to %s', async (_label, rows) => {
+    const tables: Record<string, Row[]> = { calendar_events: [...rows] }
+    answer(() => json(200, webinar()))
+    expect(await importSeries(fakeDb(tables), config)).toMatchObject({ created: 3, merged: 0 })
+    expect(tables.calendar_events.filter((r) => r.source === 'google')).toHaveLength(rows.length)
   })
 })
 
