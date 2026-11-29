@@ -105,3 +105,27 @@ export function partitionDeletable(
   }
   return partition
 }
+
+/**
+ * [2611-DEV-822] Whether the sync deletes at all. Off unless the function's
+ * env `SYNC_DELETE_CANCELLED` is exactly `true`.
+ *
+ * PROD ran a sync that never deleted (v26, 12 May) until main's version was
+ * deployed. Cancellation is moving to `cancel_event` (#821), which decides per
+ * event between deleting and marking cancelled. Until then main ships with
+ * deletion off, so deploying it changes nothing about what PROD keeps.
+ */
+export function deletionEnabled(value: string | undefined): boolean {
+  return value === 'true'
+}
+
+export type CancelledSplit = {
+  /** Go on to the registration guard and the delete. */
+  act: WindowRow[]
+  /** Cancelled in Google, left untouched because deletion is off. */
+  skipped: WindowRow[]
+}
+
+export function splitCancelled(cancelled: WindowRow[], enabled: boolean): CancelledSplit {
+  return enabled ? { act: cancelled, skipped: [] } : { act: [], skipped: cancelled }
+}
