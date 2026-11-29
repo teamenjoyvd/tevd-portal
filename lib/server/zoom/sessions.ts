@@ -3,9 +3,11 @@ import type { Database } from '@/types/supabase'
 import { ALL_ROLES } from '@/lib/roles'
 import { toSofiaLocalInput } from '@/lib/format'
 import { getWebinar, ZoomError } from './client'
+import { sameZoomSession, uniqueMatch } from './session-match'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 type EventInsert = Database['public']['Tables']['calendar_events']['Insert']
+type GoogleCandidate = { id: string; title: string; start_time: string; meeting_url: string | null; description: string | null; location: string | null }
 
 /** A recurring webinar with fixed times; the only kind that has sessions to import. */
 const RECURRING_FIXED = 9
@@ -24,6 +26,8 @@ export type ImportResult =
       ok: true
       created: number
       updated: number
+      /** Sessions that took over the Google Calendar event Zoom wrote for them. */
+      merged: number
       /** Future sessions left after the import. */
       future: number
       /** Ours but no longer in Zoom: never deleted, an admin resolves them. */
@@ -65,12 +69,59 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
     }))
     .filter((s) => Date.parse(s.end) > now)
 
+  // 2611-DEV-851: Zoom writes each session into Google Calendar too, and the
+  // Google sync may have imported it already. Such a session takes over that
+  // row (same id, so registrations and role requests stay attached) instead of
+  // becoming a second event.
   const byRef = new Map(existing.map((row) => [row.zoom_session_ref, row]))
+  const newStarts = sessions.filter((s) => !byRef.has(s.ref)).map((s) => s.start)
+  let googleRows: GoogleCandidate[] = []
+  if (newStarts.length > 0) {
+    const { data, error: googleError } = await supabase
+      .from('calendar_events')
+      .select('id, title, start_time, meeting_url, description, location')
+      .eq('source', 'google')
+      .is('zoom_event_ref', null)
+      .is('cancelled_at', null)
+      .in('start_time', newStarts)
+    if (googleError) throw googleError
+    googleRows = data
+  }
+  const claimed = new Set<string>()
   const inserts: EventInsert[] = []
   let updated = 0
+  let merged = 0
   for (const s of sessions) {
     const row = byRef.get(s.ref)
-    if (row === undefined) {
+    const google =
+      row === undefined
+        ? uniqueMatch(
+            googleRows.filter((g) => !claimed.has(g.id)),
+            (g) => sameZoomSession(g, { title: webinar.topic, start_time: s.start, zoom_event_ref: config.eventRef }),
+          )
+        : null
+    if (google !== null) {
+      claimed.add(google.id)
+      const { error: mergeError } = await supabase
+        .from('calendar_events')
+        .update({
+          source: 'zoom',
+          series_key: config.seriesKey,
+          zoom_event_ref: config.eventRef,
+          zoom_session_ref: s.ref,
+          event_type: config.eventType,
+          in_person_capacity: config.inPersonCapacity,
+          online_capacity: config.onlineCapacity,
+          allow_guest_registration: false,
+        })
+        .eq('id', google.id)
+        // Only while it is still an unclaimed Google row. If a concurrent run got
+        // there first nothing changes here, and the next run sees the session.
+        .eq('source', 'google')
+        .is('zoom_event_ref', null)
+      if (mergeError) throw mergeError
+      merged++
+    } else if (row === undefined) {
       inserts.push({
         title: webinar.topic,
         start_time: s.start,
@@ -118,6 +169,7 @@ export async function importSeries(supabase: ServiceClient, config: SeriesConfig
     ok: true,
     created: inserts.length,
     updated,
+    merged,
     future: sessions.filter((s) => Date.parse(s.start) > now).length,
     vanished,
   }
