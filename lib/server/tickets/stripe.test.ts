@@ -45,7 +45,9 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
     const just = order !== undefined && ['pending', 'expired'].includes(String(order.status))
     if (just && order) {
       order.status = 'paid'
-      const people = [{ name: 'Ann', email: 'ann@example.com' }, ...((order.attendees as { name: string; email: string }[] | undefined) ?? [])]
+      const buyer = { name: 'Ann', email: 'ann@example.com' }
+      // A null attendee is an unnamed ticket, held by the buyer (2611-DEV-871).
+      const people = [buyer, ...((order.attendees as ({ name: string; email: string } | null)[] | undefined) ?? []).map((a) => a ?? buyer)]
       people.forEach((person, i) =>
         tables.ticket_passes.push({
           id: `pass${i + 1}`, order_id: order.id, order_seq: i + 1, status: 'active', holder_name: person.name, holder_email: person.email,
@@ -72,7 +74,7 @@ const event = (type: string, object: Row, id = 'evt1') => ({ id, type, data: { o
 
 beforeEach(() => {
   tables = {
-    ticket_orders: [{ id: 'o1', status: 'pending', quantity: 1, total_cents: 500, currency: 'eur', stripe_checkout_session_id: 'cs_1' }],
+    ticket_orders: [{ id: 'o1', status: 'pending', quantity: 1, total_cents: 500, currency: 'eur', stripe_checkout_session_id: 'cs_1', buyer_email: 'Ann@example.com' }],
     ticket_passes: [],
     stripe_events: [],
     profiles: [{ id: 'admin1', role: 'admin' }],
@@ -195,6 +197,18 @@ describe('handleStripeEvent', () => {
     expect(tables.ticket_passes.every((p) => p.status === 'void' && p.void_reason === 'refunded')).toBe(true)
     expect(tables.ticket_audit).toHaveLength(3)
     expect(tables.member_notifications).toHaveLength(1)
+  })
+
+  // 2611-DEV-871
+  it('sends an unnamed ticket to the buyer, numbered and with forward wording', async () => {
+    Object.assign(tables.ticket_orders[0], { quantity: 3, total_cents: 1500, attendees: [null, { name: 'Cy', email: 'cy@example.com' }] })
+    session.amount_total = 1500
+    await fulfillOrder(deps(), 'cs_1')
+    const sent = mockSend.mock.calls.map(([arg]) => arg as { to: string; subject: string; html: string })
+    expect(sent.map((m) => m.to)).toEqual(['ann@example.com', 'ann@example.com', 'cy@example.com'])
+    expect(sent.map((m) => m.subject.slice(-5))).toEqual(['(1/3)', '(2/3)', '(3/3)'])
+    expect(sent.map((m) => m.html.includes('Forward this email'))).toEqual([false, true, false])
+    expect(sent[0].html).toContain('Ticket 1 of 3.')
   })
 
   it('keeps the pass on a partial refund', async () => {

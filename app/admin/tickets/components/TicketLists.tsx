@@ -108,6 +108,10 @@ function PassCard({ pass }: { pass: AdminPass }) {
             input: { label: 'admin.tickets.email.label', type: 'email', body: (v) => ({ email: v.trim() }) },
           }} />
           <TicketAction spec={{
+            path: path('name'), label: 'admin.tickets.rename',
+            input: { label: 'admin.tickets.rename.label', type: 'text', body: (v) => ({ name: v }) },
+          }} />
+          <TicketAction spec={{
             path: path('expiry'), label: 'admin.tickets.expiry',
             // Valid through the chosen Sofia day.
             input: { label: 'admin.tickets.comp.expires', type: 'date', body: (v) => ({ expires_at: fromSofiaLocalInput(`${v}T23:59`) }) },

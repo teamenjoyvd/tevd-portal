@@ -5,10 +5,11 @@ import QRCode from 'qrcode'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getStripe, isStripeConfigured } from '@/lib/server/stripe/client'
 import { fulfillOrder, type FulfilResult } from '@/lib/server/tickets/fulfill'
+import type { TicketPass } from '@/lib/server/tickets/passes'
 import { sendPassEmail } from '@/lib/server/tickets/pass-email'
 import { getSale, isDoorOpen } from '@/lib/server/tickets/sales'
 import { formatDate } from '@/lib/format'
-import { t } from '@/lib/i18n'
+import { t, type Lang } from '@/lib/i18n'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
 import { BuyShell } from '../components/BuyShell'
 
@@ -28,6 +29,14 @@ async function load(sessionId: string | undefined): Promise<FulfilResult | { sta
     console.error('[buy/return]', err instanceof Error ? err.name : 'error')
     return { status: 'error' }
   }
+}
+
+/** Unnamed tickets are held by the buyer, whose pass is the first. */
+function ticketLine(p: TicketPass, buyer: TicketPass, lang: Lang): string {
+  const n = String(p.order_seq)
+  if (p.id === buyer.id) return t('tickets.return.ticketYours', lang).replace('{{n}}', n)
+  if (p.holder_email.toLowerCase() === buyer.holder_email.toLowerCase()) return t('tickets.return.ticketUnnamed', lang).replace('{{n}}', n)
+  return t('tickets.return.ticketNamed', lang).replace('{{n}}', n).replace('{{name}}', p.holder_name).replace('{{email}}', p.holder_email)
 }
 
 export default async function BuyReturnPage({ params, searchParams }: Props) {
@@ -82,9 +91,13 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
         </p>
         <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>{t('tickets.return.emailed', lang)}</p>
         {result.passes.length > 1 && (
-          <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
-            {t('tickets.return.others', lang).replace('{{names}}', result.passes.slice(1).map((p) => p.holder_name).join(', '))}
-          </p>
+          <section aria-labelledby="return-tickets" className="space-y-1">
+            <h2 id="return-tickets" className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{t('tickets.return.ticketsTitle', lang)}</h2>
+            {/* No codes here: each ticket arrives in its own email (2611-DEV-871). */}
+            <ul className="text-sm space-y-1" style={{ color: 'var(--text-secondary)' }}>
+              {result.passes.map((p) => <li key={p.id} className="break-words">{ticketLine(p, pass, lang)}</li>)}
+            </ul>
+          </section>
         )}
       </div>
     </BuyShell>

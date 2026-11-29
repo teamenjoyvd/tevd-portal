@@ -81,6 +81,7 @@ import * as orders from './orders/route'
 import * as passes from './passes/route'
 import * as email from './passes/[id]/email/route'
 import * as expiry from './passes/[id]/expiry/route'
+import * as passName from './passes/[id]/name/route'
 import * as reissue from './passes/[id]/reissue/route'
 import * as resend from './passes/[id]/resend/route'
 import * as voidRoute from './passes/[id]/void/route'
@@ -129,6 +130,7 @@ describe('access', () => {
     ['resend', () => call(resend, PASS)],
     ['email', () => call(email, PASS, { email: 'new@example.com' })],
     ['expiry', () => call(expiry, PASS, { expires_at: iso(2000) })],
+    ['pass name', () => call(passName, PASS, { name: 'Bo Li' })],
     ['reissue', () => call(reissue, PASS)],
     ['void', () => call(voidRoute, PASS, { reason: 'x' })],
     ['revoke', () => call(revoke, ADM)],
@@ -186,6 +188,17 @@ describe('passes', () => {
     h.verified = ['new@example.com']
     await call(email, PASS, { email: 'New@example.com' })
     expect(pass().holder_profile_id).toBe('holder')
+  })
+  // 2611-DEV-871: a mistyped name on a bulk ticket.
+  it('a corrected name is audited and sends nothing', async () => {
+    pass().holder_name = 'Ann'
+    expect((await call(passName, PASS, { name: ' x ' })).status).toBe(400)
+    expect((await call(passName, PASS, { name: ' Bo Li ' })).status).toBe(200)
+    expect(pass().holder_name).toBe('Bo Li')
+    expect(audits()).toEqual([
+      expect.objectContaining({ action: 'rename_pass', pass_id: PASS, before: { holder_name: 'Ann' }, after: { holder_name: 'Bo Li' } }),
+    ])
+    expect(h.sendPass).not.toHaveBeenCalled()
   })
   it('expiry only moves later', async () => {
     expect(await codeOf(await call(expiry, PASS, { expires_at: iso(999) }))).toEqual([400, 'not_later'])
