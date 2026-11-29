@@ -249,7 +249,11 @@ so unmigrated code lands somewhere sane — not a scale. Do not reach for
   (`Footer.tsx`, `Header.tsx`), the calendar today-dot (`MonthView.tsx`),
   progress tracks (`AttendeeView.tsx`), `ui/switch.tsx`, spinners, the drawer
   drag handle (`ui/vaul-drawer.tsx`), dialog close buttons, and notification
-  count dots (`BellButton.tsx`). A status pill or badge is **not** one of
+  count dots (`BellButton.tsx`, and the admin tab count in `AdminTabs.tsx`,
+  which is a dot at one digit). In admin also: the ABO level token in
+  `MembersTable.tsx` (24×24, a number in a circle, read like an avatar) and
+  the hand-rolled switches in `RemindersTab.tsx`, `ReminderTable.tsx` and
+  `EmailSettingsPanel.tsx`. A status pill or badge is **not** one of
   these — those are `rounded-control`.
 - **`rounded-sm`** (`--radius-sm`, 2px) — hairline chrome only. Not cards, not pills.
 - Tiptap **rendered content** styles in `globals.css` are author content, not
@@ -265,10 +269,11 @@ radius decision cannot be reviewed as a diff.
 
 ### Migration status
 
-**Radius:** `app/admin/**` has not been migrated (2608-DEV-740 Phase 1 covered
-`components/`, `app/(dashboard)/` and `app/events/`). Admin pills still use
-`rounded-full` and some admin containers still sit on `rounded-lg`/`rounded-xl`,
-so they render at the control tier. Tracked as the Phase 2 follow-up.
+**Radius:** complete. 2608-DEV-740 covered `components/`, `app/(dashboard)/`
+and `app/events/`; 2608-DEV-746 covered `app/admin/**` (60 pills to
+`rounded-control`, 60 containers off `rounded-lg`/`rounded-xl` to
+`rounded-container`). Controls still written `rounded-lg`/`rounded-xl` render at
+the control tier through the legacy landing zone and were left as they are.
 
 **Colour:** complete. 2608-DEV-741 finished the migration across `app/` and
 `components/` — 329 literals in 73 files, plus ~176 Tailwind palette classes and

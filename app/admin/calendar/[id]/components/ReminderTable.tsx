@@ -260,7 +260,7 @@ export default function ReminderTable({
       ) : (
         <>
           {/* Desktop table */}
-          <div className="hidden md:block overflow-x-auto rounded-lg border" style={{ borderColor: 'var(--border-default)' }}>
+          <div className="hidden md:block overflow-x-auto rounded-container border" style={{ borderColor: 'var(--border-default)' }}>
             <table className="w-full text-sm">
               <thead style={{ backgroundColor: 'var(--bg-card)' }}>
                 <tr className="text-left text-xs font-medium uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
@@ -292,7 +292,7 @@ export default function ReminderTable({
           {/* Mobile cards */}
           <div className="md:hidden space-y-3">
             {reminders.map((r) => (
-              <div key={r.id} className="rounded-lg border p-4 space-y-2" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
+              <div key={r.id} className="rounded-container border p-4 space-y-2" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>{r.guest_registrations?.name ?? '—'}</span>
                   <StatusPill status={r.status} />

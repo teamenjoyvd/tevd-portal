@@ -180,7 +180,7 @@ export function PaymentsClient({
       <div className="flex gap-2 flex-wrap">
         {STATUS_FILTERS.map(f => (
           <button key={f.key} onClick={() => setStatusFilter(f.key)}
-            className="px-3 py-1.5 rounded-full text-xs font-semibold transition-all"
+            className="px-3 py-1.5 rounded-control text-xs font-semibold transition-all"
             style={{
               backgroundColor: statusFilter === f.key ? 'var(--text-primary)' : 'var(--hover-surface)',
               color: statusFilter === f.key ? 'var(--bg-card)' : 'var(--text-secondary)',
@@ -233,7 +233,7 @@ export function PaymentsClient({
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap sm:flex-shrink-0">
-                  <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full"
+                  <span className="text-[10px] font-semibold px-2.5 py-1 rounded-control"
                     style={{ backgroundColor: pill.bg, color: pill.color }}>
                     {p.admin_status}
                   </span>

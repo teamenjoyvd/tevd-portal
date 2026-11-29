@@ -12,7 +12,7 @@ const BADGE_STYLES: Record<BadgeVariant, { backgroundColor: string; color: strin
 export function AdminStatusBadge({ variant, label }: { variant: BadgeVariant; label: string }) {
   return (
     <span
-      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium flex-shrink-0"
+      className="inline-flex items-center rounded-control px-2 py-0.5 text-xs font-medium flex-shrink-0"
       style={BADGE_STYLES[variant]}
     >
       {label}

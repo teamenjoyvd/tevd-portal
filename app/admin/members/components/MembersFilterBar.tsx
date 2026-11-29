@@ -73,7 +73,7 @@ export function MembersFilterBar<T>({
         >{t('admin.members.btn.columns')}</button>
         {colsOpen && (
           <div
-            className="absolute right-0 top-full mt-1 z-20 rounded-xl border shadow-lg p-2 space-y-1 min-w-[140px]"
+            className="absolute right-0 top-full mt-1 z-20 rounded-container border shadow-lg p-2 space-y-1 min-w-[140px]"
             style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
           >
             {TOGGLEABLE_COLS.map(colId => (

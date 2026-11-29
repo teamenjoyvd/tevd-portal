@@ -178,7 +178,7 @@ export function NewsTab() {
                 <>
                   <button
                     onClick={() => newsDrawer.openEdit(item)}
-                    className="text-xs px-2.5 py-1 rounded-full font-medium border hover:bg-hover-surface transition-colors"
+                    className="text-xs px-2.5 py-1 rounded-control font-medium border hover:bg-hover-surface transition-colors"
                     style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)' }}
                   >
                     {t('admin.content.news.btn.edit')}

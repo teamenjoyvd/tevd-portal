@@ -88,7 +88,7 @@ export default async function ItemsListPage() {
                       </td>
                       <td className="px-5 py-3">
                         <span
-                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-control"
                           style={{
                             backgroundColor: item.is_active ? 'var(--status-success-bg)' : 'var(--hover-surface)',
                             color: item.is_active ? 'var(--status-success-fg)' : 'var(--text-secondary)',
@@ -123,7 +123,7 @@ export default async function ItemsListPage() {
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{item.title}</p>
                   <span
-                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                    className="text-[10px] font-semibold px-2 py-0.5 rounded-control"
                     style={{
                       backgroundColor: item.is_active ? 'var(--status-success-bg)' : 'var(--hover-surface)',
                       color: item.is_active ? 'var(--status-success-fg)' : 'var(--text-secondary)',

@@ -39,7 +39,7 @@ export default function CameraScanner({ onScan }: { onScan: (text: string) => vo
   return failed ? (
     <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.door.cameraFailed')}</p>
   ) : (
-    <div className="relative overflow-hidden rounded-xl">
+    <div className="relative overflow-hidden rounded-container">
       <video ref={video} muted playsInline className="block w-full" aria-label={t('tickets.door.camera')} />
     </div>
   )

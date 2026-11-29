@@ -85,7 +85,7 @@ function NodeCard({
   return (
     <div className="relative">
       <div
-        className="rounded-xl p-4 mb-1"
+        className="rounded-container p-4 mb-1"
         style={{
           backgroundColor: 'var(--bg-card)',
           border: isMatch
@@ -108,7 +108,7 @@ function NodeCard({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-body text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{displayName}</span>
-              <span className="font-body text-[10px] font-bold px-2 py-0.5 rounded-full"
+              <span className="font-body text-[10px] font-bold px-2 py-0.5 rounded-control"
                 style={{ backgroundColor: rc.bg, color: rc.font }}>{node.role}</span>
               {node.abo_level && (
                 <span className="font-body text-[10px]" style={{ color: 'var(--text-secondary)' }}>{node.abo_level}</span>
@@ -156,7 +156,7 @@ function NodeCard({
               </div>
             )}
           </div>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-control flex-shrink-0"
             style={{ backgroundColor: 'var(--border-default)', color: 'var(--text-secondary)' }}>
             D{node.depth ?? '?'}
           </span>
@@ -359,7 +359,7 @@ export function LosTab() {
       {treeLoading ? (
         <div className="space-y-2">
           {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-16 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--border-default)' }} />
+            <div key={i} className="h-16 rounded-container animate-pulse" style={{ backgroundColor: 'var(--border-default)' }} />
           ))}
         </div>
       ) : visibleRoots.length === 0 ? (

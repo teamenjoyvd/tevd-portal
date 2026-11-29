@@ -49,7 +49,7 @@ export function ItemStatusSection({ item }: { item: PayableItem }) {
 
       <div className="flex items-center gap-4">
         <span
-          className="text-xs font-semibold px-3 py-1 rounded-full"
+          className="text-xs font-semibold px-3 py-1 rounded-control"
           style={{
             backgroundColor: isActive ? 'var(--status-success-bg)' : 'var(--hover-surface)',
             color: isActive ? 'var(--status-success-fg)' : 'var(--text-secondary)',

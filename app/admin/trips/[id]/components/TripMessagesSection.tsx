@@ -193,7 +193,7 @@ export function TripMessagesSection({ tripId }: { tripId: string }) {
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(2)].map((_, i) => (
-            <div key={i} className="h-16 rounded-lg animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
+            <div key={i} className="h-16 rounded-container animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
           ))}
         </div>
       ) : messages.length === 0 ? (
@@ -203,7 +203,7 @@ export function TripMessagesSection({ tripId }: { tripId: string }) {
           {messages.map(msg => (
             <li
               key={msg.id}
-              className="rounded-lg px-4 py-3 space-y-1"
+              className="rounded-container px-4 py-3 space-y-1"
               style={{ backgroundColor: 'var(--bg-global)', border: '1px solid var(--border-default)' }}
             >
               <div className="flex items-start justify-between gap-2">

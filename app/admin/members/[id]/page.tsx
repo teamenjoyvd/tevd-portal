@@ -310,7 +310,7 @@ export default function MemberDetailPage() {
               </h1>
               {isSecondary && (
                 <span
-                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded-control flex-shrink-0"
                   style={{ backgroundColor: 'var(--hover-surface)', color: 'var(--text-secondary)' }}
                 >
                   {t('admin.members.table.coOwnerBadge')}
@@ -423,7 +423,7 @@ export default function MemberDetailPage() {
           </div>
           {expiry && expiry !== 'ok' && (
             <span
-              className="text-xs font-semibold px-2.5 py-1 rounded-full"
+              className="text-xs font-semibold px-2.5 py-1 rounded-control"
               style={{
                 backgroundColor: expiry === 'critical' ? 'var(--status-alert-bg)' : 'var(--status-pending-bg)',
                 color: expiry === 'critical' ? 'var(--brand-crimson)' : 'var(--status-pending-fg)',

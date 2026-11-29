@@ -56,7 +56,7 @@ export function AccessRolesSection({
             <button
               key={role}
               onClick={() => toggle(role)}
-              className="px-3 py-1.5 rounded-full text-xs font-semibold transition-all"
+              className="px-3 py-1.5 rounded-control text-xs font-semibold transition-all"
               style={{
                 backgroundColor: active ? 'var(--text-primary)' : 'var(--hover-surface)',
                 color: active ? 'var(--bg-card)' : 'var(--text-secondary)',

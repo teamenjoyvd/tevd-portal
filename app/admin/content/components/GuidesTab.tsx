@@ -153,7 +153,7 @@ export function GuidesTab() {
                 <>
                   <AdminStatusBadge variant={guide.is_published ? 'active' : 'inactive'} label={guide.is_published ? 'Published' : 'Draft'} />
                   <button onClick={() => toggleGuidePublish(guide)} disabled={updateGuide.isPending}
-                    className="px-3 py-1 rounded-full text-xs font-semibold border transition-all disabled:opacity-50 hover:bg-hover-surface"
+                    className="px-3 py-1 rounded-control text-xs font-semibold border transition-all disabled:opacity-50 hover:bg-hover-surface"
                     style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)' }}>
                     {guide.is_published ? t('admin.content.guides.btn.unpublish') : t('admin.content.guides.btn.publish')}
                   </button>

@@ -81,7 +81,7 @@ export function VitalSignsConfig({ definitions, onRefetch }: {
   }
 
   return (
-    <div className="rounded-xl p-4 mb-6"
+    <div className="rounded-container p-4 mb-6"
       style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-default)' }}>
       <p className="text-xs font-semibold uppercase tracking-widest mb-3"
         style={{ color: 'var(--status-alert-fg)' }}>Vital Signs</p>
@@ -94,7 +94,7 @@ export function VitalSignsConfig({ definitions, onRefetch }: {
             onDragOver={e => handleDragOver(e, def.id)}
             onDrop={handleDrop}
             onDragEnd={() => setDragging(null)}
-            className="flex items-center gap-3 px-3 py-2 rounded-lg transition-opacity"
+            className="flex items-center gap-3 px-3 py-2 rounded-container transition-opacity"
             style={{
               backgroundColor: dragging === def.id ? 'var(--hover-surface)' : 'transparent',
               opacity: def.is_active ? 1 : 0.5,
@@ -116,7 +116,7 @@ export function VitalSignsConfig({ definitions, onRefetch }: {
             <button
               disabled={toggleActiveMutation.isPending}
               onClick={() => toggleActiveMutation.mutate({ id: def.id, is_active: !def.is_active })}
-              className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-all disabled:opacity-50"
+              className="px-2.5 py-0.5 rounded-control text-[11px] font-semibold transition-all disabled:opacity-50"
               style={{
                 backgroundColor: def.is_active ? 'var(--status-success-bg)' : 'var(--hover-surface)',
                 color: def.is_active ? 'var(--status-success-fg)' : 'var(--text-secondary)',

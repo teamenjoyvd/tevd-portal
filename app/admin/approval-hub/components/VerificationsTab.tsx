@@ -40,7 +40,7 @@ export function AboVerificationTab() {
     return (
       <div className="space-y-2">
         {[...Array(4)].map((_, i) => (
-          <div key={i} className="h-16 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--border-default)' }} />
+          <div key={i} className="h-16 rounded-container animate-pulse" style={{ backgroundColor: 'var(--border-default)' }} />
         ))}
       </div>
     )
@@ -68,7 +68,7 @@ export function AboVerificationTab() {
         return (
           <div
             key={entry.id}
-            className="rounded-xl border px-4 py-3"
+            className="rounded-container border px-4 py-3"
             style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
           >
             <div className="flex items-start justify-between gap-3">
@@ -80,7 +80,7 @@ export function AboVerificationTab() {
                     </p>
                   )}
                   <span
-                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                    className="text-[10px] font-semibold px-2 py-0.5 rounded-control"
                     style={statusStyle}
                   >
                     {label}
@@ -101,7 +101,7 @@ export function AboVerificationTab() {
                 </p>
               </div>
               <span
-                className="text-xs font-semibold px-2.5 py-1 rounded-full flex-shrink-0"
+                className="text-xs font-semibold px-2.5 py-1 rounded-control flex-shrink-0"
                 style={statusStyle}
               >
                 {entry.status}

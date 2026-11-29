@@ -102,7 +102,7 @@ export function EmailLogTable() {
   ]
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-default)] p-5 w-full shadow-sm flex flex-col gap-5">
+    <div className="bg-[var(--bg-card)] rounded-container border border-[var(--border-default)] p-5 w-full shadow-sm flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold text-[var(--text-primary)] tracking-tight">
           {t('admin.settings.emailLog.title', 'en')}
@@ -118,7 +118,7 @@ export function EmailLogTable() {
             <button
               key={s.key}
               onClick={() => { setStatusFilter(s.key); setPage(0) }}
-              className="px-3 py-1 rounded-full text-xs font-semibold capitalize transition-all"
+              className="px-3 py-1 rounded-control text-xs font-semibold capitalize transition-all"
               style={{
                 backgroundColor: statusFilter === s.key ? 'var(--text-primary)' : 'var(--hover-surface)',
                 color: statusFilter === s.key ? 'var(--bg-card)' : 'var(--text-secondary)',
@@ -147,7 +147,7 @@ export function EmailLogTable() {
       </div>
 
       {retryError && (
-        <p className="text-xs px-3 py-2 rounded-lg bg-status-alert-bg text-status-alert-fg border border-status-alert-fg/30">
+        <p className="text-xs px-3 py-2 rounded-container bg-status-alert-bg text-status-alert-fg border border-status-alert-fg/30">
           {t('admin.settings.emailLog.retryError', 'en')} {retryError}
         </p>
       )}
@@ -155,13 +155,13 @@ export function EmailLogTable() {
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-14 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
+            <div key={i} className="h-14 rounded-container animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
           ))}
         </div>
       ) : rows.length === 0 ? (
         <p className="text-sm text-[var(--text-secondary)] py-4 text-center">{t('admin.settings.emailLog.empty', 'en')}</p>
       ) : (
-        <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border-default)' }}>
+        <div className="rounded-container border overflow-hidden" style={{ borderColor: 'var(--border-default)' }}>
           <div
             className="hidden md:grid grid-cols-[1fr_1fr_1fr_auto_auto] gap-4 px-4 py-2.5 text-[10px] font-semibold uppercase tracking-widest"
             style={{ backgroundColor: 'var(--bg-card-raised)', color: 'var(--text-tertiary)', borderBottom: '1px solid var(--border-default)' }}
@@ -194,7 +194,7 @@ export function EmailLogTable() {
                   {row.sent_at ? formatDate(row.sent_at) : formatDate(row.created_at)}
                 </span>
                 <span
-                  className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap w-fit"
+                  className="text-[10px] font-semibold px-2.5 py-0.5 rounded-control whitespace-nowrap w-fit"
                   style={{ backgroundColor: pill.bg, color: pill.color }}
                 >
                   {row.status}

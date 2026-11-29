@@ -301,7 +301,7 @@ export function RemindersTab({ globalToggles, reminders, truncated }: RemindersT
     <div className="space-y-6">
       {truncated && (
         <div
-          className="rounded-lg border px-4 py-3 text-sm"
+          className="rounded-container border px-4 py-3 text-sm"
           style={{ borderColor: 'var(--status-pending-fg)', backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}
         >
           ⚠️ Showing the first 500 reminders. Some reminders are not visible — consider cancelling sent reminders to reduce volume.
@@ -309,7 +309,7 @@ export function RemindersTab({ globalToggles, reminders, truncated }: RemindersT
       )}
 
       {/* Global toggle strip */}
-      <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
+      <div className="rounded-container border p-4" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
         <h2 className="text-sm font-semibold mb-3" style={{ color: 'var(--text-secondary)' }}>GLOBAL TOGGLES</h2>
         <div className="divide-y" style={{ borderColor: 'var(--border-default)' }}>
           <GlobalToggle
@@ -331,7 +331,7 @@ export function RemindersTab({ globalToggles, reminders, truncated }: RemindersT
       ) : (
         <div className="space-y-6">
           {events.map(event => (
-            <div key={event.id} className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border-default)' }}>
+            <div key={event.id} className="rounded-container border overflow-hidden" style={{ borderColor: 'var(--border-default)' }}>
               {/* Event header */}
               <div className="flex items-center justify-between px-4 py-3" style={{ backgroundColor: 'var(--bg-card)', borderBottom: '1px solid var(--border-default)' }}>
                 <div className="flex items-center gap-3 min-w-0">

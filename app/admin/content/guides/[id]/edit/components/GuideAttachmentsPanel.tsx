@@ -155,7 +155,7 @@ export function GuideAttachmentsPanel({ guideId }: { guideId: string }) {
       {isLoading && (
         <div className="space-y-2">
           {[...Array(2)].map((_, i) => (
-            <div key={i} className="h-10 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
+            <div key={i} className="h-10 rounded-container animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
           ))}
         </div>
       )}
@@ -176,7 +176,7 @@ export function GuideAttachmentsPanel({ guideId }: { guideId: string }) {
               onDragOver={e => dragHandlers.onDragOver(e, att.id)}
               onDrop={dragHandlers.onDrop}
               onDragEnd={dragHandlers.onDragEnd}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+              className="flex items-center gap-2 px-3 py-2 rounded-container border"
               style={{
                 borderColor: 'var(--border-default)',
                 backgroundColor: dragHandlers.isDragging(att.id)

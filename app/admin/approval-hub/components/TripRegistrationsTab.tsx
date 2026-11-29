@@ -145,16 +145,16 @@ export function TripRegistrationsTab() {
 
       {isLoading ? (
         <div className="space-y-2">
-          {[...Array(3)].map((_, i) => <div key={i} className="h-16 bg-hover-surface rounded-xl animate-pulse" />)}
+          {[...Array(3)].map((_, i) => <div key={i} className="h-16 bg-hover-surface rounded-container animate-pulse" />)}
         </div>
       ) : pending.length === 0 ? (
-        <div className="rounded-xl border px-5 py-8 text-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+        <div className="rounded-container border px-5 py-8 text-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{t('admin.approval.trips.noPending')}</p>
         </div>
       ) : (
         <div className="space-y-2">
           {pending.map(r => (
-            <div key={r.id} className="rounded-xl border px-4 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+            <div key={r.id} className="rounded-container border px-4 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                   {r.profile?.first_name} {r.profile?.last_name}
@@ -193,7 +193,7 @@ export function TripRegistrationsTab() {
 
       <CollapsibleResolved count={resolved.length}>
         {resolved.map(r => (
-          <div key={r.id} className="rounded-xl border px-4 py-3 flex items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+          <div key={r.id} className="rounded-container border px-4 py-3 flex items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
             <div className="min-w-0">
               <p className="text-sm" style={{ color: 'var(--text-primary)' }}>
                 {r.profile?.first_name} {r.profile?.last_name}
@@ -202,7 +202,7 @@ export function TripRegistrationsTab() {
                 {tripTitle(r)}
               </p>
             </div>
-            <span className={`text-xs px-2.5 py-1 rounded-full font-medium flex-shrink-0 ${STATUS_BADGE[r.status]}`}>
+            <span className={`text-xs px-2.5 py-1 rounded-control font-medium flex-shrink-0 ${STATUS_BADGE[r.status]}`}>
               {r.status}
             </span>
           </div>

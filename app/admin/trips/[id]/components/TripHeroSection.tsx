@@ -201,14 +201,14 @@ export function TripHeroSection({
           src={imageUrl}
           alt="Trip hero"
           crossOrigin="anonymous"
-          className="w-full rounded-xl object-cover"
+          className="w-full rounded-container object-cover"
           style={{ maxHeight: 200 }}
           onLoad={handleImageLoad}
           onError={() => { /* silent — image still displayed, colour falls back */ }}
         />
       ) : (
         <div
-          className="w-full rounded-xl flex items-center justify-center"
+          className="w-full rounded-container flex items-center justify-center"
           style={{ height: 120, backgroundColor: 'var(--bg-global)', border: '1px dashed var(--border-default)' }}
         >
           <ImageIcon size={28} style={{ color: 'var(--text-secondary)', opacity: 0.4 }} />
@@ -235,7 +235,7 @@ export function TripHeroSection({
 
         {/* Preview strip */}
         <div
-          className="w-full rounded-lg px-4 py-3 flex items-baseline gap-2"
+          className="w-full rounded-container px-4 py-3 flex items-baseline gap-2"
           style={{ backgroundColor: candidate }}
         >
           <span
