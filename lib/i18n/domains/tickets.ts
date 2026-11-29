@@ -36,7 +36,7 @@ export const tickets = {
   'admin.zoom.onlineCapacity': { en: 'Online seats (max 100)', bg: 'Онлайн места (макс. 100)' },
   'admin.zoom.submit': { en: 'Link series', bg: 'Свържи серията' },
   'admin.zoom.saving': { en: 'Linking…', bg: 'Свързване…' },
-  'admin.zoom.done': { en: 'Added: {{created}}. Updated: {{updated}}. Future sessions: {{future}}.', bg: 'Добавени: {{created}}. Обновени: {{updated}}. Предстоящи сесии: {{future}}.' },
+  'admin.zoom.done': { en: 'Added: {{created}}. Joined to the Google Calendar event: {{merged}}. Updated: {{updated}}. Future sessions: {{future}}.', bg: 'Добавени: {{created}}. Свързани със събитието от Google Calendar: {{merged}}. Обновени: {{updated}}. Предстоящи сесии: {{future}}.' },
   'admin.zoom.vanished': { en: 'These sessions no longer exist in Zoom. Nothing was deleted here:', bg: 'Тези сесии вече не съществуват в Zoom. Тук нищо не е изтрито:' },
   'admin.zoom.error': { en: 'The series could not be linked. Please try again.', bg: 'Серията не беше свързана. Опитайте отново.' },
   'admin.zoom.error.input': { en: 'Check the webinar ID and the seat numbers.', bg: 'Проверете ID на уебинара и броя места.' },

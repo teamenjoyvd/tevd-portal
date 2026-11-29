@@ -13,6 +13,7 @@ export type ZoomSeriesOptions = { configured: boolean; series_keys: string[] }
 
 type LinkResult = {
   created: number
+  merged: number
   updated: number
   future: number
   vanished: { id: string; title: string; start_time: string }[]
@@ -79,6 +80,7 @@ export function LinkZoomSeriesForm({ seriesKeys, onClose }: { seriesKeys: string
         <p className="text-sm" style={{ color: 'var(--text-primary)' }}>
           {t('admin.zoom.done')
             .replace('{{created}}', String(link.data.created))
+            .replace('{{merged}}', String(link.data.merged))
             .replace('{{updated}}', String(link.data.updated))
             .replace('{{future}}', String(link.data.future))}
         </p>
