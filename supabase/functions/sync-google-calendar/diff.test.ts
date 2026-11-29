@@ -2,7 +2,7 @@
 import { readFileSync } from 'fs'
 import { describe, expect, it } from 'vitest'
 
-import { SYNCED_FIELDS, syncedFieldsChanged } from './diff.ts'
+import { SYNCED_FIELDS, shouldUpdateExisting, syncedFieldsChanged } from './diff.ts'
 
 // As Postgres returns it.
 const stored = {
@@ -77,5 +77,29 @@ describe('the sync reads what it compares', () => {
     const columns = select.split(',').map((c) => c.trim())
     // A missing column reads as null, so that field would look changed on every run.
     for (const field of SYNCED_FIELDS) expect(columns).toContain(field)
+  })
+})
+
+// [2611-DEV-865] Zoom owns a linked Zoom row's content; the sync only linked it.
+describe('shouldUpdateExisting', () => {
+  it('writes a Google row only when a synced field changed', () => {
+    expect(shouldUpdateExisting(stored, payload)).toBe(false)
+    expect(shouldUpdateExisting(stored, { ...payload, title: 'Renamed' })).toBe(true)
+  })
+
+  it('never writes a Zoom row, whatever Google says', () => {
+    const zoomRow = { ...stored, source: 'zoom', title: 'Zoom topic', description: 'Zoom agenda' }
+    expect(shouldUpdateExisting(zoomRow, { ...payload, description: 'Join: https://zoom.us/j/123' })).toBe(false)
+    expect(shouldUpdateExisting(zoomRow, { ...payload, start_time: '2026-12-02T19:00:00+02:00' })).toBe(false)
+  })
+
+  it('writes a row it has not stored', () => {
+    expect(shouldUpdateExisting(undefined, payload)).toBe(true)
+  })
+
+  it('the sync uses it, and links a Zoom row without copying content', () => {
+    const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
+    expect(src).toContain('shouldUpdateExisting(storedById.get(itemId), eventPayload)')
+    expect(src).toContain('payload: { google_event_id: itemId }')
   })
 })

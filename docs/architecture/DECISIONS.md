@@ -870,6 +870,8 @@ A dead link leads to Zoom's public registration form. Under `approval_type: 0` a
 
 **Ownership.** On a `source: 'zoom'` row, Zoom owns the title, the description (copied from the agenda) and the times. Every import copies them again, so an edit made on the site is overwritten. The site owns everything else: price, location, roles, capacities, access and visibility. The portal still never writes to Zoom.
 
+**One writer per field (#865).** When a Zoom row takes over its Google copy (#851), the claim sets only `google_event_id`. Later Google syncs never write a `source: 'zoom'` row's content (`shouldUpdateExisting` in `supabase/functions/sync-google-calendar/diff.ts`), so Zoom's title, description and times and the site's location are never replaced by Google's copy of them. Google's deletion and cancellation handling is unchanged.
+
 **Picking from a list.** Admins pick the webinar from `GET /users/me/webinars?type=upcoming`, filtered by `ZOOM_ALLOWED_EVENT_IDS` outside production. This needs `webinar:read:list_webinars:admin`. Without that scope, the form falls back to typing the id.
 
 ---
