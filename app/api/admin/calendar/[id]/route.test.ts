@@ -1,16 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-// 2608-DEV-764. The calendar sync used to delete events that had left its
-// window, and guest_registrations.event_id cascaded — member-entered
-// registrations disappeared with no trace. The FK is ON DELETE RESTRICT now,
-// which means the ONLY way an admin can destroy registrations is this route
-// deciding to. These tests pin that decision:
-//   - a bare DELETE on an event with registrations must refuse (409) and must
-//     not reach any delete,
-//   - the confirmed DELETE must go through the atomic RPC, never a bare
-//     `.delete()` that would leave the registrations gone and the event alive,
-//   - an event with no registrations keeps the plain path.
+// 2611-DEV-827 (epic #821): DELETE is the one cancel action. It calls
+// cancel_event(id, 'admin'), which deletes an event nobody is attached to and
+// cancels any other; the event-cancellations job sends every notice. These
+// replace 2608-DEV-764's 409 / deleteRegistrations tests: that two-step is
+// gone, and no route deletes registrations any more. What cancel_event decides
+// is tested in SQL (supabase/tests/event-cancel.sql).
 
 type Result = { data?: unknown; error: { message: string } | null; count?: number | null }
 
@@ -63,26 +59,11 @@ beforeEach(() => {
   mockNotifyCancellation.mockReset()
 })
 
-/** Admin caller whose event has `registrations` rows; RPC returns `rpcDeleted`. */
-function mockSupabase(registrations: number, rpcDeleted = registrations): SupabaseClient {
+/** Admin caller; the cancel_event / restore_event RPC answers `outcome`. */
+function mockSupabase(outcome: string, error: { message: string } | null = null): SupabaseClient {
   return {
-    from: (table: string) =>
-      chainable(table, call => {
-        if (table === 'profiles') return { data: { id: 'p_admin', role: 'admin' }, error: null }
-        if (table === 'calendar_events' && call.ops.includes('delete')) return { error: null }
-        if (table === 'calendar_events') return { data: { title: 'Tuesday session' }, error: null }
-        if (call.ops.includes('select:count')) return { count: registrations, error: null }
-        // The notify fetch: active registrants.
-        return {
-          data: Array.from({ length: registrations }, (_, i) => ({
-            email: `g${i}@example.com`,
-            name: `Guest ${i}`,
-            lang: 'en',
-          })),
-          error: null,
-        }
-      }),
-    rpc: mockRpc.mockResolvedValue({ data: rpcDeleted, error: null }),
+    from: (table: string) => chainable(table, () => ({ data: { id: 'p_admin', role: 'admin' }, error: null })),
+    rpc: mockRpc.mockResolvedValue({ data: error ? null : outcome, error }),
   } as unknown as SupabaseClient
 }
 
@@ -118,96 +99,85 @@ describe('DELETE /api/admin/calendar/[id]', () => {
     expect(mockRpc).not.toHaveBeenCalled()
   })
 
-  it('refuses with 409 and the count when the event has registrations', async () => {
+  it('asks cancel_event and reports a deletion', async () => {
     mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
-    mockCreateServiceClient.mockReturnValue(mockSupabase(3))
-    const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
-
-    const res = await DELETE(req(), { params })
-    expect(res.status).toBe(409)
-    const body = await res.json()
-    expect(body.registrationCount).toBe(3)
-    expect(body.requiresConfirmation).toBe(true)
-    // The refusal is the whole point: nothing was deleted, nobody was emailed.
-    expect(bareDeleteIssued()).toBe(false)
-    expect(mockRpc).not.toHaveBeenCalled()
-    expect(mockNotifyCancellation).not.toHaveBeenCalled()
-  })
-
-  it('counts cancelled registrations too — they are kept for stats', async () => {
-    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
-    // No ACTIVE registrants to notify, but one cancelled row still exists, so
-    // the FK would refuse. The count query is unfiltered on cancelled_at.
-    mockCreateServiceClient.mockReturnValue({
-      from: (table: string) =>
-        chainable(table, call => {
-          if (table === 'profiles') return { data: { id: 'p_admin', role: 'admin' }, error: null }
-          if (call.ops.includes('select:count')) return { count: 1, error: null }
-          if (table === 'calendar_events') return { data: { title: 'Old session' }, error: null }
-          return { data: [], error: null }
-        }),
-      rpc: mockRpc,
-    } as unknown as SupabaseClient)
-    const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
-
-    const res = await DELETE(req(), { params })
-    expect(res.status).toBe(409)
-    expect((await res.json()).registrationCount).toBe(1)
-  })
-
-  it('deletes through the atomic RPC when the admin confirms', async () => {
-    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
-    mockCreateServiceClient.mockReturnValue(mockSupabase(2))
-    const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
-
-    const res = await DELETE(req('?deleteRegistrations=true'), { params })
-    expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ deleted: true, registrationsDeleted: 2 })
-    expect(mockRpc).toHaveBeenCalledWith('admin_delete_event_with_registrations', { p_event_id: 'ev_1' })
-    // A bare delete here would destroy the registrations outside a transaction.
-    expect(bareDeleteIssued()).toBe(false)
-    expect(mockNotifyCancellation).toHaveBeenCalledTimes(1)
-  })
-
-  it('uses the plain delete and no RPC when the event has no registrations', async () => {
-    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
-    mockCreateServiceClient.mockReturnValue(mockSupabase(0))
+    mockCreateServiceClient.mockReturnValue(mockSupabase('deleted'))
     const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
 
     const res = await DELETE(req(), { params })
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ deleted: true, registrationsDeleted: 0 })
-    expect(bareDeleteIssued()).toBe(true)
-    expect(mockRpc).not.toHaveBeenCalled()
-    expect(mockNotifyCancellation).not.toHaveBeenCalled()
+    expect(await res.json()).toEqual({ outcome: 'deleted', deleted: true })
+    expect(mockRpc).toHaveBeenCalledWith('cancel_event', { p_event_id: 'ev_1', p_source: 'admin' })
+    expect(bareDeleteIssued()).toBe(false)
   })
 
-  it('ignores a confirmation that is not exactly true', async () => {
+  it('reports a cancellation and sends nothing itself', async () => {
     mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
-    mockCreateServiceClient.mockReturnValue(mockSupabase(1))
+    mockCreateServiceClient.mockReturnValue(mockSupabase('cancelled'))
     const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
 
-    const res = await DELETE(req('?deleteRegistrations=1'), { params })
-    expect(res.status).toBe(409)
-    expect(mockRpc).not.toHaveBeenCalled()
+    const res = await DELETE(req(), { params })
+    expect(await res.json()).toEqual({ outcome: 'cancelled', deleted: false })
+    expect(mockNotifyCancellation).not.toHaveBeenCalled()
+    expect(bareDeleteIssued()).toBe(false)
   })
 
-  it('surfaces a failed count as 500 rather than deleting blind', async () => {
+  it('ignores the old deleteRegistrations confirmation', async () => {
     mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
-    mockCreateServiceClient.mockReturnValue({
-      from: (table: string) =>
-        chainable(table, call => {
-          if (table === 'profiles') return { data: { id: 'p_admin', role: 'admin' }, error: null }
-          if (call.ops.includes('select:count')) return { count: null, error: { message: 'count failed' } }
-          return { data: null, error: null }
-        }),
-      rpc: mockRpc,
-    } as unknown as SupabaseClient)
+    mockCreateServiceClient.mockReturnValue(mockSupabase('cancelled'))
     const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
 
     const res = await DELETE(req('?deleteRegistrations=true'), { params })
-    expect(res.status).toBe(500)
-    expect(bareDeleteIssued()).toBe(false)
+    expect(await res.json()).toEqual({ outcome: 'cancelled', deleted: false })
+    expect(mockRpc).toHaveBeenCalledTimes(1)
+    expect(mockRpc).not.toHaveBeenCalledWith('admin_delete_event_with_registrations', expect.anything())
+  })
+
+  it('answers 404 for an unknown event', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
+    mockCreateServiceClient.mockReturnValue(mockSupabase('not_found'))
+    const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
+    expect((await DELETE(req(), { params })).status).toBe(404)
+  })
+
+  it('surfaces an RPC failure as 500', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
+    mockCreateServiceClient.mockReturnValue(mockSupabase('', { message: 'boom' }))
+    const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
+    expect((await DELETE(req(), { params })).status).toBe(500)
+  })
+})
+
+describe('POST /api/admin/calendar/[id]/restore', () => {
+  const post = () => new Request('http://localhost/api/admin/calendar/ev_1/restore', { method: 'POST' })
+
+  it('restores through restore_event', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
+    mockCreateServiceClient.mockReturnValue(mockSupabase('restored'))
+    const { POST } = await import('@/app/api/admin/calendar/[id]/restore/route')
+
+    const res = await POST(post(), { params })
+    expect(res.status).toBe(200)
+    expect(mockRpc).toHaveBeenCalledWith('restore_event', { p_event_id: 'ev_1' })
+  })
+
+  it('answers 409 for an event that is not cancelled, 404 for none', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
+    const { POST } = await import('@/app/api/admin/calendar/[id]/restore/route')
+    mockCreateServiceClient.mockReturnValue(mockSupabase('not_cancelled'))
+    expect((await POST(post(), { params })).status).toBe(409)
+    mockCreateServiceClient.mockReturnValue(mockSupabase('not_found'))
+    expect((await POST(post(), { params })).status).toBe(404)
+  })
+
+  it('refuses a non-admin and touches nothing', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_member' })
+    mockCreateServiceClient.mockReturnValue({
+      from: () => chainable('profiles', () => ({ data: { id: 'p_m', role: 'member' }, error: null })),
+      rpc: mockRpc,
+    } as unknown as SupabaseClient)
+    const { POST } = await import('@/app/api/admin/calendar/[id]/restore/route')
+    expect((await POST(post(), { params })).status).toBe(403)
     expect(mockRpc).not.toHaveBeenCalled()
   })
 })

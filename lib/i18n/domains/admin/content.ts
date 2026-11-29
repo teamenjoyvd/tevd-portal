@@ -187,15 +187,23 @@ export const adminContent = {
     en: '{{count}} registered guest(s) will be notified.',
     bg: '{{count}} регистриран(и) гост(и) ще бъдат уведомени.',
   },
-  // 2608-DEV-764: the DELETE route refuses with 409 while registrations exist.
-  'admin.calendar.confirm.deleteBlocked': {
-    en: 'This event has registrations. Deleting it deletes them too, and registration history cannot be restored.',
-    bg: 'Това събитие има регистрации. Изтриването му изтрива и тях, а историята на регистрациите не може да бъде възстановена.',
+  // 2611-DEV-827: the dialog states what the one cancel action will do.
+  'admin.calendar.confirm.checking': { en: 'Checking who is signed up…', bg: 'Проверка кой е записан…' },
+  'admin.calendar.confirm.willDelete': {
+    en: 'Nobody is signed up, so this event will be deleted.',
+    bg: 'Никой не е записан, затова събитието ще бъде изтрито.',
   },
-  'admin.calendar.btn.deleteAnyway': {
-    en: 'Delete event and registrations',
-    bg: 'Изтрий събитието и регистрациите',
+  'admin.calendar.confirm.willCancel': {
+    en: 'People are signed up, so this event will be cancelled, not deleted. {{guests}} attendee(s), {{roles}} role holder(s) and {{tickets}} ticket holder(s) will be told.',
+    bg: 'Има записани хора, затова събитието ще бъде отменено, а не изтрито. {{guests}} участник(и), {{roles}} с роля и {{tickets}} с билет ще бъдат уведомени.',
   },
+  'admin.calendar.confirm.previewFailed': {
+    en: 'Could not check who is signed up. Try again.',
+    bg: 'Не успяхме да проверим кой е записан. Опитайте отново.',
+  },
+  'admin.calendar.btn.cancelEvent': { en: 'Cancel event', bg: 'Отмени събитието' },
+  'admin.calendar.btn.restore': { en: 'Restore', bg: 'Възстанови' },
+  'admin.calendar.badge.cancelled': { en: 'Cancelled', bg: 'Отменено' },
   'admin.calendar.confirm.editTitle': { en: 'Save these changes?', bg: 'Запазване на промените?' },
   'admin.calendar.confirm.editDesc': {
     en: 'The date, time, or meeting link changed.',

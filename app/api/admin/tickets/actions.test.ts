@@ -314,9 +314,14 @@ describe('session and person', () => {
   it('previews, then cancels every online registration and reports failures', async () => {
     const preview = await cancel.GET(get(), { params: Promise.resolve({ id: EV }) })
     expect(await preview.json()).toEqual({ passes: 1, admissions: 1 })
-    h.rpc.mockResolvedValue({ data: [{ ...adm(), status: 'revoked' }, { id: 'x', mode: 'in_person', zoom_ref: null }], error: null })
+    const revoked = [{ ...adm(), status: 'revoked' }, { id: 'x', mode: 'in_person', zoom_ref: null }]
+    h.rpc.mockImplementation(async (name: string) =>
+      name === 'cancel_event' ? { data: 'cancelled', error: null } : { data: revoked, error: null })
     h.zoom.cancel.mockRejectedValue(new Error('x'))
     expect(await (await call(cancel, EV)).json()).toEqual({ zoomFailed: 1 })
+    // 2611-DEV-827: the one cancel action first, then the ticket consequences at once.
+    expect(h.rpc.mock.calls.map((c) => c[0])).toEqual(['cancel_event', 'cancel_ticketed_session'])
+    expect(h.rpc).toHaveBeenCalledWith('cancel_event', { p_event_id: EV, p_source: 'tickets' })
     expect(h.rpc).toHaveBeenCalledWith('cancel_ticketed_session', { p_event_id: EV, p_actor: 'adm' })
     expect(h.zoom.cancel).toHaveBeenCalledOnce()
     expect(adm().zoom_join_link).toBeNull()
@@ -324,8 +329,15 @@ describe('session and person', () => {
   })
   it('refuses a second cancel', async () => {
     h.tables.calendar_events[0].tickets_cancelled_at = iso(-1)
+    h.rpc.mockResolvedValue({ data: 'already_cancelled', error: null })
     expect(await codeOf(await call(cancel, EV))).toEqual([409, 'cancelled'])
-    expect(h.rpc).not.toHaveBeenCalled()
+    // The consequences never run twice (2611-DEV-827: cancel_event is asked first, and is a no-op here).
+    expect(h.rpc).not.toHaveBeenCalledWith('cancel_ticketed_session', expect.anything())
+  })
+  it('a session nothing covers is deleted, with no ticket consequences', async () => {
+    h.rpc.mockResolvedValue({ data: 'deleted', error: null })
+    expect(await (await call(cancel, EV)).json()).toEqual({ deleted: true, zoomFailed: 0 })
+    expect(h.rpc).not.toHaveBeenCalledWith('cancel_ticketed_session', expect.anything())
   })
   it('anonymises as the caller and cancels in Zoom', async () => {
     h.rpc.mockResolvedValue({ data: [{ ...adm() }], error: null })

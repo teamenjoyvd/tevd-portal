@@ -308,3 +308,37 @@ async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<
   }
   return [...out.values()]
 }
+
+export type CancelAudience = {
+  /** What `cancel_event` would do now: delete an event nobody is attached to, else cancel it. */
+  outcome: 'delete' | 'cancel'
+  guests: number
+  roleHolders: number
+  ticketHolders: number
+}
+
+/**
+ * What the admin confirm dialog states before cancelling (2611-DEV-827). The
+ * outcome is `event_attachments`, the rule cancel_event itself uses; the counts
+ * are the people the finalisation job will tell, one per person. Null when the
+ * event does not exist.
+ */
+export async function cancelAudience(supabase: ServiceClient, eventId: string): Promise<CancelAudience | null> {
+  const { data: event, error } = await supabase
+    .from('calendar_events')
+    .select('id, title, start_time, end_time, source, series_key, tickets_cancelled_at')
+    .eq('id', eventId)
+    .maybeSingle()
+  if (error) throw error
+  if (event === null) return null
+
+  const { data: attached, error: attachedError } = await supabase.rpc('event_attachments', { p_event_id: eventId })
+  if (attachedError) throw attachedError
+  const row = attached?.[0]
+  const any = row !== undefined && row.guests + row.role_holders + row.ticket_rows > 0
+  if (!any) return { outcome: 'delete', guests: 0, roleHolders: 0, ticketHolders: 0 }
+
+  const notices = await recipients(supabase, event)
+  const count = (...kinds: Notice['kind'][]) => notices.filter((n) => kinds.includes(n.kind)).length
+  return { outcome: 'cancel', guests: count('guest', 'member'), roleHolders: count('role'), ticketHolders: count('ticket') }
+}

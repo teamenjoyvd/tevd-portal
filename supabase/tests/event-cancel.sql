@@ -160,3 +160,20 @@ BEGIN
   PERFORM pg_temp.ok('cancelled event leaves v_roles_history', NOT EXISTS (SELECT 1 FROM v_roles_history WHERE event_id = e));
   PERFORM pg_temp.ok('cancelled event leaves member_roles_history counts', after_count = before_count - 1);
 END $$;
+
+-- 2611-DEV-827: an active series pass covering a session attaches it.
+DO $$
+DECLARE e uuid := pg_temp.ev('zoom'); e2 uuid := pg_temp.ev('zoom'); prod uuid;
+BEGIN
+  UPDATE calendar_events SET series_key = 'cancel-test-series' WHERE id IN (e, e2);
+  INSERT INTO ticket_products (kind, price_cents, entries, series_key, validity_days)
+    VALUES ('pack', 2000, 4, 'cancel-test-series', 30) RETURNING id INTO prod;
+  INSERT INTO ticket_passes (product_id, holder_name, holder_email, entries_total, expires_at, unlock_code, qr_token, status)
+    VALUES (prod, 'Series', 's@example.com', 4, now() + interval '30 days', gen_random_uuid()::text, gen_random_uuid()::text, 'active');
+  PERFORM pg_temp.ok('series pass counts as attached', (SELECT ticket_rows FROM event_attachments(e)) = 1);
+  PERFORM pg_temp.ok('a covered session is cancelled, not deleted', cancel_event(e, 'tickets') = 'cancelled');
+
+  UPDATE ticket_passes SET status = 'void' WHERE product_id = prod;
+  PERFORM pg_temp.ok('a void pass does not attach', (SELECT ticket_rows FROM event_attachments(e2)) = 0);
+  PERFORM pg_temp.ok('an uncovered session is deleted', cancel_event(e2, 'tickets') = 'deleted');
+END $$;

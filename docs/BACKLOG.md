@@ -12,7 +12,6 @@ Known issues not yet filed or fixed. When you pick one up, open a GitHub issue f
 ## Events and registrations
 - `fn_schedule_guest_reminders_record`'s `ON CONFLICT ... DO UPDATE SET status = 'pending', attempts = 0` has no `WHERE`, so attend → cancel → attend resets an already-sent reminder to pending.
 - `lib/server/event-capacity.ts:41-45` excludes approved role holders from the guest headcount; after a role cancel the person starts counting, so an at-capacity event can go one over. Accepted for now.
-- `event_role_requests.event_id` has no `ON DELETE CASCADE` (`baseline.sql:158`), so deleting a calendar event with role requests fails on the FK.
 - A signed-in member blocked by a FULL event still gets `ResendLinkForm` at `app/events/[eventId]/register/page.tsx:179` and `:216`.
 - `app/events/[eventId]/join/components/JoinActions.tsx:30-39` (`downloadIcs`) still uses the detached-anchor + synchronous `revokeObjectURL` pattern fixed in `components/AddToCalendarMenu.tsx`.
 - `app/api/calendar/feed-token/route.ts:21,45,81` and `app/api/profile/spouse-link/route.ts:138` call `await getBaseUrl()` unguarded.

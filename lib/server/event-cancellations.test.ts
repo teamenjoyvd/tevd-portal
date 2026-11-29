@@ -13,7 +13,7 @@ vi.mock('@/lib/server/tickets/admin', () => ({ cancelSession: (...a: unknown[]) 
 vi.mock('@/lib/email/templates/render', () => ({ renderEmailTemplate: async () => '<html/>' }))
 vi.mock('@/lib/email/send', () => ({ sendTransactionalEmail: vi.fn() }))
 
-const { finaliseCancellations, MAX_ATTEMPTS } = await import('./event-cancellations')
+const { cancelAudience, finaliseCancellations, MAX_ATTEMPTS } = await import('./event-cancellations')
 
 type Row = Record<string, unknown>
 let db: Record<string, Row[]>
@@ -65,7 +65,11 @@ function table(name: string) {
   }
   return q
 }
-const supabase = { from: table } as never
+let attachments = { guests: 0, role_holders: 0, ticket_rows: 0 }
+const supabase = {
+  from: table,
+  rpc: async () => ({ data: [attachments], error: null }),
+} as never
 const zoom = {} as never
 
 const PAST = new Date(Date.now() - 60_000).toISOString()
@@ -215,5 +219,21 @@ describe('finaliseCancellations', () => {
     })
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(await run()).toEqual({ finalised: 1, pending: 0, failed: ['bad'] })
+  })
+})
+
+describe('cancelAudience', () => {
+  it('says delete when cancel_event would delete', async () => {
+    attachments = { guests: 0, role_holders: 0, ticket_rows: 0 }
+    expect(await cancelAudience(supabase, 'e1')).toEqual({ outcome: 'delete', guests: 0, roleHolders: 0, ticketHolders: 0 })
+  })
+
+  it('counts the people the job will tell, one each', async () => {
+    attachments = { guests: 2, role_holders: 1, ticket_rows: 0 }
+    expect(await cancelAudience(supabase, 'e1')).toEqual({ outcome: 'cancel', guests: 2, roleHolders: 1, ticketHolders: 0 })
+  })
+
+  it('is null for an unknown event', async () => {
+    expect(await cancelAudience(supabase, 'nope')).toBeNull()
   })
 })
