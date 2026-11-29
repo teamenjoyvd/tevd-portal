@@ -9,6 +9,9 @@
  *                            ready for review, turn on auto-merge (squash)
  *   npm run pr -- --watch    the same, then follow the PR's checks until done
  *   npm run pr -- --no-merge the same, without turning on auto-merge
+ *   npm run pr -- --body-file <path>
+ *                            use that file as the PR body, when opening the PR
+ *                            and when updating an open one (2611-DEV-839)
  *
  * GitHub then decides: the PR merges itself once every required check in the
  * protect-main ruleset is green (including the Vercel preview smoke and the
@@ -21,12 +24,41 @@
  */
 
 const { spawnSync } = require("child_process");
+const fs = require("fs");
 const path = require("path");
 const rules = require("./lib/rules");
 
 const ROOT = path.resolve(__dirname, "..");
 const BASE = "origin/main";
-const args = new Set(process.argv.slice(2));
+/**
+ * Flags plus the one valued option. A missing or flag-shaped value is an error,
+ * not a silent default: a body that quietly fell back to the generated one is
+ * exactly the edit-after-open this option exists to remove.
+ */
+function parseArgs(argv) {
+  const flags = new Set();
+  let bodyFile = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--body-file") {
+      const value = argv[i + 1];
+      if (!value || value.startsWith("--")) throw new Error("--body-file needs a path.");
+      bodyFile = value;
+      i++;
+    } else {
+      flags.add(argv[i]);
+    }
+  }
+  return { flags, bodyFile };
+}
+
+/**
+ * Only an OPEN PR counts as this branch's PR (2611-DEV-839). `gh pr view
+ * <branch>` also returns merged and closed ones, so a branch name used again
+ * pushed its commit and reported the merged PR instead of opening a new one.
+ */
+function openPrArgs(branch) {
+  return ["pr", "list", "--head", branch, "--state", "open", "--json", "number,isDraft,url", "--limit", "1"];
+}
 
 function run(cmd, cmdArgs, { quiet = false } = {}) {
   const r = spawnSync(cmd, cmdArgs, {
@@ -54,6 +86,16 @@ function issueFromBranch(branch) {
 }
 
 function main() {
+  let parsed;
+  try {
+    parsed = parseArgs(process.argv.slice(2));
+  } catch (e) {
+    die(e.message);
+  }
+  const args = parsed.flags;
+  const bodyFile = parsed.bodyFile === null ? null : path.resolve(process.cwd(), parsed.bodyFile);
+  if (bodyFile !== null && !fs.existsSync(bodyFile)) die(`--body-file ${bodyFile} does not exist.`);
+
   const branch = run("git", ["branch", "--show-current"], { quiet: true }).stdout;
   if (!branch) die("not on a branch (detached HEAD).");
   if (branch === "main" || branch === "master") die("refusing to open a PR from main.");
@@ -91,12 +133,16 @@ function main() {
   if (!run("git", ["push", "--no-verify", "-u", "origin", `HEAD:refs/heads/${branch}`]).ok) die("git push failed.");
 
   step("Pull request");
-  const existing = run("gh", ["pr", "view", branch, "--json", "number,isDraft,url"], { quiet: true });
+  const existing = run("gh", openPrArgs(branch), { quiet: true });
+  if (!existing.ok) die(`gh pr list failed: ${existing.stderr}`);
+  const pr = JSON.parse(existing.stdout || "[]")[0];
   let url;
-  if (existing.ok) {
-    const pr = JSON.parse(existing.stdout);
+  if (pr) {
     url = pr.url;
     if (pr.isDraft && !run("gh", ["pr", "ready", String(pr.number)]).ok) die("could not mark the PR ready.");
+    if (bodyFile !== null && !run("gh", ["pr", "edit", String(pr.number), "--body-file", bodyFile], { quiet: true }).ok) {
+      die("could not update the PR body.");
+    }
     console.log(`  updated ${url}`);
   } else {
     const issue = issueFromBranch(branch);
@@ -105,7 +151,8 @@ function main() {
     if (issue && !title.startsWith(`[${issue.id}]`)) title = `[${issue.id}] ${title}`;
     const commits = run("git", ["log", "--reverse", "--format=- %s", `${BASE}..HEAD`], { quiet: true }).stdout;
     const body = [`## Summary`, ``, commits, ``, issue ? `Closes #${issue.number}` : ``].join("\n").trim();
-    const created = run("gh", ["pr", "create", "--base", "main", "--head", branch, "--title", title, "--body", body], { quiet: true });
+    const bodyArgs = bodyFile === null ? ["--body", body] : ["--body-file", bodyFile];
+    const created = run("gh", ["pr", "create", "--base", "main", "--head", branch, "--title", title, ...bodyArgs], { quiet: true });
     if (!created.ok) die(`gh pr create failed: ${created.stderr}`);
     url = created.stdout.split("\n").pop();
     console.log(`  opened ${url}`);
@@ -127,4 +174,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { issueFromBranch };
+module.exports = { issueFromBranch, parseArgs, openPrArgs };

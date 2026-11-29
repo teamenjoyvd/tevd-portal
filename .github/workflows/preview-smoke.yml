@@ -16,8 +16,14 @@ on:
 permissions:
   contents: read
 
+# Keyed by deployment, not commit (2611-DEV-839). migrate-prod.yml's `migrate`
+# job declares `environment: Production`, so GitHub adds a second Production
+# deployment to every merge commit with a migration. Keyed by commit, its five
+# status events cancelled the smoke Vercel's deploy had started, and the smoke
+# that survived was the one the migrate job's success started — which tests
+# the live domain before Vercel's build is up if Migrate finishes first.
 concurrency:
-  group: preview-smoke-${{ github.event.deployment.sha }}
+  group: preview-smoke-${{ github.event.deployment.id }}
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +31,7 @@ jobs:
     name: 390px smoke vs preview
     if: >
       github.event.deployment_status.state == 'success' &&
+      github.event.deployment.creator.login == 'vercel[bot]' &&
       startsWith(github.event.deployment.environment, 'Preview')
     runs-on: ubuntu-latest
     steps:
@@ -78,6 +85,7 @@ jobs:
     name: 390px smoke vs production
     if: >
       github.event.deployment_status.state == 'success' &&
+      github.event.deployment.creator.login == 'vercel[bot]' &&
       github.event.deployment.environment == 'Production'
     runs-on: ubuntu-latest
     steps:

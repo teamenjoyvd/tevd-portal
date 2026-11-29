@@ -205,11 +205,35 @@ jobs:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_APP_URL: "http://localhost:3400"
           ICAL_TOKEN_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
+      # 2611-DEV-839: the ticketing run sometimes timed out after 300s waiting
+      # for its dev server, with nothing on stderr; in two of four the previous
+      # run's server had just logged `uncaughtException: Error: aborted`. Log
+      # what still holds the two ports, then free them by port (never by name),
+      # so the next run starts clean and a failure leaves evidence.
+      - name: Free the dev and fake server ports
+        if: '!cancelled() && steps.check.outputs.ready == ''true'''
+        run: |
+          FAKE_PORT=$(node --input-type=module -e "import('./e2e/fakes/config.mjs').then((m) => console.log(m.FAKE_PORT))")
+          for port in 3400 "$FAKE_PORT"; do
+            pids=$(lsof -ti ":$port" || true)
+            if [ -n "$pids" ]; then
+              echo "port $port still held after the authenticated run:"
+              ps -o pid,etime,command -p $pids || true
+              kill $pids || true
+              sleep 2
+              pids=$(lsof -ti ":$port" || true)
+              [ -n "$pids" ] && kill -9 $pids || true
+            else
+              echo "port $port free"
+            fi
+          done
       # Its own run, so its own dev server (playwright.config.ts).
+      # DEBUG=pw:webserver prints the server's stdout, which a timeout otherwise hides.
       - name: Run ticketing Playwright project
         if: '!cancelled() && steps.check.outputs.ready == ''true'''
         run: PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/ticketing npx playwright test --project=ticketing
         env:
+          DEBUG: pw:webserver
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_APP_URL: "http://localhost:3400"
