@@ -1,3 +1,4 @@
+import type { ViewerTicket } from '@/lib/server/tickets/viewer'
 export type CallerRequest = {
   id: string
   role_label: string
@@ -63,6 +64,8 @@ export type EventDetail = {
   caller_registration: CallerRegistration | null
   /** Reached through a personal ticket, not the Attend button. */
   ticketed: boolean
+  /** The viewer's ticket state on a ticketed event (2611-DEV-855); null otherwise. */
+  ticket: ViewerTicket | null
   /** Set when the event was cancelled (2611-DEV-825, #821). */
   cancelled_at: string | null
 }
