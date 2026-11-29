@@ -239,7 +239,7 @@ export async function redeemCode(input: {
 async function loadAdmission(supabase: ReturnType<typeof createServiceClient>, admissionId: string) {
   const { data, error } = await supabase
     .from('ticket_admissions')
-    .select('*, calendar_events!inner(end_time, tickets_cancelled_at), ticket_passes!inner(status)')
+    .select('*, calendar_events!inner(end_time, tickets_cancelled_at, cancelled_at), ticket_passes!inner(status)')
     .eq('id', admissionId)
     .eq('mode', 'online')
     .in('status', ['pending_zoom', 'active'])
@@ -256,7 +256,7 @@ export async function joinAdmission(input: { admissionId: string }): Promise<{ o
     const row = await loadAdmission(supabase, input.admissionId)
     if (row === null) return fail('not_found')
     if (row.ticket_passes.status === 'void') return fail('void')
-    if (row.calendar_events.tickets_cancelled_at !== null) return fail('cancelled')
+    if (row.calendar_events.tickets_cancelled_at !== null || Boolean(row.calendar_events.cancelled_at)) return fail('cancelled')
     if (Date.now() >= Date.parse(row.calendar_events.end_time)) return fail('outside_window')
 
     if (!holdsDevice(row.device_token_hash, (await cookies()).get(deviceCookieName(row.id))?.value)) {

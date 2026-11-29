@@ -31,6 +31,7 @@ export const calendar = {
   'cal.attendSuccess':      { en: "You're attending this event.", bg: 'Ще присъствате на това събитие.' },
   'cal.attendError':        { en: 'Could not register you. Please try again.', bg: 'Регистрацията не бе успешна. Опитайте отново.' },
   'cal.attendFull':         { en: 'This event has reached its guest capacity.', bg: 'Събитието достигна максималния брой участници.' },
+  'cal.eventCancelled':     { en: 'This event has been cancelled.', bg: 'Това събитие е отменено.' },
   'cal.attendClosed':       { en: 'This event has already ended.', bg: 'Това събитие вече приключи.' },
   'cal.attendForLink':      { en: 'Attend to see the meeting link', bg: 'Присъствайте, за да видите линка за срещата' },
   'cal.cantAttend':         { en: "Can't attend",             bg: 'Не мога да присъствам'          },

@@ -47,7 +47,7 @@ const post = (b: unknown) =>
 const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 
 beforeEach(() => {
-  event = { id: EVENT, title: 'Tuesday', start_time: minutes(0), end_time: minutes(90), source: 'zoom', series_key: 'tuesday', in_person_capacity: 10, tickets_cancelled_at: null }
+  event = { id: EVENT, title: 'Tuesday', start_time: minutes(0), end_time: minutes(90), source: 'zoom', series_key: 'tuesday', in_person_capacity: 10, tickets_cancelled_at: null, cancelled_at: null }
   admitted = 0
   inserted = []
   updates = []
@@ -88,6 +88,7 @@ describe('POST /api/tickets/checkout', () => {
   it.each([
     ['after the 30 minutes', () => { event.end_time = minutes(-31) }, 409],
     ['a cancelled session', () => { event.tickets_cancelled_at = minutes(-1) }, 409],
+    ['a cancelled event (2611-DEV-824)', () => { event.cancelled_at = minutes(-1) }, 409],
     ['a Google event', () => { event.source = 'google' }, 404],
     ['an ordinary portal event', () => { event.source = 'portal'; event.series_key = null }, 404],
     ['another series', () => { event.series_key = 'monday' }, 409],

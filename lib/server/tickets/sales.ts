@@ -4,13 +4,13 @@ import type { Database } from '@/types/supabase'
 type ServiceClient = ReturnType<typeof createServiceClient>
 export type TicketProductRow = Database['public']['Tables']['ticket_products']['Row']
 
-const EVENT_COLUMNS = 'id, title, start_time, end_time, source, series_key, in_person_capacity, tickets_cancelled_at' as const
+const EVENT_COLUMNS = 'id, title, start_time, end_time, source, series_key, in_person_capacity, tickets_cancelled_at, cancelled_at' as const
 /** Sales end 30 minutes after the official end. */
 export const SALES_GRACE_MS = 30 * 60_000
 
 export type SaleEvent = Pick<
   Database['public']['Tables']['calendar_events']['Row'],
-  'id' | 'title' | 'start_time' | 'end_time' | 'source' | 'series_key' | 'in_person_capacity' | 'tickets_cancelled_at'
+  'id' | 'title' | 'start_time' | 'end_time' | 'source' | 'series_key' | 'in_person_capacity' | 'tickets_cancelled_at' | 'cancelled_at'
 >
 export type Sale = { event: SaleEvent; products: TicketProductRow[]; salesOpen: boolean; onlineOver: boolean }
 
@@ -40,7 +40,7 @@ export async function getSale(supabase: ServiceClient, eventId: string, now = Da
   return {
     event,
     products,
-    salesOpen: products.length > 0 && event.tickets_cancelled_at === null && now < end + SALES_GRACE_MS,
+    salesOpen: products.length > 0 && event.tickets_cancelled_at === null && !event.cancelled_at && now < end + SALES_GRACE_MS,
     onlineOver: now >= end,
   }
 }

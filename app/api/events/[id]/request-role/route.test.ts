@@ -166,6 +166,43 @@ describe('DELETE /api/events/[id]/request-role — member self-withdraw', () => 
 })
 
 describe('POST /api/events/[id]/request-role — request and revive', () => {
+  // 2611-DEV-824: a cancelled event takes no new role sign-ups, admins included.
+  const CANCELLED_EVENT = OK({
+    start_time: new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(),
+    cancelled_at: new Date(Date.now() - 60 * 1000).toISOString(),
+  })
+
+  it.each([['member', 'clerk_member', MEMBER], ['admin', 'clerk_admin', ADMIN]])(
+    'refuses a %s on a cancelled event with event_cancelled, writing nothing',
+    async (_label, clerkId, profile) => {
+      mockAuth.mockResolvedValue({ userId: clerkId })
+      const { client, calls } = makeDb({ profiles: [profile], calendar_events: [CANCELLED_EVENT] })
+      mockCreateServiceClient.mockReturnValue(client)
+      const { POST } = await import('@/app/api/events/[id]/request-role/route')
+
+      const res = await POST(postReq({ role_label: 'HOST' }), { params })
+
+      expect(res.status).toBe(409)
+      expect((await res.json()).code).toBe('event_cancelled')
+      expect(calls.some(c => c.table === 'event_role_requests')).toBe(false)
+    },
+  )
+
+  it('still lets a member withdraw from a cancelled event', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_member' })
+    const { client } = makeDb({
+      profiles: [MEMBER],
+      calendar_events: [CANCELLED_EVENT],
+      event_role_requests: [OK({ id: 'req_1', status: 'cancelled' })],
+    })
+    mockCreateServiceClient.mockReturnValue(client)
+    const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
+
+    const res = await DELETE(deleteReq(), { params })
+
+    expect(res.status).toBe(200)
+  })
+
   it('revives a CANCELLED row instead of 23505-ing, clearing the cancel stamp', async () => {
     mockAuth.mockResolvedValue({ userId: 'clerk_member' })
     const { client, calls } = makeDb({

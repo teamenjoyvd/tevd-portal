@@ -85,11 +85,13 @@ export async function registerGuest(
   // Verify event exists and has guest registration enabled
   const { data: event, error: eventError } = await supabase
     .from('calendar_events')
-    .select('id, title, allow_guest_registration, end_time, guest_capacity')
+    .select('id, title, allow_guest_registration, end_time, guest_capacity, cancelled_at')
     .eq('id', eventId)
     .single()
 
   if (eventError || !event)            return { success: false, error: 'Event not found.' }
+  // 2611-DEV-824: a cancelled event takes no new registrations (#821).
+  if (event.cancelled_at)     return { success: false, error: 'This event has been cancelled.' }
   if (!event.allow_guest_registration) return { success: false, error: 'Registration is not available for this event.' }
   if (new Date(event.end_time).getTime() < Date.now())
     return { success: false, error: 'This event has already ended.' }
@@ -296,11 +298,12 @@ export async function resendGuestLink(eventId: string, email: string): Promise<R
 
   const { data: event } = await supabase
     .from('calendar_events')
-    .select('id, title, allow_guest_registration, end_time')
+    .select('id, title, allow_guest_registration, end_time, cancelled_at')
     .eq('id', eventId)
     .single()
 
   if (!event || !event.allow_guest_registration) return NEUTRAL_RESULT
+  if (event.cancelled_at) return NEUTRAL_RESULT
   if (new Date(event.end_time).getTime() < Date.now()) return NEUTRAL_RESULT
 
   // Same rule as registerGuest (2608-DEV-713): resolve before the first side

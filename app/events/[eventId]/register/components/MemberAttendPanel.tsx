@@ -79,6 +79,7 @@ export function MemberAttendPanel({
     const code = err instanceof ApiError ? err.code : undefined
     if (code === 'event_full') return t('event.register.full')
     if (code === 'event_ended') return t('event.register.eventEnded')
+    if (code === 'event_cancelled') return t('cal.eventCancelled')
     return t('event.register.attendError')
   }
 

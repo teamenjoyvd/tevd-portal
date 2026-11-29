@@ -53,7 +53,7 @@ vi.mock('@/lib/rate-limit', () => ({
 
 type Row = Record<string, unknown> | null
 
-function buildClient(existing: Row) {
+function buildClient(existing: Row, eventOver: Record<string, unknown> = {}) {
   const updateSpy = vi.fn(() => ({
     eq: () => ({ eq: () => Promise.resolve({ error: null }) }),
   }))
@@ -68,6 +68,7 @@ function buildClient(existing: Row) {
     title: 'Trip Kickoff',
     allow_guest_registration: true,
     end_time: new Date(Date.now() + 24 * HOUR).toISOString(),
+    ...eventOver,
   }
 
   const client = {
@@ -212,6 +213,20 @@ describe('registerGuest — token reuse', () => {
     expect(minted).toMatch(/^[0-9a-f]{64}$/)
     expect(minted).not.toBe('existing-token-abc')
     expect(capturedMagicLink).toContain(minted)
+  })
+})
+
+describe('registerGuest — cancelled event (2611-DEV-824)', () => {
+  it('refuses and writes nothing', async () => {
+    const { client, updateSpy, upsertSpy } = buildClient(null, { cancelled_at: new Date(Date.now() - HOUR).toISOString() })
+    mockCreateServiceClient.mockReturnValue(client)
+    const { registerGuest } = await import('@/lib/actions/guest-registration')
+
+    const res = await registerGuest({ success: false }, form())
+
+    expect(res).toEqual({ success: false, error: 'This event has been cancelled.' })
+    expect(updateSpy).not.toHaveBeenCalled()
+    expect(upsertSpy).not.toHaveBeenCalled()
   })
 })
 
