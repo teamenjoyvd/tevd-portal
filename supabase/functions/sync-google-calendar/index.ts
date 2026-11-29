@@ -3,6 +3,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 import { partitionDeletable, planReconciliation, type WindowRow } from './reconcile.ts'
 import { extractMeetingUrl } from './meeting-url.ts'
+import { syncedFieldsChanged } from './diff.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -155,11 +156,13 @@ async function recordSyncStatus(
   sb: ReturnType<typeof createClient>,
   ok: boolean,
   error: string | null,
+  // Written and left-alone counts of the run (2611-DEV-770); absent on early failures.
+  counts?: { upserted: number; unchanged: number },
 ): Promise<void> {
   await sb.from('notification_config').upsert(
     {
       key:   'calendar_sync_status',
-      value: { last_synced_at: new Date().toISOString(), ok, error },
+      value: { last_synced_at: new Date().toISOString(), ok, error, ...counts },
     },
     { onConflict: 'key' },
   )
@@ -261,10 +264,12 @@ Deno.serve(async (req: Request) => {
   // disproportionate complexity for this scope.
   // `id` and `source` are selected for reconciliation (2608-DEV-764): `id` is
   // what guest_registrations.event_id points at, and `source` is what keeps the
-  // sync from deleting rows it does not own.
+  // sync from deleting rows it does not own. The synced columns are selected so
+  // an unchanged event is not rewritten (2611-DEV-770).
   const {data:existingRows, error:existingRowsError} = await sb
     .from('calendar_events')
-    .select('id, google_event_id, source')
+    // Keep the synced columns in step with SYNCED_FIELDS (diff.ts).
+    .select('id, google_event_id, source, title, description, meeting_url, location, start_time, end_time, week_number, is_all_day')
     .gte('end_time', tMin)
     .lte('start_time', tMax)
     .not('google_event_id', 'is', null)
@@ -284,6 +289,10 @@ Deno.serve(async (req: Request) => {
   // source, and treating it as new would overwrite its category/access_roles.
   // Source filtering belongs to deletion, and happens in planReconciliation.
   const existingIds = new Set(windowRows.map(r => r.google_event_id))
+  const storedById = new Map(
+    (existingRows ?? []).map(r => [r.google_event_id as string, r as Record<string, unknown>]),
+  )
+  let unchanged = 0
 
   const newRows: Record<string,unknown>[] = []
   const updateRows: Record<string,unknown>[] = []
@@ -329,7 +338,11 @@ Deno.serve(async (req: Request) => {
       // a batch upsert only touches columns present across the whole batch,
       // so keeping this row's keys distinct from `newRows` (no category key
       // at all) preserves any admin customisation post-initial-sync.
-      updateRows.push(eventPayload)
+      // Only when a synced field changed (2611-DEV-770): an UPDATE with equal
+      // values still writes a row version and fires the reminder trigger.
+      const stored = storedById.get(itemId)
+      if (stored && !syncedFieldsChanged(stored, eventPayload)) unchanged++
+      else updateRows.push(eventPayload)
     }
   }
 
@@ -429,10 +442,11 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  await recordSyncStatus(sb, errors.length === 0, errors.length ? errors.join('; ') : null)
+  await recordSyncStatus(sb, errors.length === 0, errors.length ? errors.join('; ') : null, { upserted, unchanged })
 
   return new Response(JSON.stringify({
     upserted,
+    unchanged,
     new_events: newEvents,
     deleted: deletedCount,
     // Reported for diagnosis, never acted on (2608-DEV-764). A non-empty
