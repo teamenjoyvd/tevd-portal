@@ -48,7 +48,7 @@ export async function handleStripeEvent(deps: Deps, event: Stripe.Event): Promis
       const orderId = charge.metadata.order_id
       if (!orderId) break
       if (charge.refunded) await voidOrder(deps, orderId, 'refunded')
-      else await alertAdmins(supabase, 'A ticket payment was partly refunded. The pass is still valid.')
+      else await alertAdmins(supabase, 'A ticket payment was partly refunded. Its passes are still valid.')
       break
     }
     case 'charge.dispute.created': {
@@ -66,10 +66,11 @@ export async function handleStripeEvent(deps: Deps, event: Stripe.Event): Promis
   if (markError) throw markError
 }
 
+/** Voids every pass of the order (2611-DEV-862: a bulk order has several). */
 async function voidOrder({ supabase }: Deps, orderId: string, reason: 'refunded' | 'disputed'): Promise<void> {
-  const { data: pass, error } = await supabase.from('ticket_passes').select('id, status').eq('order_id', orderId).maybeSingle()
+  const { data: passes, error } = await supabase.from('ticket_passes').select('id, status').eq('order_id', orderId)
   if (error) throw error
-  if (pass === null) {
+  if (passes.length === 0) {
     const { data: order, error: orderError } = await supabase.from('ticket_orders').select('id').eq('id', orderId).maybeSingle()
     if (orderError) throw orderError
     // Not one of ours (the Stripe account may serve other things).
@@ -77,18 +78,21 @@ async function voidOrder({ supabase }: Deps, orderId: string, reason: 'refunded'
     // Stripe does not order events: retry until the pass exists, then void it.
     throw new Error('Pass not issued yet')
   }
-  if (pass.status === 'void') return
+  const live = passes.filter((p) => p.status !== 'void')
+  if (live.length === 0) return
   const { error: voidError } = await supabase
     .from('ticket_passes')
     .update({ status: 'void', void_reason: reason })
-    .eq('id', pass.id)
+    .in('id', live.map((p) => p.id))
   if (voidError) throw voidError
   const { error: auditError } = await supabase
     .from('ticket_audit')
-    .insert({ action: 'stripe_void', pass_id: pass.id, after: { reason } })
-  if (auditError) console.error('[tickets] audit failed', pass.id)
+    .insert(live.map((p) => ({ action: 'stripe_void', pass_id: p.id, after: { reason } })))
+  if (auditError) console.error('[tickets] audit failed', orderId)
   await alertAdmins(
     supabase,
-    `A ticket payment was ${reason}. Its pass is void. Anyone already let in online must be removed in Zoom by hand.`,
+    live.length === 1
+      ? `A ticket payment was ${reason}. Its pass is void. Anyone already let in online must be removed in Zoom by hand.`
+      : `A ticket payment was ${reason}. Its ${live.length} passes are void. Anyone already let in online must be removed in Zoom by hand.`,
   )
 }

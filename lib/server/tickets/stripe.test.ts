@@ -12,7 +12,7 @@ const { assertKeyMatchesEnvironment, getPublishableKey, isStripeConfigured } = a
 type Client = Parameters<typeof sendPassEmail>[0]
 type Row = Record<string, unknown>
 
-/** In-memory tables; `fulfill_ticket_order` behaves like the SQL function (tested in supabase/tests). */
+/** In-memory tables; `fulfill_ticket_order_v2` behaves like the SQL function (tested in supabase/tests). */
 function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) {
   const from = (name: string) => {
     const rows = (tables[name] ??= [])
@@ -27,6 +27,7 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
       select: () => query,
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), query),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), query),
+      in: (c: string, list: unknown[]) => (filters.push((r) => list.includes(r[c])), query),
       update: (p: Row) => ((patch = p), query),
       insert: async (r: Row | Row[]) => (rows.push(...[r].flat()), { error: null }),
       upsert: async (r: Row) => {
@@ -41,17 +42,20 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
   }
   const rpc = async (_name: string, args: Row) => {
     const order = tables.ticket_orders.find((o) => o.id === args.p_order_id)
-    let pass = tables.ticket_passes.find((p) => p.order_id === args.p_order_id)
     const just = order !== undefined && ['pending', 'expired'].includes(String(order.status))
     if (just && order) {
       order.status = 'paid'
-      pass = {
-        id: 'pass1', order_id: order.id, status: 'active', holder_name: 'Ann', holder_email: 'ann@example.com', unlock_code: 'ABCD2345',
-        qr_token: 'tok', entries_total: 1, expires_at: '2027-01-01T00:00:00Z', email_sent_at: null, email_claimed_at: null, email_attempts: 0,
-      }
-      tables.ticket_passes.push(pass)
+      const people = [{ name: 'Ann', email: 'ann@example.com' }, ...((order.attendees as { name: string; email: string }[] | undefined) ?? [])]
+      people.forEach((person, i) =>
+        tables.ticket_passes.push({
+          id: `pass${i + 1}`, order_id: order.id, order_seq: i + 1, status: 'active', holder_name: person.name, holder_email: person.email,
+          unlock_code: i === 0 ? 'ABCD2345' : `WXYZ234${i}`, qr_token: i === 0 ? 'tok' : `tok${i}`, entries_total: 1, expires_at: '2027-01-01T00:00:00Z',
+          email_sent_at: null, email_claimed_at: null, email_attempts: 0,
+        }),
+      )
     }
-    return { data: { just_fulfilled: just, pass: { ...pass }, door_admission_id: null, door_error: null }, error: null }
+    const passes = tables.ticket_passes.filter((p) => p.order_id === args.p_order_id).map((p) => ({ ...p }))
+    return { data: { just_fulfilled: just, pass: passes[0], passes, door_admission_id: null, door_error: null }, error: null }
   }
   return { from, rpc } as unknown as Client
 }
@@ -68,7 +72,7 @@ const event = (type: string, object: Row, id = 'evt1') => ({ id, type, data: { o
 
 beforeEach(() => {
   tables = {
-    ticket_orders: [{ id: 'o1', status: 'pending', total_cents: 500, currency: 'eur', stripe_checkout_session_id: 'cs_1' }],
+    ticket_orders: [{ id: 'o1', status: 'pending', quantity: 1, total_cents: 500, currency: 'eur', stripe_checkout_session_id: 'cs_1' }],
     ticket_passes: [],
     stripe_events: [],
     profiles: [{ id: 'admin1', role: 'admin' }],
@@ -175,6 +179,22 @@ describe('handleStripeEvent', () => {
     expect(tables.ticket_passes[0]).toMatchObject({ status: 'void', void_reason: reason })
     expect(tables.member_notifications).toHaveLength(1)
     expect(tables.ticket_audit).toHaveLength(1)
+  })
+
+  // 2611-DEV-862
+  it('a bulk order emails each person their own pass, and a refund voids them all', async () => {
+    Object.assign(tables.ticket_orders[0], {
+      quantity: 3, total_cents: 1500, attendees: [{ name: 'Bob', email: 'bob@example.com' }, { name: 'Cy', email: 'cy@example.com' }],
+    })
+    session.amount_total = 1500
+    const result = await fulfillOrder(deps(), 'cs_1')
+    expect(result.status === 'fulfilled' && result.passes.map((p) => p.holder_email)).toEqual(['ann@example.com', 'bob@example.com', 'cy@example.com'])
+    expect(mockSend.mock.calls.map(([arg]) => (arg as { to: string }).to)).toEqual(['ann@example.com', 'bob@example.com', 'cy@example.com'])
+
+    await handleStripeEvent(deps(), event('charge.refunded', { refunded: true, metadata: { order_id: 'o1' } }))
+    expect(tables.ticket_passes.every((p) => p.status === 'void' && p.void_reason === 'refunded')).toBe(true)
+    expect(tables.ticket_audit).toHaveLength(3)
+    expect(tables.member_notifications).toHaveLength(1)
   })
 
   it('keeps the pass on a partial refund', async () => {

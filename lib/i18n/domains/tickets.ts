@@ -250,4 +250,15 @@ export const tickets = {
   'admin.price.makeFree': { en: 'Make free', bg: 'Направи безплатно' },
   'admin.price.note': { en: 'Applies to new orders. Tickets already sold stay valid.', bg: 'Важи за нови поръчки. Вече продадените билети остават валидни.' },
   'admin.price.error': { en: 'The price could not be changed. Reload and try again.', bg: 'Цената не беше променена. Презаредете и опитайте отново.' },
+  // 2611-DEV-862: several tickets in one order.
+  'tickets.buy.quantity': { en: 'Tickets', bg: 'Билети' },
+  'tickets.buy.fewer': { en: 'One ticket fewer', bg: 'Един билет по-малко' },
+  'tickets.buy.more': { en: 'One ticket more', bg: 'Още един билет' },
+  'tickets.buy.bulkNote': { en: 'Each person gets their own ticket by email, so every email must be different. The first ticket is yours.', bg: 'Всеки получава собствен билет по имейл, затова имейлите трябва да са различни. Първият билет е ваш.' },
+  'tickets.buy.attendeeName': { en: 'Name', bg: 'Име' },
+  'tickets.buy.attendeeEmail': { en: 'Email', bg: 'Имейл' },
+  'tickets.buy.ticketN': { en: 'Ticket {{n}}', bg: 'Билет {{n}}' },
+  'tickets.buy.duplicateEmail': { en: 'Two tickets have the same email. Use a different email for each person.', bg: 'Два билета са с един и същ имейл. Използвайте различен имейл за всеки.' },
+  'tickets.buy.total': { en: 'Total: {{total}}', bg: 'Общо: {{total}}' },
+  'tickets.return.others': { en: 'The other tickets were emailed to: {{names}}.', bg: 'Другите билети са изпратени по имейл на: {{names}}.' },
 } as const

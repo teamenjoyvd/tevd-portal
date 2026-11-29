@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/api-error'
 import { formatCurrency } from '@/lib/format'
 import { t as translate, type TranslationKey } from '@/lib/i18n'
 import { fetchJson } from '@/lib/utils/fetchJson'
+import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 
 type Product = { id: string; kind: 'single' | 'pack'; priceCents: number; entries: number; validityDays: number | null }
 type Props = {
@@ -39,6 +40,23 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
   const [name, setName] = useState(initialName)
   const [email, setEmail] = useState(initialEmail)
   const product = products.find((p) => p.id === productId) ?? products[0]
+  // 2611-DEV-862: several singles in one order, one named person each. Not for
+  // a pack (one person's entries) or at the door (admits the buyer tonight).
+  const bulk = product.kind === 'single' && !door
+  const [quantity, setQuantity] = useState(1)
+  const [attendees, setAttendees] = useState<{ name: string; email: string }[]>([])
+  const count = bulk ? quantity : 1
+  const others = attendees.slice(0, count - 1)
+  const emails = [email, ...others.map((a) => a.email)].map((e) => e.trim().toLowerCase()).filter((e) => e !== '')
+  const duplicate = new Set(emails).size !== emails.length
+
+  const setCount = (n: number) => {
+    const next = Math.min(MAX_TICKET_QUANTITY, Math.max(1, n))
+    setQuantity(next)
+    setAttendees((list) => [...list, ...Array.from({ length: Math.max(0, next - 1 - list.length) }, () => ({ name: '', email: '' }))])
+  }
+  const setAttendee = (i: number, field: 'name' | 'email', value: string) =>
+    setAttendees((list) => list.map((a, j) => (j === i ? { ...a, [field]: value } : a)))
 
   const checkout = useMutation({
     mutationFn: () => {
@@ -46,7 +64,7 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
       return fetchJson<{ client_secret: string }>('/api/tickets/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event_id: eventId, product_id: product.id, name, email, door, lang }),
+        body: JSON.stringify({ event_id: eventId, product_id: product.id, name, email, door, lang, quantity: count, attendees: others }),
       })
     },
   })
@@ -96,12 +114,44 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
         <input id="buy-email" type="email" required maxLength={320} autoComplete="email" value={email}
           onChange={(e) => setEmail(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
       </div>
+      {bulk && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <span id="buy-quantity-label" className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('tickets.buy.quantity')}</span>
+            <div className="flex items-center gap-2" role="group" aria-labelledby="buy-quantity-label">
+              <button type="button" onClick={() => setCount(quantity - 1)} disabled={quantity <= 1} aria-label={t('tickets.buy.fewer')}
+                className="h-11 w-11 rounded-xl border text-lg disabled:opacity-40" style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>−</button>
+              <output aria-live="polite" className="w-8 text-center text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{quantity}</output>
+              <button type="button" onClick={() => setCount(quantity + 1)} disabled={quantity >= MAX_TICKET_QUANTITY} aria-label={t('tickets.buy.more')}
+                className="h-11 w-11 rounded-xl border text-lg disabled:opacity-40" style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>+</button>
+            </div>
+          </div>
+          {count > 1 && (
+            <>
+              {note(t('tickets.buy.bulkNote'))}
+              {others.map((a, i) => (
+                <fieldset key={i} className="space-y-2 border rounded-xl p-3" style={{ borderColor: 'var(--border-default)' }}>
+                  <legend className="text-xs px-1" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}</legend>
+                  <input aria-label={`${t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}: ${t('tickets.buy.attendeeName')}`} placeholder={t('tickets.buy.attendeeName')}
+                    required minLength={2} maxLength={200} value={a.name} onChange={(e) => setAttendee(i, 'name', e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+                  <input aria-label={`${t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}: ${t('tickets.buy.attendeeEmail')}`} placeholder={t('tickets.buy.attendeeEmail')}
+                    type="email" required maxLength={320} value={a.email} onChange={(e) => setAttendee(i, 'email', e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+                </fieldset>
+              ))}
+              {duplicate && <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.buy.duplicateEmail')}</p>}
+              <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                {t('tickets.buy.total').replace('{{total}}', formatCurrency((product.priceCents * count) / 100))}
+              </p>
+            </>
+          )}
+        </div>
+      )}
       {door && note(t('tickets.buy.doorNote'))}
       {onlineOver && note(t(product.validityDays === null ? 'tickets.buy.onlineOver' : 'tickets.buy.onlineOverSeries'))}
       {product.validityDays !== null && note(t('tickets.buy.validity').replace('{{days}}', String(product.validityDays)))}
       <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{t('tickets.buy.nonRefundable')}</p>
       {checkout.isError && <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }} role="alert">{t(errorKey)}</p>}
-      <button type="submit" disabled={checkout.isPending}
+      <button type="submit" disabled={checkout.isPending || duplicate}
         className="w-full px-6 py-3 rounded-xl text-sm font-semibold text-on-accent disabled:opacity-40 hover:opacity-90 transition-opacity"
         style={{ backgroundColor: 'var(--brand-crimson)' }}>
         {checkout.isPending ? t('tickets.buy.loading') : t('tickets.buy.pay')}
