@@ -125,6 +125,8 @@ One action, `cancel_event(id, source)` (source `admin`, `tickets` or `google`), 
 - **Otherwise** it is cancelled: `cancelled_at`, `cancelled_source`, and `cancel_finalise_at` (now, or now + 30 min for Google, a grace period in which the event coming back undoes everything). It stays listed, marked, until it ends. Every write path refuses it.
 - **Finalisation**: the `event-cancellations` job (`lib/server/event-cancellations.ts`, pg_cron every 5 min) runs the ticket consequences (`cancelSession`: passes +7 days, admissions revoked, Zoom cancelled), tells each attached person once (recorded in `event_cancel_notices`, three tries per address), deletes the event's queued reminders and sets `cancel_finalised_at`. Ticketing's Cancel session runs the ticket consequences at once; the job skips them.
 - **Restore**: `restore_event` (admin calendar "Restore"). Before finalisation nothing happened. After it the notices went out and the ticket consequences stand; `cancel_finalised_at` stays set.
+- **Re-cancel** after such a restore is a new cancellation: `cancel_event` clears `cancel_finalised_at` and the old notices, and the job runs again.
+- **Needs attention** (admin calendar, `lib/server/event-attention.ts`): a cancellation not finalised within an hour, or with an address that failed three times (Retry); an event restored after its notices (Mark handled); an active paid ticket for a cancelled one-off event, to refund in Stripe (`charge.refunded` voids the pass).
 
 ---
 

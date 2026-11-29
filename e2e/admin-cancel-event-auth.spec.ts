@@ -108,4 +108,23 @@ test.describe('admin cancel event @auth', () => {
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     expect(width, 'no horizontal overflow at 390px').toBeLessThanOrEqual(390)
   })
+
+  test('Needs attention lists an event restored after its notices until it is marked handled (2611-DEV-829)', async ({ page }) => {
+    test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
+    const title = `E2E Restored ${RUN}`
+    const id = await seedEvent(title)
+    // As restore_event leaves it after finalisation: live again, notices sent.
+    const { error } = await sb!.from('calendar_events').update({ cancel_finalised_at: new Date().toISOString() }).eq('id', id)
+    if (error) throw new Error(`seed restored: ${error.message}`)
+
+    await signInAndGoto(page, ADMIN_EMAIL, '/admin/calendar')
+    const section = page.getByRole('region', { name: 'Needs attention' })
+    const item = section.locator('div', { has: page.getByText(title, { exact: true }) }).filter({ has: page.getByRole('button', { name: 'Mark handled' }) }).last()
+    await expect(item).toBeVisible({ timeout: 15_000 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'no horizontal overflow at 390px').toBeLessThanOrEqual(390)
+
+    await item.getByRole('button', { name: 'Mark handled' }).click()
+    await expect(section.getByText(title, { exact: true })).toHaveCount(0)
+    await expect.poll(async () => (await sb!.from('calendar_events').select('cancel_finalised_at').eq('id', id).single()).data?.cancel_finalised_at ?? null).toBeNull()
+  })
 })

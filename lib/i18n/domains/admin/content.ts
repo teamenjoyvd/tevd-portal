@@ -204,6 +204,23 @@ export const adminContent = {
   'admin.calendar.btn.cancelEvent': { en: 'Cancel event', bg: 'Отмени събитието' },
   'admin.calendar.btn.restore': { en: 'Restore', bg: 'Възстанови' },
   'admin.calendar.badge.cancelled': { en: 'Cancelled', bg: 'Отменено' },
+  // 2611-DEV-829: Needs attention.
+  'admin.calendar.attention.title': { en: 'Needs attention', bg: 'Нуждае се от внимание' },
+  'admin.calendar.attention.failed': {
+    en: 'Cancelled, but not everyone could be told',
+    bg: 'Отменено, но не всички бяха уведомени',
+  },
+  'admin.calendar.attention.retry': { en: 'Retry', bg: 'Опитай отново' },
+  'admin.calendar.attention.restored': {
+    en: 'Restored after the cancellation notices went out. Ticket changes stand.',
+    bg: 'Възстановено след изпращане на известията за отмяна. Промените по билетите остават.',
+  },
+  'admin.calendar.attention.handled': { en: 'Mark handled', bg: 'Отбележи като решено' },
+  'admin.calendar.attention.refund': {
+    en: 'Paid ticket for this cancelled event. Refund it in Stripe; the pass is then voided.',
+    bg: 'Платен билет за това отменено събитие. Възстановете сумата в Stripe; билетът след това се анулира.',
+  },
+  'admin.calendar.attention.stripe': { en: 'Open in Stripe', bg: 'Отвори в Stripe' },
   'admin.calendar.confirm.editTitle': { en: 'Save these changes?', bg: 'Запазване на промените?' },
   'admin.calendar.confirm.editDesc': {
     en: 'The date, time, or meeting link changed.',
