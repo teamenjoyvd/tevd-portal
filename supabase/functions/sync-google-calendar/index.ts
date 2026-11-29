@@ -1,7 +1,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
-import { deletionEnabled, partitionDeletable, planReconciliation, splitCancelled, type WindowRow } from './reconcile.ts'
+import { planReconciliation, type WindowRow } from './reconcile.ts'
 import { extractMeetingUrl } from './meeting-url.ts'
 import { syncedFieldsChanged } from './diff.ts'
 
@@ -157,7 +157,7 @@ async function recordSyncStatus(
   ok: boolean,
   error: string | null,
   // Written and left-alone counts of the run (2611-DEV-770); absent on early failures.
-  counts?: { upserted: number; unchanged: number },
+  counts?: { upserted: number; unchanged: number; deleted: number; cancelled: number; restored: number },
 ): Promise<void> {
   await sb.from('notification_config').upsert(
     {
@@ -269,7 +269,7 @@ Deno.serve(async (req: Request) => {
   const {data:existingRows, error:existingRowsError} = await sb
     .from('calendar_events')
     // Keep the synced columns in step with SYNCED_FIELDS (diff.ts).
-    .select('id, google_event_id, source, title, description, meeting_url, location, start_time, end_time, week_number, is_all_day')
+    .select('id, google_event_id, source, cancelled_at, cancelled_source, title, description, meeting_url, location, start_time, end_time, week_number, is_all_day')
     .gte('end_time', tMin)
     .lte('start_time', tMax)
     .not('google_event_id', 'is', null)
@@ -282,6 +282,8 @@ Deno.serve(async (req: Request) => {
     id:              r.id as string,
     google_event_id: r.google_event_id as string,
     source:          (r.source ?? 'google') as string,
+    cancelled_at:    (r.cancelled_at ?? null) as string | null,
+    cancelled_source: (r.cancelled_source ?? null) as string | null,
   }))
   // Deliberately NOT filtered by source: this set feeds the new-vs-existing
   // diff, whose only job is to match the upsert's `onConflict: google_event_id`.
@@ -362,18 +364,19 @@ Deno.serve(async (req: Request) => {
     else upserted += updateRows.length
   }
 
-  // Deletions (2608-DEV-764). Only events Google explicitly returned as
-  // cancelled are deleted. A row Google merely did not return is reported and
-  // left alone: `showDeleted=true` means a real deletion always arrives as an
-  // explicit `status: 'cancelled'`, so absence carries no information beyond
-  // "this response did not mention it" — and acting on it destroyed guest
-  // registrations through the old ON DELETE CASCADE.
+  // Cancellations (2611-DEV-828). Only events Google explicitly returned as
+  // cancelled are acted on: `showDeleted=true` means a real deletion always
+  // arrives as `status: 'cancelled'`, so a row Google merely did not return is
+  // reported and left alone (2608-DEV-764). Each goes to cancel_event, which
+  // deletes it if nobody is attached and otherwise marks it cancelled with a
+  // 30-minute grace period; the event-cancellations job then tells everyone.
+  // The upserts above never write cancelled_at or cancelled_source; only
+  // restore_event clears them.
   const plan = planReconciliation(windowRows, fetchedIds, cancelledIds)
 
   // The caller is pg_cron via net.http_post, which discards the response body,
   // so the function log is the only place these are ever read. Not an error:
-  // absence is usually a window-edge artefact and always harmless now that it
-  // deletes nothing.
+  // absence is usually a window-edge artefact and always harmless.
   if (plan.absent.length) {
     console.warn(
       '[reconcile] ' + plan.absent.length + ' window row(s) absent from the Google ' +
@@ -381,57 +384,23 @@ Deno.serve(async (req: Request) => {
     )
   }
 
-  // Which of the cancelled events still have registrations. Registrations now
-  // block the delete (FK is RESTRICT), and a bulk .in() delete is one
-  // statement — without this split, one protected event would fail the whole
-  // batch and nothing would ever be reconciled again.
-  //
-  // Deletion is off unless SYNC_DELETE_CANCELLED=true (2611-DEV-822): cancelled
-  // events are then counted and left alone, as PROD's sync always did, until
-  // #828 routes them through cancel_event.
-  const {act: toDelete, skipped: cancelledSkipped} =
-    splitCancelled(plan.cancelled, deletionEnabled(Deno.env.get('SYNC_DELETE_CANCELLED')))
-
-  let protectedIds = new Set<string>()
-  let protectionLookupFailed = false
-  if (toDelete.length) {
-    const {data:regRows, error:regError} = await sb
-      .from('guest_registrations')
-      .select('event_id')
-      .in('event_id', toDelete.map(r => r.id))
-    if (regError) {
-      // Fail closed: without this answer every delete is a coin flip on
-      // member data, so delete nothing this run and say why.
-      protectionLookupFailed = true
-      errors.push('registration_guard lookup: ' + regError.message)
-    } else {
-      protectedIds = new Set((regRows ?? []).map(r => r.event_id as string))
-    }
-  }
-
-  const {deletable, blocked} = protectionLookupFailed
-    ? {deletable: [] as WindowRow[], blocked: toDelete}
-    : partitionDeletable(toDelete, protectedIds)
-
+  // One call per event, so one failure leaves the others reconciled.
   let deletedCount = 0
-  if (deletable.length) {
-    const {error} = await sb
-      .from('calendar_events')
-      .delete()
-      .in('google_event_id', deletable.map(r => r.google_event_id))
-    if (error) errors.push('delete: ' + error.message)
-    else deletedCount = deletable.length
+  let cancelledCount = 0
+  for (const row of plan.cancelled) {
+    const {data, error} = await sb.rpc('cancel_event', { p_event_id: row.id, p_source: 'google' })
+    if (error) errors.push('cancel_event ' + row.google_event_id + ': ' + error.message)
+    else if (data === 'deleted') deletedCount++
+    else if (data === 'cancelled') cancelledCount++
   }
 
-  // A cancelled event that cannot be deleted needs a human: an admin has to
-  // notify the registrants and clear the registrations. Reported as an error so
-  // the admin sync-status banner shows it rather than it sitting silent.
-  if (!protectionLookupFailed && blocked.length) {
-    errors.push(
-      'cancelled in Google but kept — ' + blocked.length +
-      ' event(s) still have registrations; cancel them in the admin calendar: ' +
-      blocked.map(r => r.google_event_id).join(', ')
-    )
+  // Google brought back an event it had cancelled. Inside the grace period
+  // this undoes everything; after finalisation the notices already went out.
+  let restoredCount = 0
+  for (const row of plan.restore) {
+    const {data, error} = await sb.rpc('restore_event', { p_event_id: row.id })
+    if (error) errors.push('restore_event ' + row.google_event_id + ': ' + error.message)
+    else if (data === 'restored') restoredCount++
   }
 
   if (newEvents > 0) {
@@ -449,20 +418,21 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  await recordSyncStatus(sb, errors.length === 0, errors.length ? errors.join('; ') : null, { upserted, unchanged })
+  await recordSyncStatus(sb, errors.length === 0, errors.length ? errors.join('; ') : null, {
+    upserted, unchanged, deleted: deletedCount, cancelled: cancelledCount, restored: restoredCount,
+  })
 
   return new Response(JSON.stringify({
     upserted,
     unchanged,
     new_events: newEvents,
     deleted: deletedCount,
+    cancelled: cancelledCount,
+    restored: restoredCount,
     // Reported for diagnosis, never acted on (2608-DEV-764). A non-empty
     // `absent` list on a healthy calendar means the window bounds and Google's
     // response disagree — investigate, do not delete.
     absent:        plan.absent.map(r => r.google_event_id),
-    delete_blocked: blocked.map(r => r.google_event_id),
-    // Cancelled in Google and left alone because deletion is off.
-    cancelled_skipped: cancelledSkipped.length,
     skipped_foreign: plan.foreign.length,
     errors,
   }), {
