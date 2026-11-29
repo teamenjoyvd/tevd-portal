@@ -51,3 +51,21 @@ export function syncedFieldsChanged(
 ): boolean {
   return SYNCED_FIELDS.some((f) => !sameValue(f, stored[f], payload[f]))
 }
+
+/**
+ * [2611-DEV-865] Should the sync write this existing event?
+ *
+ * A Zoom row that took over its Google copy (2611-DEV-851) holds the Google
+ * event id, so every sync matches it as an existing event. Zoom owns its title,
+ * description and times, and the site owns its location (ADR-017 amendment):
+ * the sync never writes its content. Deletion and cancellation are decided
+ * elsewhere and are unchanged.
+ */
+export function shouldUpdateExisting(
+  stored: Record<string, unknown> | undefined,
+  payload: Record<string, unknown>,
+): boolean {
+  if (stored === undefined) return true
+  if (stored.source === 'zoom') return false
+  return syncedFieldsChanged(stored, payload)
+}
