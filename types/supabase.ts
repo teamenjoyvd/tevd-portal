@@ -394,13 +394,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "event_role_requests_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
-          },
-          {
             foreignKeyName: "event_role_requests_profile_id_fkey"
             columns: ["profile_id"]
             isOneToOne: false
@@ -442,13 +435,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "calendar_events"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "event_role_slots_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
           },
         ]
       }
@@ -493,13 +479,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "calendar_events"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "event_share_links_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
           },
           {
             foreignKeyName: "event_share_links_profile_id_fkey"
@@ -570,13 +549,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "calendar_events"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guest_registrations_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
           },
           {
             foreignKeyName: "guest_registrations_profile_id_fkey"
@@ -1309,13 +1281,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "notification_queue_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
-          },
-          {
             foreignKeyName: "notification_queue_profile_id_fkey"
             columns: ["profile_id"]
             isOneToOne: false
@@ -2022,13 +1987,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "ticket_admissions_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
-          },
-          {
             foreignKeyName: "ticket_admissions_pass_id_fkey"
             columns: ["pass_id"]
             isOneToOne: false
@@ -2197,13 +2155,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "ticket_orders_door_event_id_fkey"
-            columns: ["door_event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
-          },
-          {
             foreignKeyName: "ticket_orders_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
@@ -2342,13 +2293,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "calendar_events"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "ticket_products_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "v_roles_history"
-            referencedColumns: ["event_id"]
           },
         ]
       }
@@ -2737,39 +2681,6 @@ export type Database = {
           new_value: string | null
           old_value: string | null
           profile_id: string | null
-        }
-        Relationships: []
-      }
-      v_roles_history: {
-        Row: {
-          description: string | null
-          end_time: string | null
-          event_id: string | null
-          host_name: string | null
-          products_name: string | null
-          speaker_name: string | null
-          start_time: string | null
-          title: string | null
-        }
-        Insert: {
-          description?: string | null
-          end_time?: string | null
-          event_id?: string | null
-          host_name?: never
-          products_name?: never
-          speaker_name?: never
-          start_time?: string | null
-          title?: string | null
-        }
-        Update: {
-          description?: string | null
-          end_time?: string | null
-          event_id?: string | null
-          host_name?: never
-          products_name?: never
-          speaker_name?: never
-          start_time?: string | null
-          title?: string | null
         }
         Relationships: []
       }

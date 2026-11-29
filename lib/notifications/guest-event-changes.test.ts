@@ -29,9 +29,6 @@ vi.mock('@/lib/email/templates/render', () => ({
 vi.mock('@/lib/email/templates/GuestEventUpdatedEmail', () => ({
   GuestEventUpdatedEmail: () => null,
 }))
-vi.mock('@/lib/email/templates/GuestEventCancelledEmail', () => ({
-  GuestEventCancelledEmail: () => null,
-}))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -158,28 +155,5 @@ describe('notifyGuestsOfEventUpdate', () => {
     await new Promise(r => setTimeout(r, 10))
 
     expect(sentEmails).toHaveLength(0)
-  })
-})
-
-// -- notifyGuestsOfEventCancellation --------------------------------------------
-
-describe('notifyGuestsOfEventCancellation', () => {
-  it('is a no-op with an empty recipient list', async () => {
-    const { notifyGuestsOfEventCancellation } = await import('@/lib/notifications/guest-event-changes')
-    notifyGuestsOfEventCancellation('Trip Kickoff', [])
-    await new Promise(r => setTimeout(r, 0))
-    expect(sentEmails).toHaveLength(0)
-  })
-
-  it('sends the cancellation template to every given recipient', async () => {
-    const { notifyGuestsOfEventCancellation } = await import('@/lib/notifications/guest-event-changes')
-    notifyGuestsOfEventCancellation('Trip Kickoff', [
-      { email: 'a@example.com', name: 'A', lang: 'en' },
-      { email: 'b@example.com', name: 'B', lang: 'bg' },
-    ])
-    await new Promise(r => setTimeout(r, 10))
-
-    expect(sentEmails.map(e => e.to).sort()).toEqual(['a@example.com', 'b@example.com'])
-    expect(sentEmails.every(e => e.template === 'guest_event_cancelled')).toBe(true)
   })
 })

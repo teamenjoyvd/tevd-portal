@@ -154,10 +154,8 @@ BEGIN
   INSERT INTO event_role_slots (event_id, role_label) VALUES (e, 'HOST') ON CONFLICT DO NOTHING;
   INSERT INTO event_role_requests (event_id, profile_id, role_label, status) SELECT e, id, 'HOST', 'approved' FROM p;
   SELECT total_count INTO before_count FROM member_roles_history WHERE profile_id = (SELECT id FROM p);
-  PERFORM pg_temp.ok('live event is in v_roles_history', EXISTS (SELECT 1 FROM v_roles_history WHERE event_id = e));
   PERFORM cancel_event(e, 'admin');
   SELECT COALESCE((SELECT total_count FROM member_roles_history WHERE profile_id = (SELECT id FROM p)), 0) INTO after_count;
-  PERFORM pg_temp.ok('cancelled event leaves v_roles_history', NOT EXISTS (SELECT 1 FROM v_roles_history WHERE event_id = e));
   PERFORM pg_temp.ok('cancelled event leaves member_roles_history counts', after_count = before_count - 1);
 END $$;
 
