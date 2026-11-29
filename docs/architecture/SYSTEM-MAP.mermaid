@@ -18,7 +18,7 @@ flowchart TD
     GR --> ML["GuestEventMagicLinkEmail\nvia sendTransactionalEmail"]
     GR -. "trigger: trg_schedule_guest_reminders" .-> SR
     SR[("scheduled_reminders\n1_hour + 15_min,\nUNIQUE per (registration,type)")]
-    SR --> CRON5["pg_cron - every 5 min\nsend-event-reminders edge fn"]
+    SR --> CRON5["pg_cron - every 5 min, only when a row is due\ndeliver-email-notifications edge fn"]
     CRON5 --> RESEND_REM["Resend API"]
     RESEND_REM --> EL5[("email_log")]
 
