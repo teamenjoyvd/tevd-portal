@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { fromSofiaLocalInput } from '@/lib/format'
+import { isSyncedField, syncedFields } from '@/lib/events/synced-fields'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import { ALL_ROLES, type MemberRole } from '@/lib/roles'
 import type { CalendarEventRow } from '@/types/calendar'
@@ -62,9 +63,14 @@ export function EventForm({
   isPending,
   label,
   formError,
+  source = null,
+  zoomEventRef = null,
 }: {
   f: EventFormState
   setF: React.Dispatch<React.SetStateAction<EventFormState>>
+  /** The edited event's source; null for a new event. Its synced fields are read-only (2611-DEV-867). */
+  source?: string | null
+  zoomEventRef?: string | null
   onSave: () => void
   onCancel: () => void
   isPending: boolean
@@ -73,6 +79,8 @@ export function EventForm({
 }) {
   const { t } = useLanguage()
   const [roleInput, setRoleInput] = useState('')
+  const locked = (field: string) => isSyncedField(source, field)
+  const lockedStyle = (field: string) => (locked(field) ? { opacity: 0.6, cursor: 'not-allowed' } : {})
 
   function addRole() {
     const role = roleInput.trim().toUpperCase()
@@ -88,47 +96,59 @@ export function EventForm({
 
   return (
     <div className="space-y-4">
-      <input value={f.title} onChange={e => setF(p => ({ ...p, title: e.target.value }))}
+      {syncedFields(source).length > 0 && (
+        <p className="text-xs rounded-xl border px-3 py-2" role="note"
+          style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)' }}>
+          {source === 'zoom' ? t('admin.calendar.synced.zoom') : t('admin.calendar.synced.google')}
+          {source === 'zoom' && zoomEventRef && (
+            <>
+              {' '}
+              <a href={`https://zoom.us/webinar/${encodeURIComponent(zoomEventRef)}`} target="_blank" rel="noopener noreferrer"
+                className="underline" style={{ color: 'var(--link)' }}>{t('admin.calendar.synced.openZoom')}</a>
+            </>
+          )}
+        </p>
+      )}
+      <input value={f.title} disabled={locked('title')} onChange={e => setF(p => ({ ...p, title: e.target.value }))}
         placeholder={t('admin.calendar.placeholder.title')} className="w-full border rounded-xl px-3 py-2.5 text-sm"
-        style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
-      <textarea value={f.description ?? ''} onChange={e => setF(p => ({ ...p, description: e.target.value }))}
+        style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)', ...lockedStyle('title') }} />
+      <textarea value={f.description ?? ''} disabled={locked('description')} onChange={e => setF(p => ({ ...p, description: e.target.value }))}
         placeholder={t('admin.calendar.placeholder.description')} rows={2}
         className="w-full border rounded-xl px-3 py-2.5 text-sm resize-none"
-        style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
+        style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)', ...lockedStyle('description') }} />
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.start')}</label>
-          <input type="datetime-local" value={f.start_time}
+          <input type="datetime-local" value={f.start_time} disabled={locked('start_time')}
             onChange={e => setF(p => ({ ...p, start_time: e.target.value }))}
             className="w-full border rounded-xl px-3 py-2.5 text-sm"
-            style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
+            style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)', ...lockedStyle('start_time') }} />
         </div>
         <div>
           <label className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.end')}</label>
-          <input type="datetime-local" value={f.end_time}
+          <input type="datetime-local" value={f.end_time} disabled={locked('end_time')}
             onChange={e => setF(p => ({ ...p, end_time: e.target.value }))}
             className="w-full border rounded-xl px-3 py-2.5 text-sm"
-            style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
+            style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)', ...lockedStyle('end_time') }} />
         </div>
       </div>
 
       {/* Location (2611-DEV-853) */}
       <div>
         <label className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.location')}</label>
-        <input value={f.location} onChange={e => setF(p => ({ ...p, location: e.target.value }))}
+        <input value={f.location} disabled={locked('location')} onChange={e => setF(p => ({ ...p, location: e.target.value }))}
           placeholder={t('admin.calendar.placeholder.location')} maxLength={300}
           className="w-full border rounded-xl px-3 py-2.5 text-sm"
-          style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
-        <p className="text-[11px] mt-1" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.hint.location')}</p>
+          style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)', ...lockedStyle('location') }} />
       </div>
 
       {/* Meeting URL */}
       <div>
         <label className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.meetingUrl')}</label>
-        <input type="url" value={f.meeting_url} onChange={e => setF(p => ({ ...p, meeting_url: e.target.value }))}
+        <input type="url" value={f.meeting_url} disabled={locked('meeting_url')} onChange={e => setF(p => ({ ...p, meeting_url: e.target.value }))}
           placeholder={t('admin.calendar.placeholder.meetingUrl')}
           className="w-full border rounded-xl px-3 py-2.5 text-sm"
-          style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
+          style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)', ...lockedStyle('meeting_url') }} />
       </div>
 
       <div className="flex flex-wrap gap-4 items-start">

@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/apiClient'
+import { withoutSyncedFields } from '@/lib/events/synced-fields'
 import { normalizeFormTimes, type EventFormState } from './EventForm'
 
 /**
@@ -35,10 +36,11 @@ export function useAdminCalendarMutations() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, ...body }: { id: string } & EventFormState) =>
+    // Fields a sync owns are read-only in the form and left out here (2611-DEV-867).
+    mutationFn: ({ id, source, ...body }: { id: string; source: string | null } & EventFormState) =>
       apiClient(`/api/admin/calendar/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify(normalizeFormTimes(body)),
+        body: JSON.stringify(withoutSyncedFields(source, normalizeFormTimes(body))),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-calendar'] }),
   })

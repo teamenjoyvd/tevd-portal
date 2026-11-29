@@ -181,3 +181,67 @@ describe('POST /api/admin/calendar/[id]/restore', () => {
     expect(mockRpc).not.toHaveBeenCalled()
   })
 })
+
+// 2611-DEV-867: a field a sync owns is refused when changed, so the edit is not
+// saved and then overwritten; re-sending its stored value changes nothing.
+describe('PATCH /api/admin/calendar/[id] — synced fields', () => {
+  const stored = {
+    title: 'Tuesday training', description: 'Agenda', start_time: '2026-12-01T17:00:00+00:00',
+    end_time: '2026-12-01T18:30:00+00:00', week_number: 49, location: null, meeting_url: null,
+  }
+  let updates: Record<string, unknown>[] = []
+
+  function patchSupabase(source: string): SupabaseClient {
+    updates = []
+    return {
+      from: (table: string) => {
+        const chain = chainable(table, (c) => {
+          if (table !== 'calendar_events') return { data: { id: 'p_admin', role: 'admin' }, error: null }
+          if (c.ops.includes('update')) return { data: { ...stored, ...updates.at(-1) }, error: null }
+          return { data: { source, ...stored }, error: null }
+        })
+        const update = chain.update as (...a: unknown[]) => unknown
+        chain.update = (row: Record<string, unknown>) => (updates.push(row), update(row))
+        return chain
+      },
+    } as unknown as SupabaseClient
+  }
+
+  const patch = (body: unknown) =>
+    new Request('http://localhost/api/admin/calendar/ev_1', { method: 'PATCH', body: JSON.stringify(body) })
+
+  beforeEach(() => mockAuth.mockResolvedValue({ userId: 'user_admin' }))
+
+  it('refuses a changed title on a Zoom event and writes nothing', async () => {
+    mockCreateServiceClient.mockReturnValue(patchSupabase('zoom'))
+    const { PATCH } = await import('@/app/api/admin/calendar/[id]/route')
+    const res = await PATCH(patch({ title: 'Renamed', location: 'Hall' }), { params })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ code: 'synced_field', fields: ['title'] })
+    expect(updates).toHaveLength(0)
+  })
+
+  it('saves the site-owned fields of a Zoom event and drops unchanged synced ones', async () => {
+    mockCreateServiceClient.mockReturnValue(patchSupabase('zoom'))
+    const { PATCH } = await import('@/app/api/admin/calendar/[id]/route')
+    const res = await PATCH(patch({ title: 'Tuesday training', start_time: '2026-12-01T17:00:00.000Z', location: 'Hall' }), { params })
+    expect(res.status).toBe(200)
+    expect(updates).toEqual([{ location: 'Hall' }])
+  })
+
+  it('refuses a changed location on a Google event', async () => {
+    mockCreateServiceClient.mockReturnValue(patchSupabase('google'))
+    const { PATCH } = await import('@/app/api/admin/calendar/[id]/route')
+    const res = await PATCH(patch({ location: 'Hall' }), { params })
+    expect(res.status).toBe(409)
+    expect(updates).toHaveLength(0)
+  })
+
+  it('lets a portal event change anything', async () => {
+    mockCreateServiceClient.mockReturnValue(patchSupabase('portal'))
+    const { PATCH } = await import('@/app/api/admin/calendar/[id]/route')
+    const res = await PATCH(patch({ title: 'Renamed', location: 'Hall' }), { params })
+    expect(res.status).toBe(200)
+    expect(updates).toEqual([{ title: 'Renamed', location: 'Hall' }])
+  })
+})
