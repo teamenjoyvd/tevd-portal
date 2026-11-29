@@ -16,9 +16,12 @@ test('an admin issues a free pass and sees its code', async ({ page }) => {
   await signInAndGoto(page, ADMIN_EMAIL, '/admin/tickets')
   await page.getByRole('button', { name: 'Issue free pass' }).click()
 
-  await page.getByLabel('Product').click()
-  await page.getByRole('option', { name: 'Tuesday · Ticket pack' }).click()
-  await expect(page.getByLabel('Entries')).toHaveValue('5')
+  // 2611-DEV-869: the pass is for an event or a series, not a product. DEV
+  // always has a paid series product; its name comes from the data.
+  await page.getByLabel('Valid for').click()
+  await page.getByRole('group', { name: 'Series' }).getByRole('option').first().click()
+  await expect(page.getByLabel('Entries')).toHaveValue('1')
+  await expect(page.getByLabel('Valid through')).not.toHaveValue('')
   await page.getByLabel('Holder name').fill('E2E Ticket Holder')
   await page.getByLabel('Holder email').fill('e2e-ticket-holder@example.com')
   await page.getByLabel('Valid through').fill('2099-12-31')

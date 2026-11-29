@@ -5,9 +5,23 @@ const mockRpc = vi.fn()
 let role = 'admin'
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: () => mockAuth() }))
+// 2611-DEV-869: products and events the route resolves the pass's product from.
+const EVENT = '22222222-2222-4222-8222-222222222222'
+let products: { id: string; kind: string; event_id: string | null; series_key: string | null }[] = []
+let eventSeries: string | null = null
+
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'p_admin', role } }) }) }) }),
+    from: (table: string) => {
+      const q: Record<string, unknown> = {}
+      Object.assign(q, {
+        select: () => q, eq: () => q, neq: () => q,
+        single: async () => ({ data: { id: 'p_admin', role } }),
+        maybeSingle: async () => ({ data: table === 'calendar_events' ? { series_key: eventSeries } : null, error: null }),
+        then: (resolve: (v: unknown) => void) => resolve({ data: products, error: null }),
+      })
+      return q
+    },
     rpc: (...args: unknown[]) => mockRpc(...args),
   }),
 }))
@@ -15,7 +29,7 @@ vi.mock('@/lib/supabase/service', () => ({
 const { POST } = await import('./route')
 
 const valid = {
-  product_id: '11111111-1111-4111-8111-111111111111',
+  event_id: EVENT,
   name: ' Ann ',
   email: 'ann@example.com',
   entries: 2,
@@ -26,6 +40,12 @@ const post = (body: unknown) =>
 
 beforeEach(() => {
   role = 'admin'
+  products = [
+    { id: 'pack', kind: 'pack', event_id: EVENT, series_key: null },
+    { id: 'single', kind: 'single', event_id: EVENT, series_key: null },
+    { id: 'tue', kind: 'single', event_id: null, series_key: 'tuesday' },
+  ]
+  eventSeries = null
   mockAuth.mockReset().mockResolvedValue({ userId: 'u1' })
   mockRpc.mockReset().mockResolvedValue({
     data: { id: 'pass', unlock_code: 'ABCD2345', qr_token: 'secret', holder_name: 'Ann', entries_total: 2, expires_at: valid.expires_at },
@@ -49,7 +69,10 @@ describe('POST /api/admin/tickets/complimentary', () => {
 
   it.each([
     ['no body', null],
-    ['product', { ...valid, product_id: 'x' }],
+    ['event', { ...valid, event_id: 'x' }],
+    ['series', { name: 'Ann', email: 'ann@example.com', entries: 1, expires_at: valid.expires_at, series_key: 'Bad Key' }],
+    ['event and series', { ...valid, series_key: 'tuesday' }],
+    ['no target', { name: 'Ann', email: 'ann@example.com', entries: 1, expires_at: valid.expires_at }],
     ['name', { ...valid, name: '  ' }],
     ['email', { ...valid, email: 'ann' }],
     ['entries', { ...valid, entries: 0 }],
@@ -71,6 +94,27 @@ describe('POST /api/admin/tickets/complimentary', () => {
       'issue_complimentary_pass',
       expect.objectContaining({ p_actor: 'p_admin', p_name: 'Ann', p_entries: 2 }),
     )
+  })
+
+  it("issues on the event's own single before its pack", async () => {
+    await post(valid)
+    expect(mockRpc).toHaveBeenCalledWith('issue_complimentary_pass', expect.objectContaining({ p_product_id: 'single' }))
+  })
+
+  it("falls back to the event's series, and takes a series directly", async () => {
+    products = products.filter((p) => p.series_key !== null)
+    eventSeries = 'tuesday'
+    expect((await post(valid)).status).toBe(201)
+    expect(mockRpc).toHaveBeenLastCalledWith('issue_complimentary_pass', expect.objectContaining({ p_product_id: 'tue' }))
+    expect((await post({ ...valid, event_id: undefined, series_key: 'tuesday' })).status).toBe(201)
+    expect(mockRpc).toHaveBeenLastCalledWith('issue_complimentary_pass', expect.objectContaining({ p_product_id: 'tue' }))
+  })
+
+  it('answers 404 when the event or series has no paid product', async () => {
+    products = []
+    eventSeries = 'tuesday'
+    expect((await post(valid)).status).toBe(404)
+    expect(mockRpc).not.toHaveBeenCalled()
   })
 
   it('maps an unknown product to 404 and an unexpected error to 500', async () => {

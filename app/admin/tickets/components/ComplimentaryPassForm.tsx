@@ -2,30 +2,26 @@
 
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectGroup, SelectItem, SelectLabel } from '@/components/ui/select'
 import { ApiError } from '@/lib/api-error'
-import { formatDate, fromSofiaLocalInput } from '@/lib/format'
+import { formatDate, fromSofiaLocalInput, toSofiaLocalInput, todayInSofia } from '@/lib/format'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { TranslationKey } from '@/lib/i18n'
+import type { CompTargets } from '@/lib/server/tickets/comp-targets'
 import { fetchJson } from '@/lib/utils/fetchJson'
-
-export type TicketProduct = {
-  id: string
-  kind: string
-  seriesKey: string | null
-  eventTitle: string | null
-  entries: number
-}
 
 type IssuedPass = { id: string; unlock_code: string; holder_name: string; entries_total: number; expires_at: string }
 
-const KIND_LABELS: Record<string, TranslationKey> = {
-  single: 'admin.tickets.kind.single',
-  pack: 'admin.tickets.kind.pack',
-}
-const SERIES_LABELS: Record<string, TranslationKey> = {
-  tuesday: 'admin.tickets.series.tuesday',
-  monday: 'admin.tickets.series.monday',
+/** Select values: an event id or a series key, kept apart by prefix. */
+const EVENT = 'event:'
+const SERIES = 'series:'
+const SERIES_VALIDITY_DAYS = 60
+
+/** A Sofia calendar day `days` after `day` (YYYY-MM-DD), for the date input. */
+function addDays(day: string, days: number): string {
+  const d = new Date(`${day}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
 }
 
 const INPUT_CLASS = 'w-full border rounded-xl px-3 py-2.5 text-sm'
@@ -35,9 +31,10 @@ const INPUT_STYLE = {
   backgroundColor: 'var(--bg-card)',
 }
 
-export function ComplimentaryPassForm({ products, onClose }: { products: TicketProduct[]; onClose: () => void }) {
+export function ComplimentaryPassForm({ targets, onClose }: { targets: CompTargets; onClose: () => void }) {
   const { t } = useLanguage()
-  const [productId, setProductId] = useState('')
+  // 2611-DEV-869: what the pass is valid for; the server finds the product.
+  const [target, setTarget] = useState('')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [entries, setEntries] = useState('1')
@@ -49,7 +46,7 @@ export function ComplimentaryPassForm({ products, onClose }: { products: TicketP
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          product_id: productId,
+          ...(target.startsWith(EVENT) ? { event_id: target.slice(EVENT.length) } : { series_key: target.slice(SERIES.length) }),
           name,
           email,
           entries: Number(entries),
@@ -59,17 +56,17 @@ export function ComplimentaryPassForm({ products, onClose }: { products: TicketP
       }),
   })
 
-  const productLabel = (p: TicketProduct) => {
-    const kind = KIND_LABELS[p.kind]
-    const series = p.seriesKey !== null ? SERIES_LABELS[p.seriesKey] : undefined
-    const covers = p.eventTitle ?? (series ? t(series) : p.seriesKey)
-    return `${covers} · ${kind ? t(kind) : p.kind}`
+  const choose = (value: string) => {
+    setTarget(value)
+    // Valid through the event's day, or a series' usual 60 days.
+    const event = value.startsWith(EVENT) ? targets.events.find((e) => e.id === value.slice(EVENT.length)) : undefined
+    setExpires(event ? toSofiaLocalInput(event.end_time).slice(0, 10) : addDays(todayInSofia(), SERIES_VALIDITY_DAYS))
   }
 
   const errorKey = (error: unknown): TranslationKey => {
     const code = error instanceof ApiError ? error.code : undefined
     if (code === 'invalid_input') return 'admin.tickets.comp.errorInput'
-    if (code === 'not_found') return 'admin.tickets.comp.errorProduct'
+    if (code === 'not_found') return 'admin.tickets.comp.errorTarget'
     return 'admin.tickets.comp.error'
   }
 
@@ -89,7 +86,7 @@ export function ComplimentaryPassForm({ products, onClose }: { products: TicketP
   }
 
   const incomplete =
-    productId === '' || name.trim() === '' || email.trim() === '' || expires === '' || !(Number(entries) >= 1)
+    target === '' || name.trim() === '' || email.trim() === '' || expires === '' || !(Number(entries) >= 1)
 
   return (
     <form
@@ -100,21 +97,31 @@ export function ComplimentaryPassForm({ products, onClose }: { products: TicketP
       }}
     >
       <div>
-        <label htmlFor="comp-product" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>
-          {t('admin.tickets.comp.product')}
+        <label htmlFor="comp-target" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>
+          {t('admin.tickets.comp.validFor')}
         </label>
-        <Select
-          value={productId}
-          onValueChange={(id) => {
-            setProductId(id)
-            setEntries(String(products.find((p) => p.id === id)?.entries ?? 1))
-          }}
-        >
-          <SelectTrigger id="comp-product"><SelectValue placeholder={t('admin.tickets.comp.pickProduct')} /></SelectTrigger>
+        <Select value={target} onValueChange={choose}>
+          <SelectTrigger id="comp-target"><SelectValue placeholder={t('admin.tickets.comp.pickTarget')} /></SelectTrigger>
           <SelectContent>
-            {products.map((p) => <SelectItem key={p.id} value={p.id}>{productLabel(p)}</SelectItem>)}
+            {targets.events.length > 0 && (
+              <SelectGroup>
+                <SelectLabel>{t('admin.tickets.comp.events')}</SelectLabel>
+                {targets.events.map((e) => (
+                  <SelectItem key={e.id} value={EVENT + e.id}>{`${e.title} · ${formatDate(e.start_time)}`}</SelectItem>
+                ))}
+              </SelectGroup>
+            )}
+            {targets.series.length > 0 && (
+              <SelectGroup>
+                <SelectLabel>{t('admin.tickets.comp.series')}</SelectLabel>
+                {targets.series.map((s) => <SelectItem key={s.key} value={SERIES + s.key}>{s.label}</SelectItem>)}
+              </SelectGroup>
+            )}
           </SelectContent>
         </Select>
+        {targets.events.length === 0 && targets.series.length === 0 && (
+          <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>{t('admin.tickets.comp.nothing')}</p>
+        )}
       </div>
       <div>
         <label htmlFor="comp-name" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>

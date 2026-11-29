@@ -3,17 +3,23 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
 import { issueComplimentaryPass } from '@/lib/server/tickets/passes'
 import { ticketErrorCode } from '@/lib/server/tickets/errors'
+import { resolveCompProduct, type CompTarget } from '@/lib/server/tickets/comp-targets'
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MAX_ENTRIES = 100
+const SERIES_KEY = /^[a-z0-9][a-z0-9-]{1,29}$/
 
-type Input = { productId: string; name: string; email: string; entries: number; expiresAt: string }
+type Input = { target: CompTarget; name: string; email: string; entries: number; expiresAt: string }
 
 function parseBody(body: unknown): Input | null {
   if (typeof body !== 'object' || body === null) return null
-  const { product_id, name, email, entries, expires_at } = body as Record<string, unknown>
-  if (typeof product_id !== 'string' || !UUID.test(product_id)) return null
+  const { event_id, series_key, name, email, entries, expires_at } = body as Record<string, unknown>
+  // 2611-DEV-869: the pass is for an event or a series; the server finds the product.
+  let target: CompTarget
+  if (typeof event_id === 'string' && UUID.test(event_id) && series_key === undefined) target = { eventId: event_id }
+  else if (typeof series_key === 'string' && SERIES_KEY.test(series_key) && event_id === undefined) target = { seriesKey: series_key }
+  else return null
   if (typeof name !== 'string' || name.trim() === '' || name.length > 200) return null
   if (typeof email !== 'string' || email.length > 320 || !EMAIL.test(email.trim())) return null
   if (typeof entries !== 'number' || !Number.isInteger(entries) || entries < 1 || entries > MAX_ENTRIES) return null
@@ -21,7 +27,7 @@ function parseBody(body: unknown): Input | null {
   const expiry = Date.parse(expires_at)
   if (Number.isNaN(expiry) || expiry <= Date.now()) return null
   return {
-    productId: product_id,
+    target,
     name: name.trim(),
     email: email.trim(),
     entries,
@@ -39,7 +45,11 @@ export async function POST(req: Request) {
   const input = parseBody(await req.json().catch(() => null))
   if (input === null) return Response.json({ error: 'Invalid request', code: 'invalid_input' }, { status: 400 })
 
-  const { data, error } = await issueComplimentaryPass(supabase, { ...input, actorId: ctx.profile.id })
+  const productId = await resolveCompProduct(supabase, input.target)
+  if (productId === null) return Response.json({ error: 'Nothing to issue a pass for', code: 'not_found' }, { status: 404 })
+
+  const { name, email, entries, expiresAt } = input
+  const { data, error } = await issueComplimentaryPass(supabase, { productId, name, email, entries, expiresAt, actorId: ctx.profile.id })
   if (error || data === null) {
     const code = ticketErrorCode(error)
     if (code !== null) {

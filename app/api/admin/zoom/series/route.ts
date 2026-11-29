@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
 import { isZoomConfigured, listUpcomingWebinars, ZoomError } from '@/lib/server/zoom/client'
 import { importSeries } from '@/lib/server/zoom/sessions'
+import { seriesOptions, type SeriesOption } from '@/lib/server/events/series'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
@@ -19,7 +20,7 @@ const bodySchema = z.object({
   online_capacity: z.number().int().min(0).max(100).nullable(),
 })
 
-export type ZoomSeriesOption = { key: string; label: string }
+export type ZoomSeriesOption = SeriesOption
 export type ZoomWebinarOption = {
   id: string
   topic: string
@@ -28,27 +29,6 @@ export type ZoomWebinarOption = {
   start_time: string | null
   /** Already linked: its series key, or '' for a linked one-off. Null when not linked. */
   linked: string | null
-}
-
-/**
- * Every series key with a product or a linked event. The label is the newest
- * linked event's title: the series is named in Zoom, not in code (2611-DEV-859).
- */
-async function seriesOptions(supabase: ServiceClient): Promise<ZoomSeriesOption[]> {
-  const [products, events] = await Promise.all([
-    supabase.from('ticket_products').select('series_key').not('series_key', 'is', null),
-    supabase
-      .from('calendar_events')
-      .select('series_key, title')
-      .not('series_key', 'is', null)
-      .order('start_time', { ascending: false }),
-  ])
-  if (products.error) throw products.error
-  if (events.error) throw events.error
-  const labels = new Map<string, string>()
-  for (const e of events.data) if (e.series_key !== null && !labels.has(e.series_key)) labels.set(e.series_key, e.title)
-  const keys = new Set([...products.data.flatMap((p) => (p.series_key === null ? [] : [p.series_key])), ...labels.keys()])
-  return [...keys].sort().map((key) => ({ key, label: labels.get(key) ?? key }))
 }
 
 async function webinarOptions(supabase: ServiceClient): Promise<ZoomWebinarOption[]> {
