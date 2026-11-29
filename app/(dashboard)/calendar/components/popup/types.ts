@@ -50,6 +50,8 @@ export type EventDetail = {
   title: string
   description: string | null
   meeting_url: string | null
+  /** Address or venue (2611-DEV-853). */
+  location: string | null
   allow_guest_registration: boolean
   available_roles: string[]
   start_time: string

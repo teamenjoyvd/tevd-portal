@@ -104,7 +104,7 @@ export async function POST(req: Request): Promise<Response> {
 
   const allowed = [
     'title', 'description', 'start_time', 'end_time', 'category',
-    'event_type', 'meeting_url', 'access_roles', 'available_roles',
+    'event_type', 'meeting_url', 'location', 'access_roles', 'available_roles',
     'allow_guest_registration', 'guest_capacity', 'week_number',
   ] as const
   const picked: Record<string, unknown> = {}
