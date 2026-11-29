@@ -13,6 +13,8 @@ import type { ZoomPort } from './zoom-port'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 export type AdminDeps = { supabase: ServiceClient; zoom: ZoomPort; adminId: string }
+/** The event-cancellations job (2611-DEV-826) acts with no admin: its audit rows have no actor. */
+export type SessionDeps = Omit<AdminDeps, 'adminId'> & { adminId: string | null }
 
 /** Zoom allows 3 registrations per person per session per day; self-service stops at 2. */
 export const ADMIN_ZOOM_ATTEMPTS = 3
@@ -67,7 +69,7 @@ export async function respond(run: () => Promise<object>): Promise<Response> {
 }
 
 async function audit(
-  { supabase, adminId }: AdminDeps,
+  { supabase, adminId }: SessionDeps,
   action: string,
   target: { pass_id?: string; admission_id?: string },
   before: Json,
@@ -207,7 +209,7 @@ async function admissionById(supabase: ServiceClient, id: string): Promise<Ticke
  * what the retry button works on. Returns false when Zoom refused.
  */
 async function cancelInZoom(
-  { supabase, zoom }: AdminDeps,
+  { supabase, zoom }: SessionDeps,
   row: Pick<TicketAdmission, 'id' | 'event_id' | 'zoom_ref'>,
 ): Promise<boolean> {
   if (row.zoom_ref === null) return true
@@ -229,7 +231,7 @@ async function cancelInZoom(
 const CANCEL_BATCH = 5
 
 /** How many are still registered in Zoom. The portal's own link dies in any case. */
-async function cancelAllInZoom(deps: AdminDeps, rows: TicketAdmission[]): Promise<number> {
+async function cancelAllInZoom(deps: SessionDeps, rows: TicketAdmission[]): Promise<number> {
   const online = rows.filter((r) => r.mode === 'online')
   if (online.length > 0) {
     const { error } = await deps.supabase
@@ -394,7 +396,7 @@ export async function cancelPreview(deps: AdminDeps, id: string) {
   return { passes, admissions: admissions ?? 0 }
 }
 
-export async function cancelSession(deps: AdminDeps, id: string) {
+export async function cancelSession(deps: SessionDeps, id: string) {
   const event = await sessionById(deps.supabase, id)
   if (event.tickets_cancelled_at !== null) throw new AdminActionError('cancelled')
   const { data, error } = await deps.supabase.rpc('cancel_ticketed_session', { p_event_id: id, p_actor: deps.adminId })
