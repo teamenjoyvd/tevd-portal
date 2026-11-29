@@ -44,8 +44,18 @@ const EVENT_TYPE_STYLES: Record<string, { bg: string; color: string; label: stri
   'hybrid':    { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)', label: 'Hybrid'    },
 }
 
+/** What the header needs; the calendar already holds it before the detail fetch. */
+export type EventHeader = {
+  title: string
+  category: string
+  event_type: string | null
+  week_number: number
+}
+
 type Props = {
   event: EventDetail | undefined
+  /** Renders the header while `event` loads (2608-DEV-763). */
+  preview?: EventHeader
   isLoading: boolean
   onClose: () => void
   isGuest: boolean
@@ -68,12 +78,13 @@ type Props = {
 }
 
 export default function EventPopupShell({
-  event, isLoading, onClose, isGuest, showMeta,
+  event, preview, isLoading, onClose, isGuest, showMeta,
   shareLoading, shareCopied, qrLoading, qrDataUrl, onQrDismiss, onShare, onQrShare, downloadQr,
   isAdmin, isEventEnded, attendPending, onAttend, onCancelAttend,
   t, children,
 }: Props) {
-  const eventTypeStyle = event?.event_type ? EVENT_TYPE_STYLES[event.event_type] : null
+  const header: EventHeader | undefined = event ?? preview
+  const eventTypeStyle = header?.event_type ? EVENT_TYPE_STYLES[header.event_type] : null
 
   // The action row (Attend for non-admins, plus Share/QR) is deliberately NOT
   // tab-scoped — see the comment on the body block below. 2608-DEV-726.
@@ -88,8 +99,8 @@ export default function EventPopupShell({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap mb-1.5">
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-xl"
-                style={{ backgroundColor: event?.category === 'N21' ? 'var(--brand-forest)' : 'var(--brand-sienna)', color: 'var(--on-accent)' }}>
-                {event?.category ?? '…'}
+                style={{ backgroundColor: header?.category === 'N21' ? 'var(--brand-forest)' : 'var(--brand-sienna)', color: 'var(--on-accent)' }}>
+                {header?.category ?? '…'}
               </span>
               {eventTypeStyle && (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-xl"
@@ -97,8 +108,8 @@ export default function EventPopupShell({
                   {eventTypeStyle.label}
                 </span>
               )}
-              {event && (
-                <span className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>W{event.week_number}</span>
+              {header && (
+                <span className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>W{header.week_number}</span>
               )}
             </div>
             {/* A real DialogTitle, not a <p>: this Dialog previously had none,
@@ -107,7 +118,7 @@ export default function EventPopupShell({
                 size in one place. DialogTitle's own `text-base` is overridden
                 by `text-lg` — Tailwind emits the larger step later. */}
             <DialogTitle className="font-display text-lg font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
-              {isLoading ? '…' : event?.title}
+              {header?.title ?? (isLoading ? '…' : undefined)}
             </DialogTitle>
           </div>
           <button onClick={onClose}

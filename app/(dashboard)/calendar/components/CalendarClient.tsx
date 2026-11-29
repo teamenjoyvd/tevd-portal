@@ -176,6 +176,7 @@ export default function CalendarClient({
             {selectedEventId && (
               <EventPopup
                 eventId={selectedEventId}
+                preview={events.find(e => e.id === selectedEventId)}
                 onClose={handleClose}
                 userRole={userRole}
                 profileNameMissing={profileNameMissing}
