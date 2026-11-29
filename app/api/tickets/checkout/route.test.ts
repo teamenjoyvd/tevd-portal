@@ -8,6 +8,7 @@ let event: Record<string, unknown>
 let admitted = 0
 let inserted: Record<string, unknown>[]
 let updates: Record<string, unknown>[]
+let productKind: 'single' | 'pack'
 
 const PRODUCT = '11111111-1111-4111-8111-111111111111'
 const EVENT = '22222222-2222-4222-8222-222222222222'
@@ -26,7 +27,7 @@ vi.mock('@/lib/supabase/service', () => ({
       Object.assign(q, {
         select: () => q, eq: () => q, in: () => q,
         order: async () => ({
-          data: [{ id: PRODUCT, kind: 'single', series_key: 'tuesday', event_id: null, price_cents: 500, entries: 1, validity_days: 60 }],
+          data: [{ id: PRODUCT, kind: productKind, series_key: 'tuesday', event_id: null, price_cents: 500, entries: 1, validity_days: 60 }],
           error: null,
         }),
         maybeSingle: async () => ({ data: table === 'calendar_events' ? event : { id: 'profile1' }, error: null }),
@@ -51,6 +52,7 @@ beforeEach(() => {
   admitted = 0
   inserted = []
   updates = []
+  productKind = 'single'
   mockAuth.mockReset().mockResolvedValue({ userId: null })
   mockUser.mockReset().mockResolvedValue(null)
   mockCreate.mockReset().mockResolvedValue({ id: 'cs_1', client_secret: 'secret' })
@@ -124,5 +126,42 @@ describe('POST /api/tickets/checkout', () => {
     mockSlot.mockResolvedValue(false)
     expect((await post(body)).status).toBe(429)
     expect(inserted).toHaveLength(0)
+  })
+
+  // 2611-DEV-862: several singles in one order, one named person each, no discount.
+  describe('bulk', () => {
+    const friends = [{ name: 'Bo Ray', email: 'bo@example.com' }, { name: 'Cy Dee', email: 'cy@example.com' }]
+
+    it('charges the price times the quantity and stores who each ticket is for', async () => {
+      expect((await post({ ...body, quantity: 3, attendees: friends })).status).toBe(200)
+      expect(inserted[0]).toMatchObject({ quantity: 3, attendees: friends, total_cents: 1500 })
+      const params = mockCreate.mock.calls[0][0] as { line_items: { quantity: number; price_data: { unit_amount: number } }[] }
+      expect(params.line_items).toHaveLength(1)
+      expect(params.line_items[0]).toMatchObject({ quantity: 3, price_data: { unit_amount: 500 } })
+    })
+
+    it('stores no attendees for a single ticket', async () => {
+      await post(body)
+      expect(inserted[0]).toMatchObject({ quantity: 1, attendees: null, total_cents: 500 })
+      const params = mockCreate.mock.calls[0][0] as { line_items: { quantity: number }[] }
+      expect(params.line_items[0].quantity).toBe(1)
+    })
+
+    it('needs one person per extra ticket, each with their own email', async () => {
+      expect((await post({ ...body, quantity: 3, attendees: friends.slice(0, 1) })).status).toBe(400)
+      expect((await post({ ...body, quantity: 2, attendees: [{ name: 'Bo Ray', email: 'ANN@example.com' }] })).status).toBe(400)
+      expect((await post({ ...body, quantity: 21, attendees: Array.from({ length: 20 }, (_, i) => ({ name: `P ${i}`, email: `p${i}@example.com` })) })).status).toBe(400)
+      expect((await post({ ...body, quantity: 0 })).status).toBe(400)
+      expect(inserted).toHaveLength(0)
+      expect(mockCreate).not.toHaveBeenCalled()
+    })
+
+    it('sells several only as singles, and not at the door', async () => {
+      expect((await post({ ...body, quantity: 2, attendees: friends.slice(0, 1), door: true })).status).toBe(400)
+      productKind = 'pack'
+      expect((await post({ ...body, quantity: 2, attendees: friends.slice(0, 1) })).status).toBe(400)
+      expect(inserted).toHaveLength(0)
+      expect(mockCreate).not.toHaveBeenCalled()
+    })
   })
 })

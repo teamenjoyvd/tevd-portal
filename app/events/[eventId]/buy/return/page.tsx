@@ -81,6 +81,11 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
           {t('admin.tickets.comp.entries', lang)}: {pass.entries_total} · {t('admin.tickets.comp.expires', lang)}: {formatDate(pass.expires_at)}
         </p>
         <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>{t('tickets.return.emailed', lang)}</p>
+        {result.passes.length > 1 && (
+          <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
+            {t('tickets.return.others', lang).replace('{{names}}', result.passes.slice(1).map((p) => p.holder_name).join(', '))}
+          </p>
+        )}
       </div>
     </BuyShell>
   )

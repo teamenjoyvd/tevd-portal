@@ -27,7 +27,7 @@
 | ADR-016 | ABO co-ownership: primary/secondary profile model over abo_partnerships table | 2026-05-08 | Active |
 | ADR-017 | Zoom webinar registrants for online event access | 2026-11-24 | Active |
 | ADR-018 | Scheduled jobs as secret-guarded routes | 2026-11-24 | Active |
-| ADR-019 | Stripe Checkout for event tickets | 2026-11-24 | Active |
+| ADR-019 | Stripe Checkout for event tickets | 2026-11-24 | Amended 2026-11-29 |
 
 ---
 
@@ -896,3 +896,9 @@ Stripe Embedded Checkout (`ui_mode: 'embedded_page'`, cards, EUR), API version p
 - A mismatch of amount or currency never fulfils; admins are alerted.
 - Stripe does not order events, so a refund that arrives before its pass is answered 500 and redelivered.
 - Voiding does not remove a person already inside a Zoom session.
+
+### Amendment 2026-11-29 (#862): several tickets in one order
+One order may buy up to 20 tickets (`MAX_TICKET_QUANTITY`, `lib/events/ticket-quantity.ts`; a CHECK on `ticket_orders.quantity`) of one event's `single` product. There is no discount: the total is the price times the quantity, stored at checkout and compared with Stripe as before. Packs and door purchases stay one per order, because a pack is one person's entries and a door purchase admits the buyer tonight.
+- **One pass per named person.** The buyer names everyone at checkout; every email must differ. `fulfill_ticket_order_v2` issues one pass per person (`order_seq` 1 is the buyer's) and each gets their own code, QR and email. Every per-pass rule (admission, join link, voiding) works unchanged.
+- **Money.** A full refund or a dispute voids every pass of the order. A partial refund only alerts the admins: which tickets it covers is their call.
+- **Not yet.** Changing who a ticket is for after payment is a later follow-up; Stripe's receipt stays the only receipt.

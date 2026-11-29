@@ -2127,6 +2127,7 @@ export type Database = {
       }
       ticket_orders: {
         Row: {
+          attendees: Json | null
           buyer_email: string
           buyer_name: string
           buyer_profile_id: string | null
@@ -2136,11 +2137,13 @@ export type Database = {
           fulfilled_at: string | null
           id: string
           product_id: string
+          quantity: number
           status: string
           stripe_checkout_session_id: string | null
           total_cents: number
         }
         Insert: {
+          attendees?: Json | null
           buyer_email: string
           buyer_name: string
           buyer_profile_id?: string | null
@@ -2150,11 +2153,13 @@ export type Database = {
           fulfilled_at?: string | null
           id?: string
           product_id: string
+          quantity?: number
           status?: string
           stripe_checkout_session_id?: string | null
           total_cents: number
         }
         Update: {
+          attendees?: Json | null
           buyer_email?: string
           buyer_name?: string
           buyer_profile_id?: string | null
@@ -2164,6 +2169,7 @@ export type Database = {
           fulfilled_at?: string | null
           id?: string
           product_id?: string
+          quantity?: number
           status?: string
           stripe_checkout_session_id?: string | null
           total_cents?: number
@@ -2219,6 +2225,7 @@ export type Database = {
           holder_profile_id: string | null
           id: string
           order_id: string | null
+          order_seq: number
           product_id: string
           qr_token: string
           status: string
@@ -2237,6 +2244,7 @@ export type Database = {
           holder_profile_id?: string | null
           id?: string
           order_id?: string | null
+          order_seq?: number
           product_id: string
           qr_token: string
           status?: string
@@ -2255,6 +2263,7 @@ export type Database = {
           holder_profile_id?: string | null
           id?: string
           order_id?: string | null
+          order_seq?: number
           product_id?: string
           qr_token?: string
           status?: string
@@ -2279,7 +2288,7 @@ export type Database = {
           {
             foreignKeyName: "ticket_passes_order_id_fkey"
             columns: ["order_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "ticket_orders"
             referencedColumns: ["id"]
           },
@@ -2969,6 +2978,10 @@ export type Database = {
         }
         Returns: Json
       }
+      fulfill_ticket_order_v2: {
+        Args: { p_codes: Json; p_order_id: string; p_session_id: string }
+        Returns: Json
+      }
       get_core_ancestors: { Args: { p_profile_id: string }; Returns: string[] }
       get_event_registrations_for_viewer: {
         Args: { p_event_id: string; p_viewer: string }
@@ -3073,6 +3086,7 @@ export type Database = {
           holder_profile_id: string | null
           id: string
           order_id: string | null
+          order_seq: number
           product_id: string
           qr_token: string
           status: string

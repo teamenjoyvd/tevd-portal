@@ -19,6 +19,17 @@ export async function withFreshCodes<T>(
   return result
 }
 
+/** 2611-DEV-862: `n` code pairs for one bulk order, retried like withFreshCodes. */
+export async function withFreshCodeList<T>(
+  n: number,
+  run: (codes: { unlock_code: string; qr_token: string }[]) => PromiseLike<PgResult<T>>,
+): Promise<PgResult<T>> {
+  const attempt = () => run(Array.from({ length: n }, () => ({ unlock_code: generateUnlockCode(), qr_token: generateQrToken() })))
+  let result = await attempt()
+  for (let i = 0; i < 2 && result.error?.code === UNIQUE_VIOLATION; i++) result = await attempt()
+  return result
+}
+
 export function issueComplimentaryPass(
   supabase: ServiceClient,
   input: { productId: string; name: string; email: string; entries: number; expiresAt: string; actorId: string },
