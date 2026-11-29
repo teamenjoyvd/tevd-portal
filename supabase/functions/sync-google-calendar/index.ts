@@ -2,6 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 import { partitionDeletable, planReconciliation, type WindowRow } from './reconcile.ts'
+import { extractMeetingUrl } from './meeting-url.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -55,33 +56,6 @@ function isoWeek(date: Date): number {
   d.setUTCDate(d.getUTCDate()+3-((d.getUTCDay()+6)%7))
   const w1 = new Date(Date.UTC(d.getUTCFullYear(),0,4))
   return 1+Math.round(((d.getTime()-w1.getTime())/86400000-3+((w1.getUTCDay()+6)%7))/7)
-}
-
-/**
- * Extract meeting URL from a GCal event item.
- * Priority: conferenceData.entryPoints (video type) > fallback to first href in description HTML.
- * conferenceDataVersion=1 must be set on the API request for this field to be present.
- */
-function extractMeetingUrl(
-  item: Record<string, unknown>,
-  rawDesc: string | null,
-): string | null {
-  // 1. conferenceData.entryPoints — Google Meet, Zoom via GCal, etc.
-  const conferenceData = item.conferenceData as Record<string, unknown> | undefined
-  if (conferenceData) {
-    const entryPoints = conferenceData.entryPoints as Array<Record<string, unknown>> | undefined
-    if (Array.isArray(entryPoints)) {
-      const video = entryPoints.find(e => e.entryPointType === 'video')
-      const uri = video?.uri ?? entryPoints[0]?.uri
-      if (typeof uri === 'string') return uri
-    }
-  }
-  // 2. Fallback: first href in description HTML (for manually-pasted links)
-  if (rawDesc) {
-    const m = rawDesc.match(/href=["']([^"']+)["']/i)
-    if (m) return m[1]
-  }
-  return null
 }
 
 /** Strip all HTML tags and decode common HTML entities. */
