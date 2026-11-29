@@ -156,6 +156,17 @@ describe('POST /api/tickets/checkout', () => {
       expect(mockCreate).not.toHaveBeenCalled()
     })
 
+    // 2611-DEV-871: a ticket without a name goes to the buyer, who forwards it.
+    it('takes unnamed tickets and checks only the named emails', async () => {
+      const mixed = [null, { name: 'Bo Ray', email: 'bo@example.com' }, null]
+      expect((await post({ ...body, quantity: 4, attendees: mixed })).status).toBe(200)
+      expect(inserted[0]).toMatchObject({ quantity: 4, attendees: mixed, total_cents: 2000 })
+      expect((await post({ ...body, quantity: 3, attendees: [null, { name: 'Bo Ray', email: 'Ann@example.com' }] })).status).toBe(400)
+      expect((await post({ ...body, quantity: 3, attendees: [null, { name: 'Bo', email: '' }] })).status).toBe(400)
+      expect((await post({ ...body, quantity: 3, attendees: [null] })).status).toBe(400)
+      expect(inserted).toHaveLength(1)
+    })
+
     it('sells several only as singles, and not at the door', async () => {
       expect((await post({ ...body, quantity: 2, attendees: friends.slice(0, 1), door: true })).status).toBe(400)
       productKind = 'pack'

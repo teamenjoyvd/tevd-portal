@@ -40,14 +40,16 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
   const [name, setName] = useState(initialName)
   const [email, setEmail] = useState(initialEmail)
   const product = products.find((p) => p.id === productId) ?? products[0]
-  // 2611-DEV-862: several singles in one order, one named person each. Not for
-  // a pack (one person's entries) or at the door (admits the buyer tonight).
+  // 2611-DEV-862: several singles in one order, one person each. Not for a pack
+  // (one person's entries) or at the door (admits the buyer tonight).
+  // 2611-DEV-871: a ticket left empty is unnamed: it goes to the buyer to forward.
   const bulk = product.kind === 'single' && !door
   const [quantity, setQuantity] = useState(1)
   const [attendees, setAttendees] = useState<{ name: string; email: string }[]>([])
   const count = bulk ? quantity : 1
   const others = attendees.slice(0, count - 1)
-  const emails = [email, ...others.map((a) => a.email)].map((e) => e.trim().toLowerCase()).filter((e) => e !== '')
+  const named = (a: { name: string; email: string }) => a.name.trim() !== '' || a.email.trim() !== ''
+  const emails = [email, ...others.filter(named).map((a) => a.email)].map((e) => e.trim().toLowerCase()).filter((e) => e !== '')
   const duplicate = new Set(emails).size !== emails.length
 
   const setCount = (n: number) => {
@@ -64,7 +66,10 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
       return fetchJson<{ client_secret: string }>('/api/tickets/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event_id: eventId, product_id: product.id, name, email, door, lang, quantity: count, attendees: others }),
+        body: JSON.stringify({
+          event_id: eventId, product_id: product.id, name, email, door, lang, quantity: count,
+          attendees: others.map((a) => (named(a) ? { name: a.name.trim(), email: a.email.trim() } : null)),
+        }),
       })
     },
   })
@@ -132,10 +137,12 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
               {others.map((a, i) => (
                 <fieldset key={i} className="space-y-2 border rounded-xl p-3" style={{ borderColor: 'var(--border-default)' }}>
                   <legend className="text-xs px-1" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}</legend>
-                  <input aria-label={`${t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}: ${t('tickets.buy.attendeeName')}`} placeholder={t('tickets.buy.attendeeName')}
-                    required minLength={2} maxLength={200} value={a.name} onChange={(e) => setAttendee(i, 'name', e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
-                  <input aria-label={`${t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}: ${t('tickets.buy.attendeeEmail')}`} placeholder={t('tickets.buy.attendeeEmail')}
-                    type="email" required maxLength={320} value={a.email} onChange={(e) => setAttendee(i, 'email', e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+                  <input aria-label={`${t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}: ${t('tickets.buy.attendeeName')}`}
+                    placeholder={`${t('tickets.buy.attendeeName')} (${t('tickets.buy.attendeeOptional').toLowerCase()})`}
+                    required={named(a)} minLength={2} maxLength={200} value={a.name} onChange={(e) => setAttendee(i, 'name', e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+                  <input aria-label={`${t('tickets.buy.ticketN').replace('{{n}}', String(i + 2))}: ${t('tickets.buy.attendeeEmail')}`}
+                    placeholder={`${t('tickets.buy.attendeeEmail')} (${t('tickets.buy.attendeeOptional').toLowerCase()})`}
+                    type="email" required={named(a)} maxLength={320} value={a.email} onChange={(e) => setAttendee(i, 'email', e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
                 </fieldset>
               ))}
               {duplicate && <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.buy.duplicateEmail')}</p>}

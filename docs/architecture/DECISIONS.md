@@ -913,6 +913,13 @@ One order may buy up to 20 tickets (`MAX_TICKET_QUANTITY`, `lib/events/ticket-qu
 - **Money.** A full refund or a dispute voids every pass of the order. A partial refund only alerts the admins: which tickets it covers is their call.
 - **Not yet.** Changing who a ticket is for after payment is a later follow-up; Stripe's receipt stays the only receipt.
 
+### Amendment 2026-11-29 (#871): names are optional
+The code is the ticket: whoever enters it may untick the holder and join under their own name and email (`redeemCode`), so a buyer need not know everyone up front.
+- **Unnamed tickets.** At checkout any ticket after the first may be left empty (`null` in `ticket_orders.attendees`). `fulfill_ticket_order_v2` gives its pass the buyer's name, email and profile. Every email of a named ticket must still differ from the others and from the buyer's.
+- **One email per ticket.** Each pass is still its own email, numbered "Ticket N of M" with its own subject. An unnamed one (after the first, held by the buyer) says to forward it: that email is the unit a buyer passes on. The join page tells a recipient who is not the holder to untick and add themself.
+- **Changing who a ticket is for** needs no transfer flow: forward the email, or an admin corrects the pass's name and email (`passes/[id]/name`, `passes/[id]/email`). Admissions already made keep their names.
+- **Lost tickets.** "Resend my tickets" covers up to `MAX_TICKET_QUANTITY` passes of one address, still within the per-address cap of 10 emails a day.
+
 ---
 
 ## ADR-020 — A Linked Webinar Is Priced at €5 on Link

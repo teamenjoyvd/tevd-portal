@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { sendTransactionalEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
-import { TicketPassEmail } from '@/lib/email/templates/TicketPassEmail'
+import { TicketPassEmail, type TicketPlace } from '@/lib/email/templates/TicketPassEmail'
 import { formatDate } from '@/lib/format'
 import type { TicketPass } from './passes'
 
@@ -36,7 +36,7 @@ async function claim(supabase: ServiceClient, passId: string): Promise<TicketPas
 /** Returns true when this call sent the email. */
 export async function sendPassEmail(supabase: ServiceClient, passId: string): Promise<boolean> {
   const pass = await claim(supabase, passId)
-  if (pass === null || !(await sendPassCopy(pass))) return false
+  if (pass === null || !(await sendPassCopy(supabase, pass))) return false
 
   const { error } = await supabase
     .from('ticket_passes')
@@ -46,8 +46,23 @@ export async function sendPassEmail(supabase: ServiceClient, passId: string): Pr
   return true
 }
 
+/**
+ * 2611-DEV-871: where a pass sits in a bulk order. A ticket after the first that
+ * is held by the buyer was left unnamed at checkout, which guarantees named
+ * tickets a different email: the buyer forwards it.
+ */
+async function placeInOrder(supabase: ServiceClient, pass: TicketPass): Promise<TicketPlace | null> {
+  if (pass.order_id === null) return null
+  const { data, error } = await supabase.from('ticket_orders').select('quantity, buyer_email').eq('id', pass.order_id).maybeSingle()
+  if (error) throw error
+  if (data === null || data.quantity <= 1) return null
+  const forward = pass.order_seq > 1 && data.buyer_email.toLowerCase() === pass.holder_email.toLowerCase()
+  return { n: pass.order_seq, of: data.quantity, forward }
+}
+
 /** Sends the pass to its own address again. The caller limits it. */
-export async function sendPassCopy(pass: TicketPass): Promise<boolean> {
+export async function sendPassCopy(supabase: ServiceClient, pass: TicketPass): Promise<boolean> {
+  const place = await placeInOrder(supabase, pass)
   const qr = await QRCode.toBuffer(pass.qr_token, { width: 320, margin: 2 })
   const html = await renderEmailTemplate(
     React.createElement(TicketPassEmail, {
@@ -56,11 +71,13 @@ export async function sendPassCopy(pass: TicketPass): Promise<boolean> {
       entries: pass.entries_total,
       expiresLabel: formatDate(pass.expires_at),
       qrSrc: `cid:${QR_CONTENT_ID}`,
+      place,
     }),
   )
   const result = await sendTransactionalEmail({
     to: pass.holder_email,
-    subject: 'Вашият билет / Your ticket',
+    // Its own subject per ticket, so a mail client does not fold them into one thread.
+    subject: place === null ? 'Вашият билет / Your ticket' : `Вашият билет / Your ticket (${place.n}/${place.of})`,
     html,
     template: 'ticket_pass',
     meta: { pass_id: pass.id },

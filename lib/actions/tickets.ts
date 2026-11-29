@@ -14,6 +14,7 @@ import { getTicketFlow, onlineWindow } from '@/lib/server/tickets/flow'
 import { emailJoinLink, mayEmail, sendDeviceCodeEmail } from '@/lib/server/tickets/link-email'
 import { findPass, verifiedEmails, withFreshCodes, type TicketPass } from '@/lib/server/tickets/passes'
 import { sendPassCopy } from '@/lib/server/tickets/pass-email'
+import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 import { healPendingAdmissions, redeem, registerWithZoom, type TicketAdmission } from '@/lib/server/tickets/redeem'
 
 // Each exported function is a public endpoint: every argument is untrusted.
@@ -357,11 +358,13 @@ export async function resendPasses(input: { email: string }): Promise<{ ok: true
         .eq('status', 'active')
         .gt('expires_at', new Date().toISOString())
         .neq('ticket_products.kind', 'free_registration')
-        .limit(5)
+        // A bulk buyer may hold every ticket of an order (2611-DEV-871). The
+        // per-address cap of mayEmail (10 a day) still bounds what leaves.
+        .limit(MAX_TICKET_QUANTITY)
       if (error) throw error
       for (const pass of passes) {
         if (!(await mayEmail(pass.holder_email))) return
-        await sendPassCopy(pass)
+        await sendPassCopy(supabase, pass)
       }
     } catch (err) {
       console.error('[tickets] resendPasses', err instanceof Error ? err.name : 'error')

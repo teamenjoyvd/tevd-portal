@@ -19,12 +19,18 @@ const bodySchema = z
     door: z.boolean().default(false),
     lang: z.enum(['en', 'bg']).default('bg'),
     quantity: z.number().int().min(1).max(MAX_TICKET_QUANTITY).default(1),
-    // Tickets 2..quantity; ticket 1 is the buyer's.
-    attendees: z.array(z.object(person)).max(MAX_TICKET_QUANTITY - 1).default([]),
+    // Tickets 2..quantity; ticket 1 is the buyer's. A null ticket is unnamed:
+    // it goes to the buyer, who forwards it (2611-DEV-871).
+    attendees: z.array(z.object(person).nullable()).max(MAX_TICKET_QUANTITY - 1).default([]),
   })
   .refine((b) => b.attendees.length === b.quantity - 1)
-  // Online admission is one per email per event, so a repeated email would be a ticket nobody can use.
-  .refine((b) => new Set([b.email, ...b.attendees.map((a) => a.email)].map((e) => e.toLowerCase())).size === b.quantity)
+  // Online admission is one per email per event, so a repeated email would be a
+  // ticket nobody can use. Unnamed tickets are not checked: whoever enters the
+  // code joins under their own email.
+  .refine((b) => {
+    const emails = [b.email, ...b.attendees.flatMap((a) => (a === null ? [] : [a.email]))].map((e) => e.toLowerCase())
+    return new Set(emails).size === emails.length
+  })
 
 const PRODUCT_NAMES = {
   single: { en: 'Event ticket', bg: 'Билет за събитие' },

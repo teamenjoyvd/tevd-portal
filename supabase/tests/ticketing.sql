@@ -131,6 +131,23 @@ SELECT pg_temp.ok('a refused bulk order stays unpaid and issues nothing', status
 SELECT pg_temp.fails('wrong session', 'TK011', format('SELECT fulfill_ticket_order_v2(%L, ''nope'', %L)', bulk, pg_temp.codes('N', 3))) FROM b;
 SELECT pg_temp.ok('the old function still serves old callers', (fulfill_ticket_order(plain, 's1', 'c1z', 'fq1z')->'pass'->>'unlock_code') = 'c1') FROM o;
 
+-- 2611-DEV-871: an unnamed ticket (null) is held by the buyer, to forward.
+CREATE TEMP TABLE u AS SELECT pg_temp.ord('u1') AS unnamed, pg_temp.ord('u2') AS mixed, pg_temp.ord('u3') AS blank FROM f;
+UPDATE ticket_orders SET quantity = 3, total_cents = 1500, attendees = '[null, null]' FROM u WHERE id = unnamed;
+UPDATE ticket_orders SET quantity = 3, total_cents = 1500, attendees = '[null, {"name":"Cara","email":"cara@example.com"}]' FROM u WHERE id = mixed;
+UPDATE ticket_orders SET quantity = 2, total_cents = 1000, attendees = '[{"name":"","email":"x@example.com"}]' FROM u WHERE id = blank;
+SELECT pg_temp.ok('unnamed tickets are the buyer''s, each with its own code', jsonb_array_length(r->'passes') = 3
+    AND (SELECT bool_and(p->>'holder_email' = o.buyer_email AND p->>'holder_name' = o.buyer_name) FROM jsonb_array_elements(r->'passes') p)
+    AND (SELECT count(DISTINCT p->>'unlock_code') FROM jsonb_array_elements(r->'passes') p) = 3)
+  FROM u, ticket_orders o, LATERAL fulfill_ticket_order_v2(unnamed, 'u1', pg_temp.codes('U', 3)) r WHERE o.id = u.unnamed;
+SELECT pg_temp.ok('mixed order: ticket 2 unnamed, ticket 3 named', r->'passes'->1->>'holder_email' = o.buyer_email
+    AND r->'passes'->2->>'holder_email' = 'cara@example.com' AND r->'passes'->2->>'holder_profile_id' IS NULL)
+  FROM u, ticket_orders o, LATERAL fulfill_ticket_order_v2(mixed, 'u2', pg_temp.codes('M', 3)) r WHERE o.id = u.mixed;
+SELECT pg_temp.ok('unnamed repeat returns the same passes', NOT (r->>'just_fulfilled')::boolean AND jsonb_array_length(r->'passes') = 3
+    AND r->'passes'->1->>'unlock_code' = 'U2')
+  FROM u, LATERAL fulfill_ticket_order_v2(unnamed, 'u1', pg_temp.codes('Y', 3)) r;
+SELECT pg_temp.fails('a named ticket still needs a name', 'TK010', format('SELECT fulfill_ticket_order_v2(%L, ''u3'', %L)', blank, pg_temp.codes('Z', 2))) FROM u;
+
 -- Cancelling a session
 CREATE TEMP TABLE c AS SELECT pg_temp.event(now() - interval '1 hour', now() + interval '1 hour') AS ev,
   pg_temp.pass(p_expires => now() + interval '10 days', p_email => 'maria@example.com') AS used,

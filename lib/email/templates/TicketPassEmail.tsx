@@ -2,7 +2,9 @@ import { Img, Section, Text } from '@react-email/components'
 import * as React from 'react'
 import { EmailShell, bodyPadding, labelStyle } from './_shell'
 
-type Props = { name: string; code: string; entries: number; expiresLabel: string; qrSrc: string }
+/** 2611-DEV-871: a ticket of a bulk order. `forward`: an unnamed one, held by the buyer to pass on. */
+export type TicketPlace = { n: number; of: number; forward: boolean }
+type Props = { name: string; code: string; entries: number; expiresLabel: string; qrSrc: string; place?: TicketPlace | null }
 
 // Both languages in one email: an order does not record the buyer's language.
 const COPY = {
@@ -12,6 +14,8 @@ const COPY = {
     expires: 'Валиден до (вкл.)',
     use: 'Покажете QR кода на входа или въведете кода на страницата на събитието, за да се присъедините онлайн.',
     refund: 'Билетът не подлежи на възстановяване.',
+    place: (n: number, of: number) => `Билет ${n} от ${of}.`,
+    forward: 'Препратете този имейл на човека, който ще използва билета. Той въвежда кода и се включва със собственото си име.',
   },
   en: {
     hi: (name: string) => `Hi ${name},`,
@@ -19,10 +23,12 @@ const COPY = {
     expires: 'Valid through',
     use: 'Show the QR code at the door, or enter the code on the event page to join online.',
     refund: 'This ticket is non-refundable.',
+    place: (n: number, of: number) => `Ticket ${n} of ${of}.`,
+    forward: 'Forward this email to whoever uses this ticket. They enter the code and join under their own name.',
   },
 } as const
 
-export function TicketPassEmail({ name, code, entries, expiresLabel, qrSrc }: Props) {
+export function TicketPassEmail({ name, code, entries, expiresLabel, qrSrc, place = null }: Props) {
   return (
     <EmailShell preview="Вашият билет / Your ticket" title="Вашият билет / Your ticket" lang="bg">
       <Section style={bodyPadding}>
@@ -35,6 +41,11 @@ export function TicketPassEmail({ name, code, entries, expiresLabel, qrSrc }: Pr
           return (
             <React.Fragment key={lang}>
               <Text style={{ fontSize: 15, color: '#111827', margin: '24px 0 8px' }}>{c.hi(name)}</Text>
+              {place !== null && (
+                <Text style={{ fontSize: 14, color: '#111827', margin: '0 0 8px', fontWeight: 600 }}>
+                  {c.place(place.n, place.of)}{place.forward ? ` ${c.forward}` : ''}
+                </Text>
+              )}
               <Text style={{ fontSize: 14, color: '#374151', margin: '0 0 8px' }}>{c.use}</Text>
               <Text style={{ ...labelStyle, margin: '0 0 4px' }}>
                 {c.entries}: {entries} · {c.expires}: {expiresLabel}

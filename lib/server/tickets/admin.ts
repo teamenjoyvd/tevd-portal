@@ -146,6 +146,17 @@ export async function correctPassEmail(deps: AdminDeps, id: string, email: strin
   return { emailed: await trySend(deps.supabase, id) }
 }
 
+/**
+ * 2611-DEV-871: a mistyped name on a bulk ticket. Admissions already made keep
+ * the name they were made with; the email is not sent again.
+ */
+export async function renamePass(deps: AdminDeps, id: string, name: string) {
+  const pass = await activePass(deps.supabase, id)
+  await updatePass(deps.supabase, id, { holder_name: name })
+  await audit(deps, 'rename_pass', { pass_id: id }, { holder_name: pass.holder_name }, { holder_name: name })
+  return {}
+}
+
 async function ownsEmail(supabase: ServiceClient, profileId: string, email: string): Promise<boolean> {
   const { data, error } = await supabase.from('profiles').select('clerk_id').eq('id', profileId).maybeSingle()
   if (error) throw error

@@ -111,6 +111,10 @@ function PassStep({ eventId, lang, heldIds, code, pass }: Props & { code: string
               <span className="min-w-0 break-words">{t('tickets.code.me').replace('{{name}}', pass.holderName)}</span>
             </label>
           )}
+          {/* 2611-DEV-871: a forwarded ticket still carries the buyer's name. */}
+          {!pass.holderAdmitted && (
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{t('tickets.code.notYou').replace('{{name}}', pass.holderName)}</p>
+          )}
           {guests.map((g) => (
             <fieldset key={g.key} className="space-y-2 border rounded-xl p-3" style={{ borderColor: 'var(--border-default)' }}>
               <input aria-label={t('tickets.code.guestName')} placeholder={t('tickets.code.guestName')} required minLength={2} maxLength={200}
