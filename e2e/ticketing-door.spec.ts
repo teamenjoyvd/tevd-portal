@@ -73,11 +73,26 @@ async function openDoor(page: Page, title: string): Promise<void> {
   await expect(page.getByText(title)).toBeVisible()
 }
 
-async function admit(page: Page, holder: string): Promise<void> {
+/**
+ * The scanner's own API answer. On a cold dev server the first scan compiles the
+ * camera chunk, qr-scanner and the route, which took over 20 s on CI (2611-DEV-818),
+ * so the wait is on the response itself and a miss names it.
+ */
+function answered(page: Page, route: 'lookup' | 'redeem') {
+  return page.waitForResponse(
+    (r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/admin/scanner/${route}`,
+    { timeout: 90_000 },
+  )
+}
+
+async function admit(page: Page, holder: string, lookup: ReturnType<typeof answered>): Promise<void> {
+  expect((await lookup).status(), 'lookup answered').toBe(200)
   const status = page.getByRole('status').filter({ hasText: holder })
-  await expect(status).toContainText('Valid', { timeout: 20_000 })
+  await expect(status).toContainText('Valid')
+  const redeem = answered(page, 'redeem')
   await page.getByRole('button', { name: /^Admit \(1\)$/ }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Admitted: 1' })).toBeVisible({ timeout: 20_000 })
+  expect((await redeem).status(), 'redeem answered').toBe(200)
+  await expect(page.getByRole('status').filter({ hasText: 'Admitted: 1' })).toBeVisible()
 }
 
 test('the live camera reads a pass and the admin admits it', async ({ page }) => {
@@ -86,8 +101,9 @@ test('the live camera reads a pass and the admin admits it', async ({ page }) =>
   await passFor(event.id, 'Camera Holder', LIVE_TOKEN)
   await openDoor(page, event.title)
 
+  const lookup = answered(page, 'lookup')
   await page.getByRole('button', { name: 'Scan with camera' }).click()
-  await admit(page, 'Camera Holder')
+  await admit(page, 'Camera Holder', lookup)
 })
 
 test('a photo of the QR is read when the live camera is not used', async ({ page }) => {
@@ -99,8 +115,10 @@ test('a photo of the QR is read when the live camera is not used', async ({ page
 
   // A phone photo: the QR small and off-centre in a large frame.
   const qr = await QRCode.toBuffer(token, { width: 360, margin: 2 })
-  await page.getByTestId('door-photo').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: await framed(page, qr) })
-  await admit(page, 'Photo Holder')
+  const buffer = await framed(page, qr)
+  const lookup = answered(page, 'lookup')
+  await page.getByTestId('door-photo').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer })
+  await admit(page, 'Photo Holder', lookup)
 })
 
 /** Puts the QR at the top-left of a 2000x1500 grey frame, drawn in the page's own canvas. */
