@@ -169,6 +169,7 @@ export default function AdminCalendarClient() {
       event_type: ev.event_type,
       access_roles: Array.isArray(ev.access_roles) ? ev.access_roles : [...ALL_ROLES],
       meeting_url: ev.meeting_url ?? '',
+      location: ev.location ?? '',
       allow_guest_registration: ev.allow_guest_registration,
       guest_capacity: ev.guest_capacity,
       available_roles: Array.isArray(ev.available_roles)
