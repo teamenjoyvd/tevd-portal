@@ -33,9 +33,7 @@ export const events = {
 
   // roles page — table headers
   'event.roles.col.event':    { en: 'Event',    bg: 'Събитие'  },
-  'event.roles.col.date':     { en: 'Date',     bg: 'Дата'     },
-  'event.roles.col.time':     { en: 'Time',     bg: 'Час'      },
-  'event.roles.col.details':  { en: 'Details',  bg: 'Описание' },
+  'event.roles.col.when':     { en: 'When',     bg: 'Кога'     },
 
   // roles page — slot role labels
   'event.roles.label.host':     { en: 'Host',     bg: 'Домакин'   },
@@ -101,6 +99,19 @@ export const events = {
   'event.roles.history.col.name': { en: 'Name', bg: 'Име' },
   'event.roles.history.col.total': { en: 'Total', bg: 'Общо' },
   'event.roles.updating': { en: 'Updating view...', bg: 'Обновяване...' },
+  // /roles board (2611-DEV-843)
+  'event.roles.year':          { en: 'Year', bg: 'Година' },
+  'event.roles.tab.quarter':   { en: 'This quarter', bg: 'Тримесечие' },
+  'event.roles.week':          { en: 'Week {{n}}', bg: 'Седмица {{n}}' },
+  'event.roles.earlier':       { en: 'Earlier this quarter ({{n}})', bg: 'По-рано това тримесечие ({{n}})' },
+  'event.roles.filter.all':    { en: 'All', bg: 'Всички' },
+  'event.roles.filter.open':   { en: 'Open slots', bg: 'Свободни роли' },
+  'event.roles.filter.mine':   { en: 'Mine', bg: 'Моите' },
+  'event.roles.filterEmpty':   { en: 'Nothing matches this filter.', bg: 'Няма съвпадения за този филтър.' },
+  'event.roles.request':       { en: 'Request', bg: 'Заяви' },
+  'event.roles.requested':     { en: 'Requested', bg: 'Заявено' },
+  'event.roles.you':           { en: 'You', bg: 'Вие' },
+  'event.roles.requestSent':   { en: 'Request sent for approval', bg: 'Заявката е изпратена за одобрение' },
 
   // register/join page — event-ended-closed state (T3, 2607-DEV-589)
   'event.register.closed': { en: 'This event has ended and registration is closed.', bg: 'Това събитие приключи и регистрацията е затворена.' },

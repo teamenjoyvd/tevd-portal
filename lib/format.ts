@@ -53,6 +53,18 @@ export function formatDateTime(iso: string): string {
   })
 }
 
+/** Вт 01.12 / Tue 01.12 — short weekday plus day.month, in the UI language (2611-DEV-843) */
+export function formatWeekdayDayMonth(iso: string, lang: 'en' | 'bg'): string {
+  const d = new Date(iso)
+  const weekday = d.toLocaleDateString(lang === 'bg' ? 'bg-BG' : 'en-GB', { weekday: 'short', timeZone: TZ })
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${formatDayMonth(iso)}`
+}
+
+/** 01.12 */
+export function formatDayMonth(iso: string): string {
+  return new Date(iso).toLocaleDateString('bg-BG', { day: '2-digit', month: '2-digit', timeZone: TZ }).replace(/\.$/, '')
+}
+
 /** 1.234,00 € */
 export function formatCurrency(amount: number, currency = 'EUR'): string {
   return new Intl.NumberFormat('de-DE', {

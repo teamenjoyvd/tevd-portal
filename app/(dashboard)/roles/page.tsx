@@ -25,7 +25,7 @@ export default async function RolesPage({
 
   const { data: callerProfile } = await supabase
     .from('profiles')
-    .select('role')
+    .select('id, role')
     .eq('clerk_id', userId)
     .single()
 
@@ -47,7 +47,7 @@ export default async function RolesPage({
 
   // Conditional RSC Fetching based on the active tab with safe defaults
   const quarterEvents = tab !== 'history'
-    ? await getQuarterEvents(supabase, year, quarter)
+    ? await getQuarterEvents(supabase, year, quarter, callerProfile.id)
     : []
 
   const participationHistoryData = tab === 'history'
@@ -64,12 +64,11 @@ export default async function RolesPage({
         tab={tab}
         selectedYear={year}
         selectedQuarter={quarter}
-        currentYear={currentYear}
-        currentQuarter={currentQuarter}
         currentTime={now.toISOString()}
         quarterEvents={quarterEvents}
         participationHistoryData={participationHistoryData}
         eventYears={eventYears}
+        viewer={{ profileId: callerProfile.id, isAdmin: callerProfile.role === 'admin' }}
       />
     </Suspense>
   )
