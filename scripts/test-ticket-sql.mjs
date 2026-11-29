@@ -52,6 +52,11 @@ const rules = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/tick
 const passed = (rules.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`SQL rules (${passed} checks)`, rules.code === 0 && passed > 0, rules.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2611-DEV-823: cancel_event / restore_event, same harness.
+const cancel = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/event-cancel.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const cancelPassed = (cancel.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`event cancel SQL (${cancelPassed} checks)`, cancel.code === 0 && cancelPassed > 0, cancel.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {
