@@ -41,14 +41,12 @@ function chainable(table: string, resolve: (c: Issued) => Result): Record<string
 const mockAuth = vi.fn()
 const mockCreateServiceClient = vi.fn()
 const mockRpc = vi.fn()
-const mockNotifyCancellation = vi.fn()
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: () => mockAuth() }))
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockCreateServiceClient() }))
 vi.mock('@/lib/notifications/guest-event-changes', () => ({
   diffEventFields: () => [],
   notifyGuestsOfEventUpdate: vi.fn(),
-  notifyGuestsOfEventCancellation: (...args: unknown[]) => mockNotifyCancellation(...args),
 }))
 
 beforeEach(() => {
@@ -56,7 +54,6 @@ beforeEach(() => {
   mockAuth.mockReset()
   mockCreateServiceClient.mockReset()
   mockRpc.mockReset()
-  mockNotifyCancellation.mockReset()
 })
 
 /** Admin caller; the cancel_event / restore_event RPC answers `outcome`. */
@@ -111,14 +108,13 @@ describe('DELETE /api/admin/calendar/[id]', () => {
     expect(bareDeleteIssued()).toBe(false)
   })
 
-  it('reports a cancellation and sends nothing itself', async () => {
+  it('reports a cancellation', async () => {
     mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
     mockCreateServiceClient.mockReturnValue(mockSupabase('cancelled'))
     const { DELETE } = await import('@/app/api/admin/calendar/[id]/route')
 
     const res = await DELETE(req(), { params })
     expect(await res.json()).toEqual({ outcome: 'cancelled', deleted: false })
-    expect(mockNotifyCancellation).not.toHaveBeenCalled()
     expect(bareDeleteIssued()).toBe(false)
   })
 

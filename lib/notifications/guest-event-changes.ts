@@ -8,7 +8,6 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { sendTransactionalEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { GuestEventUpdatedEmail, type ChangedField } from '@/lib/email/templates/GuestEventUpdatedEmail'
-import { GuestEventCancelledEmail } from '@/lib/email/templates/GuestEventCancelledEmail'
 import { consumeEmailCap } from '@/lib/rate-limit'
 import { formatDateTime } from '@/lib/format'
 
@@ -135,41 +134,4 @@ export function notifyGuestsOfEventUpdate(eventId: string, changedFields: Change
       }
     })
     .catch(err => { console.error('Failed to notify guests of event update:', err) })
-}
-
-type CancelRecipient = { email: string; name: string; lang: Lang }
-
-/** Fire-and-forget: notify a fixed set of guest registrants that the event was cancelled. */
-export function notifyGuestsOfEventCancellation(eventTitle: string, recipients: CancelRecipient[]): void {
-  if (recipients.length === 0) return
-
-  ;(async () => {
-    for (const recipient of recipients) {
-      const withinDailyCap = await consumeEmailCap({
-        recipient: recipient.email,
-        windowMs:  GUEST_EMAIL_DAILY_WINDOW_MS,
-        max:       GUEST_EMAIL_DAILY_CAP,
-      })
-      if (!withinDailyCap) continue
-
-      const html = await renderEmailTemplate(
-        React.createElement(GuestEventCancelledEmail, {
-          guestName:  recipient.name,
-          eventTitle,
-          lang:       recipient.lang,
-        }),
-      )
-      const subject = recipient.lang === 'bg'
-        ? `${eventTitle} беше отменено`
-        : `${eventTitle} has been cancelled`
-
-      await sendTransactionalEmail({
-        to:       recipient.email,
-        subject,
-        html,
-        template: 'guest_event_cancelled',
-        meta:     { eventTitle },
-      })
-    }
-  })().catch(err => { console.error('Failed to notify guests of event cancellation:', err) })
 }

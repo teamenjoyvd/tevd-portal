@@ -19,7 +19,7 @@ type BoardRow = {
 /**
  * The quarter's events that have role slots, with each slot's approved holder
  * and the viewer's own active request (2611-DEV-843). Cancelled events are left
- * out, as v_roles_history does since 2611-DEV-825.
+ * out (2611-DEV-825).
  *
  * `event_role_requests` has two FKs to `profiles` (profile_id, cancelled_by),
  * so the embed needs the `profile_id` hint (docs/ai/GOTCHAS.md).
