@@ -109,7 +109,7 @@ export const events = {
   'event.roles.filter.open':   { en: 'Open slots', bg: 'Свободни роли' },
   'event.roles.filter.mine':   { en: 'Mine', bg: 'Моите' },
   'event.roles.filterEmpty':   { en: 'Nothing matches this filter.', bg: 'Няма съвпадения за този филтър.' },
-  'event.roles.request':       { en: 'Request', bg: 'Заяви' },
+  'event.roles.requestSlot':   { en: 'Request {{role}}', bg: 'Заяви {{role}}' },
   'event.roles.requested':     { en: 'Requested', bg: 'Заявено' },
   'event.roles.you':           { en: 'You', bg: 'Вие' },
   'event.roles.requestSent':   { en: 'Request sent for approval', bg: 'Заявката е изпратена за одобрение' },

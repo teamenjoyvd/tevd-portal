@@ -10,6 +10,7 @@
  * narrow week column first (2611-DEV-845).
  */
 import { useState } from 'react'
+import { Plus } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMutation } from '@tanstack/react-query'
@@ -51,9 +52,10 @@ function Pill({ tone, children }: { tone: 'alert' | 'success' | 'pending'; child
 }
 
 function SlotValue({
-  state, onRequest, requesting,
+  state, roleName, onRequest, requesting,
 }: {
   state: SlotState
+  roleName: string
   onRequest: () => void
   requesting: boolean
 }) {
@@ -63,15 +65,23 @@ function SlotValue({
   if (state.kind === 'filled') {
     return <span className="block truncate font-medium" style={{ color: 'var(--text-primary)' }}>{state.name}</span>
   }
+  if (!state.canRequest) return <Pill tone="alert">{t('event.slot.open')}</Pill>
+  // 2611-DEV-849: the Open pill itself is the control; the + marks it as one.
+  // min-h-8 keeps the tap target usable at 390px without a second button.
+  const label = t('event.roles.requestSlot').replace('{{role}}', roleName)
   return (
-    <span className="inline-flex items-center gap-2 flex-wrap">
-      <Pill tone="alert">{t('event.slot.open')}</Pill>
-      {state.canRequest && (
-        <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={onRequest} disabled={requesting}>
-          {t('event.roles.request')}
-        </Button>
-      )}
-    </span>
+    <Button
+      variant="ghost"
+      className="h-auto min-h-8 gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap hover:brightness-95"
+      style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}
+      onClick={onRequest}
+      disabled={requesting}
+      aria-label={label}
+      title={label}
+    >
+      {t('event.slot.open')}
+      <Plus aria-hidden className="size-3" strokeWidth={3} />
+    </Button>
   )
 }
 
@@ -129,6 +139,7 @@ function EventRow({
               {slot ? (
                 <SlotValue
                   state={slotState(event, slot, viewer, now)}
+                  roleName={t(SLOT_LABEL_KEY[label])}
                   onRequest={() => onRequest(event.id, label)}
                   requesting={pendingKey === `${event.id}:${label}`}
                 />
