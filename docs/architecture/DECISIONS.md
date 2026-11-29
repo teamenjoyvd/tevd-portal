@@ -25,9 +25,10 @@
 | ADR-014 | Cookie-based transport for UI preference synchronisation | 2026-03-28 | Active |
 | ADR-015 | Autonomous Tile Pattern for profile section components | 2026-04-06 | Active |
 | ADR-016 | ABO co-ownership: primary/secondary profile model over abo_partnerships table | 2026-05-08 | Active |
-| ADR-017 | Zoom webinar registrants for online event access | 2026-11-24 | Active |
+| ADR-017 | Zoom webinar registrants for online event access | 2026-11-24 | Amended 2026-11-29 |
 | ADR-018 | Scheduled jobs as secret-guarded routes | 2026-11-24 | Active |
 | ADR-019 | Stripe Checkout for event tickets | 2026-11-24 | Active |
+| ADR-020 | A linked webinar is priced at €5 on link | 2026-11-29 | Active |
 
 ---
 
@@ -864,6 +865,13 @@ A dead link leads to Zoom's public registration form. Under `approval_type: 0` a
 - Retries send the current name from our row
 - The admin void action tells staff to remove a person who is already in by hand
 
+### Amendment 2026-11-29 (#859): one-off webinars and who owns which field
+**One-off webinars.** A one-off webinar (Zoom `type: 5`) can be linked as well as a recurring one with fixed times (`type: 9`). It has one session, stored with the webinar's own id as `zoom_session_ref`. Registrant calls for it send no `occurrence_ids` or `occurrence_id`; Zoom documents both as optional. Linking it checks `approval_type: 1`. `registration_type` applies to recurring webinars only.
+
+**Ownership.** On a `source: 'zoom'` row, Zoom owns the title, the description (copied from the agenda) and the times. Every import copies them again, so an edit made on the site is overwritten. The site owns everything else: price, location, roles, capacities, access and visibility. The portal still never writes to Zoom.
+
+**Picking from a list.** Admins pick the webinar from `GET /users/me/webinars?type=upcoming`, filtered by `ZOOM_ALLOWED_EVENT_IDS` outside production. This needs `webinar:read:list_webinars:admin`. Without that scope, the form falls back to typing the id.
+
 ---
 
 ## ADR-018 — Scheduled Jobs as Secret-Guarded Routes
@@ -896,3 +904,25 @@ Stripe Embedded Checkout (`ui_mode: 'embedded_page'`, cards, EUR), API version p
 - A mismatch of amount or currency never fulfils; admins are alerted.
 - Stripe does not order events, so a refund that arrives before its pass is answered 500 and redelivered.
 - Voiding does not remove a person already inside a Zoom session.
+
+---
+
+## ADR-020 — A Linked Webinar Is Priced at €5 on Link
+
+**Date:** 2026-11-29
+**Status:** Active
+
+### Context
+The owner says 95% of events cost a known €5. If every linked webinar needed a product created by hand first, an event would sit "not on sale" until someone remembered. A full pricing screen would serve the remaining 5% at the cost of a new admin write path for money.
+
+### Decision
+Linking a webinar (`importSeries`, `lib/server/zoom/sessions.ts`) creates its product when none exists, at `DEFAULT_PRICE_CENTS = 500`:
+- **One-off:** a per-event `single`, 1 entry. Its passes expire with the event.
+- **Series:** a series `single`, 1 entry, 60 days, but only when the series has no product of any kind.
+
+An existing product is never changed. A price an admin set, a product they switched off, or a free registration all stay as they are. The insert uses `ON CONFLICT DO NOTHING` on the existing unique indexes, so concurrent imports create one product. Exceptions (another price, or free) are edited on the event, not on a separate product screen (#860).
+
+### Consequences
+- A linked event shows its price at once.
+- The €5 lives in one constant on the server and one on the admin form's note. They must change together.
+- Price changes affect new orders only. A sold pass keeps what was paid (ADR-019).
