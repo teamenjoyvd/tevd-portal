@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog'
 import type { TranslationKey } from '@/lib/i18n'
 import type { EventDetail } from './types'
+import { TicketBox } from './TicketBox'
 import AttendSection from './AttendSection'
 
 const RANGE_DAY_MONTH_FMT = new Intl.DateTimeFormat('bg-BG', { day: '2-digit', month: '2-digit', timeZone: TZ })
@@ -219,14 +220,10 @@ export default function EventPopupShell({
                     )}
                   </>
                 )}
-                {event.ticketed && !cancelled && (
-                  <a
-                    href={`/events/${event.id}/register`}
-                    className={`inline-flex items-center text-xs font-semibold hover:opacity-70 transition-opacity${showMeta ? ' mt-3' : ''}`}
-                    style={{ color: 'var(--link)' }}
-                  >
-                    {t('tickets.popup.link')}
-                  </a>
+                {event.ticketed && !cancelled && event.ticket && (
+                  <div className={showMeta ? 'mt-3' : ''}>
+                    <TicketBox eventId={event.id} ticket={event.ticket} t={t} />
+                  </div>
                 )}
                 {showActions && (
                   <div className={showMeta ? 'mt-3 space-y-3' : 'space-y-3'}>
