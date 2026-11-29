@@ -177,3 +177,18 @@ BEGIN
   PERFORM pg_temp.ok('a void pass does not attach', (SELECT ticket_rows FROM event_attachments(e2)) = 0);
   PERFORM pg_temp.ok('an uncovered session is deleted', cancel_event(e2, 'tickets') = 'deleted');
 END $$;
+
+-- 2611-DEV-829: a cancel after a restore that followed finalisation starts over.
+DO $$
+DECLARE e uuid := pg_temp.ev('portal');
+BEGIN
+  PERFORM pg_temp.guest(e);
+  PERFORM cancel_event(e, 'admin');
+  UPDATE calendar_events SET cancel_finalised_at = now() WHERE id = e;
+  INSERT INTO event_cancel_notices (event_id, recipient, kind, attempts, sent_at) VALUES (e, 'email:x@example.com', 'guest', 1, now());
+  PERFORM restore_event(e);
+  PERFORM pg_temp.ok('restore keeps cancel_finalised_at', (SELECT cancel_finalised_at FROM calendar_events WHERE id = e) IS NOT NULL);
+  PERFORM pg_temp.ok('re-cancel is a cancellation', cancel_event(e, 'admin') = 'cancelled');
+  PERFORM pg_temp.ok('re-cancel clears cancel_finalised_at', (SELECT cancel_finalised_at FROM calendar_events WHERE id = e) IS NULL);
+  PERFORM pg_temp.ok('re-cancel clears the old notices', NOT EXISTS (SELECT 1 FROM event_cancel_notices WHERE event_id = e));
+END $$;

@@ -24,6 +24,7 @@ import {
 import { EventForm, emptyForm, DEFAULT_AVAILABLE_ROLES, type EventFormState } from './EventForm'
 import { useAdminCalendarMutations } from './useAdminCalendarMutations'
 import { Pill } from './Pill'
+import { NeedsAttention } from './NeedsAttention'
 import { LinkZoomSeriesForm, type ZoomSeriesOptions } from './LinkZoomSeriesForm'
 
 // Tracked fields (kept in sync with lib/notifications/guest-event-changes.ts
@@ -317,6 +318,8 @@ export default function AdminCalendarClient() {
       </div>
 
       {/* ── Event list ──────────────────────────────────────────────────────────────────── */}
+      <NeedsAttention />
+
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(4)].map((_, i) => (
