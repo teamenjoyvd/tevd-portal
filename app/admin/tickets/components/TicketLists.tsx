@@ -27,12 +27,11 @@ const KIND: Record<string, TranslationKey> = {
   pack: 'admin.tickets.kind.pack',
   free_registration: 'admin.tickets.kind.free',
 }
-const SERIES: Record<string, TranslationKey> = { tuesday: 'admin.tickets.series.tuesday', monday: 'admin.tickets.series.monday' }
 
 function useLabels() {
   const { t } = useLanguage()
   const from = (map: Record<string, TranslationKey>, key: string) => (map[key] !== undefined ? t(map[key]) : key)
-  return { t, status: (s: string) => from(STATUS, s), kind: (k: string) => from(KIND, k), series: (s: string) => from(SERIES, s) }
+  return { t, status: (s: string) => from(STATUS, s), kind: (k: string) => from(KIND, k) }
 }
 
 function Card({ title, lines, children }: { title: string; lines: (string | null)[]; children?: ReactNode }) {
@@ -84,9 +83,10 @@ function useSearch<T>(view: 'passes' | 'orders') {
   return { setQ, query }
 }
 
-function PassCard({ pass }: { pass: AdminPass }) {
-  const { t, status, kind, series } = useLabels()
-  const covers = pass.eventTitle ?? (pass.seriesKey !== null ? series(pass.seriesKey) : '')
+function PassCard({ pass, seriesLabels }: { pass: AdminPass; seriesLabels: Record<string, string> }) {
+  const { t, status, kind } = useLabels()
+  // Series names come from the data (2611-DEV-869).
+  const covers = pass.eventTitle ?? (pass.seriesKey !== null ? (seriesLabels[pass.seriesKey] ?? pass.seriesKey) : '')
   const path = (action: string) => `passes/${pass.id}/${action}`
   return (
     <Card
@@ -123,14 +123,14 @@ function PassCard({ pass }: { pass: AdminPass }) {
   )
 }
 
-export function PassesTab() {
+export function PassesTab({ seriesLabels }: { seriesLabels: Record<string, string> }) {
   const { t } = useLanguage()
   const { setQ, query } = useSearch<AdminPass>('passes')
   return (
     <div className="space-y-4">
       <Search label={t('admin.tickets.searchPasses')} onSearch={setQ} />
       <List failed={query.isError} empty={query.data?.length === 0}>
-        {query.data?.map((p) => <PassCard key={p.id} pass={p} />)}
+        {query.data?.map((p) => <PassCard key={p.id} pass={p} seriesLabels={seriesLabels} />)}
       </List>
       <TicketAction spec={{
         path: 'anonymise', label: 'admin.tickets.anonymise', confirm: t('admin.tickets.anonymise.confirm'),
@@ -255,7 +255,7 @@ export function SessionsTab() {
   )
 }
 
-export function AttentionTab() {
+export function AttentionTab({ seriesLabels }: { seriesLabels: Record<string, string> }) {
   const { t } = useLanguage()
   const [openedAt] = useState(() => Date.now())
   const query = useQuery<AdminAttention>({
@@ -277,7 +277,7 @@ export function AttentionTab() {
       <section className="space-y-3">
         <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{t('admin.tickets.failedEmails')}</h2>
         <List failed={query.isError} empty={query.data?.failedEmails.length === 0}>
-          {query.data?.failedEmails.map((p) => <PassCard key={p.id} pass={p} />)}
+          {query.data?.failedEmails.map((p) => <PassCard key={p.id} pass={p} seriesLabels={seriesLabels} />)}
         </List>
       </section>
     </div>

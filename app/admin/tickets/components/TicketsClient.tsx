@@ -5,11 +5,12 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import AdminTabs, { TabsContent } from '@/app/admin/components/AdminTabs'
 import { Drawer } from '@/components/ui/drawer'
 import { useLanguage } from '@/lib/hooks/useLanguage'
-import { ComplimentaryPassForm, type TicketProduct } from './ComplimentaryPassForm'
+import type { CompTargets } from '@/lib/server/tickets/comp-targets'
+import { ComplimentaryPassForm } from './ComplimentaryPassForm'
 import { AttentionTab, OrdersTab, PassesTab, SessionsTab } from './TicketLists'
 
 const TABS = ['passes', 'orders', 'sessions', 'attention'] as const
-type Props = { products: TicketProduct[]; loadFailed: boolean }
+type Props = { targets: CompTargets; loadFailed: boolean }
 
 export function TicketsClient(props: Props) {
   return (
@@ -19,7 +20,7 @@ export function TicketsClient(props: Props) {
   )
 }
 
-function TicketsInner({ products, loadFailed }: Props) {
+function TicketsInner({ targets, loadFailed }: Props) {
   const { t } = useLanguage()
   const router = useRouter()
   const wanted = useSearchParams().get('tab')
@@ -36,18 +37,18 @@ function TicketsInner({ products, loadFailed }: Props) {
         onValueChange={(val) => router.replace(`?tab=${val}`, { scroll: false })}
       >
         <TabsContent value="passes" className="space-y-6">
-          <IssueFreePass products={products} loadFailed={loadFailed} />
-          <PassesTab />
+          <IssueFreePass targets={targets} loadFailed={loadFailed} />
+          <PassesTab seriesLabels={targets.seriesLabels} />
         </TabsContent>
         <TabsContent value="orders"><OrdersTab /></TabsContent>
         <TabsContent value="sessions"><SessionsTab /></TabsContent>
-        <TabsContent value="attention"><AttentionTab /></TabsContent>
+        <TabsContent value="attention"><AttentionTab seriesLabels={targets.seriesLabels} /></TabsContent>
       </AdminTabs>
     </section>
   )
 }
 
-function IssueFreePass({ products, loadFailed }: Props) {
+function IssueFreePass({ targets, loadFailed }: Props) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   return (
@@ -66,7 +67,7 @@ function IssueFreePass({ products, loadFailed }: Props) {
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{t('admin.tickets.comp.intro')}</p>
       )}
       <Drawer open={open} onClose={() => setOpen(false)} title={t('admin.tickets.comp.open')}>
-        <ComplimentaryPassForm products={products} onClose={() => setOpen(false)} />
+        <ComplimentaryPassForm targets={targets} onClose={() => setOpen(false)} />
       </Drawer>
     </div>
   )
