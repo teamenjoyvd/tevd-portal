@@ -5,7 +5,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 
 /**
- * 2611-DEV-843 — the /roles board: open slots are marked and requestable from
+ * 2611-DEV-843, 2611-DEV-849 — the /roles board: open slots are marked and requestable from
  * the page, filled ones show the holder, the view switch is the shared Tabs,
  * and nothing overflows at 390px.
  *
@@ -113,8 +113,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
 
       const a = row(page, TITLE_A)
       await expect(a).toContainText('E2E Admin')
-      await expect(row(page, TITLE_B).getByText('Open', { exact: true })).toBeVisible()
-      await expect(row(page, TITLE_B).getByRole('button', { name: 'Request' })).toBeVisible()
+      // 2611-DEV-849: the Open pill is the request control, named for its role.
+      await expect(row(page, TITLE_B).getByRole('button', { name: 'Request Products', exact: true })).toHaveText('Open')
 
       // Nothing runs off the side of the page.
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
@@ -127,7 +127,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
       if (viewport.width !== 390) return
 
       const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/api/events/${eventIds[0]}/request-role`))
-      await a.getByRole('button', { name: 'Request' }).click()
+      await a.getByRole('button', { name: 'Request Host', exact: true }).click()
       expect((await posted).status()).toBe(201) // a new request row: 201 Created
       await expect(a.getByText('Requested', { exact: true })).toBeVisible({ timeout: 15_000 })
       const { data } = await sb!.from('event_role_requests').select('status, role_label').eq('event_id', eventIds[0]).eq('profile_id', coreId!).single()
