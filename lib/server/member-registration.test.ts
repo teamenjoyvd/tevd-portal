@@ -284,6 +284,21 @@ describe('attendEvent', () => {
     expect(db.guest_registrations).toHaveLength(2)
   })
 
+  it('rejects a cancelled event and writes nothing (2611-DEV-824)', async () => {
+    const db = makeDb()
+    seedEvent(db, { cancelled_at: PAST })
+    const client = buildClient(db)
+
+    const result = await attendEvent(client, {
+      eventId: EVENT_ID, profileId: PROFILE_ID, profileRole: 'member',
+      profileName: 'Ivan Petrov', contactEmail: null,
+    })
+
+    expect(result).toEqual({ success: false, code: 'event_cancelled', error: 'This event has been cancelled.' })
+    expect(db.guest_registrations).toHaveLength(0)
+    expect(sendTransactionalEmail).not.toHaveBeenCalled()
+  })
+
   it('rejects when the event is at capacity', async () => {
     const db = makeDb()
     seedEvent(db, { guest_capacity: 1 })

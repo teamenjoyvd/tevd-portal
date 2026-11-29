@@ -15,6 +15,7 @@ export type RoleRequestFailureCode =
   | 'slot_filled'          // somebody else already holds this role
   | 'state_changed'        // the row moved under us between read and write
   | 'nothing_to_cancel'    // no pending/approved row of the caller's to cancel
+  | 'event_cancelled'      // the event was cancelled (2611-DEV-824); admins too
 
 type SupabaseLike = ReturnType<typeof createServiceClient>
 
@@ -27,16 +28,24 @@ async function guardRoleWindow(
   supabase: SupabaseLike,
   eventId: string,
   role: string,
+  action: 'request' | 'withdraw',
 ): Promise<Response | null> {
-  if (role === 'admin') return null
+  // Withdrawing is always allowed to admins, so it needs no event read.
+  if (role === 'admin' && action === 'withdraw') return null
 
   const { data: event } = await supabase
     .from('calendar_events')
-    .select('start_time')
+    .select('start_time, cancelled_at')
     .eq('id', eventId)
     .single()
 
   if (!event) return Response.json({ error: 'Event not found' }, { status: 404 })
+  // 2611-DEV-824: no new role sign-ups on a cancelled event, admins included
+  // (#821). Withdrawing stays possible.
+  if (action === 'request' && event.cancelled_at) {
+    return Response.json({ error: 'Event has been cancelled', code: 'event_cancelled' }, { status: 409 })
+  }
+  if (role === 'admin') return null
   if (isRoleWindowClosed(event.start_time)) {
     return Response.json(
       { error: 'Role sign-ups are closed for this event', code: 'role_window_closed' },
@@ -63,7 +72,7 @@ export async function POST(
     return Response.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const closed = await guardRoleWindow(supabase, event_id, profile.role)
+  const closed = await guardRoleWindow(supabase, event_id, profile.role, 'request')
   if (closed) return closed
 
   const { role_label, note } = await req.json()
@@ -196,7 +205,7 @@ export async function DELETE(
 
   // The cutoff binds withdrawals too — it was client-only before (`disabledCancel`),
   // so a crafted request could free a slot minutes before the event started.
-  const closed = await guardRoleWindow(supabase, event_id, profile.role)
+  const closed = await guardRoleWindow(supabase, event_id, profile.role, 'withdraw')
   if (closed) return closed
 
   // One conditional UPDATE, no read-then-write: the `.in('status', ...)` is the

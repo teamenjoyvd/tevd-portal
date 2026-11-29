@@ -152,6 +152,7 @@ export type AttendFailureCode =
   | 'not_found'
   | 'not_open'
   | 'event_ended'
+  | 'event_cancelled'
   | 'event_full'
   | 'write_failed'
 
@@ -200,11 +201,13 @@ export async function attendEvent(
 
   const { data: event, error: eventError } = await supabase
     .from('calendar_events')
-    .select('id, title, allow_guest_registration, start_time, end_time, guest_capacity, source, series_key, meeting_url')
+    .select('id, title, allow_guest_registration, start_time, end_time, guest_capacity, source, series_key, meeting_url, cancelled_at')
     .eq('id', eventId)
     .single()
 
   if (eventError || !event)                    return { success: false, code: 'not_found', error: 'Event not found.' }
+  // 2611-DEV-824: a cancelled event takes no new attendees (#821).
+  if (event.cancelled_at)             return { success: false, code: 'event_cancelled', error: 'This event has been cancelled.' }
   if (event.allow_guest_registration !== true) return { success: false, code: 'not_open', error: 'Registration is not available for this event.' }
   if (new Date(event.end_time).getTime() < Date.now())
     return { success: false, code: 'event_ended', error: 'This event has already ended.' }

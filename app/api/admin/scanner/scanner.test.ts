@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   h.tables = {
     profiles: [{ id: 's1', clerk_id: 'u1', role: 'admin', first_name: 'Sta', last_name: 'Ff' }],
-    calendar_events: [{ id: EV, start_time: iso(-5), end_time: iso(60), series_key: 'tuesday', tickets_cancelled_at: null }],
+    calendar_events: [{ id: EV, start_time: iso(-5), end_time: iso(60), series_key: 'tuesday', tickets_cancelled_at: null, cancelled_at: null }],
     ticket_products: [
       { id: 'pT', event_id: null, series_key: 'tuesday' },
       { id: 'pM', event_id: null, series_key: 'monday' },
@@ -118,6 +118,8 @@ describe('lookup', () => {
     ['not_covered', () => { h.tables.ticket_passes[0].product_id = 'pM' }],
     ['no_entries', () => use(2, 'other-event')],
     ['cancelled', () => { h.tables.calendar_events[0].tickets_cancelled_at = iso(-1) }],
+    // 2611-DEV-824: an event cancelled through cancel_event reads the same at the door.
+    ['cancelled', () => { h.tables.calendar_events[0].cancelled_at = iso(-1) }],
     ['outside_window', () => { h.tables.calendar_events[0].end_time = iso(-31) }],
   ])('red: %s', async (reason, change) => {
     change()

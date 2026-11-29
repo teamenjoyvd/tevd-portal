@@ -62,6 +62,7 @@ export default function EventPopup({
     onError: (err: unknown) => {
       const code = err instanceof ApiError ? err.code : undefined
       const key = code === 'role_window_closed' ? 'cal.roleWindowClosed'
+        : code === 'event_cancelled' ? 'cal.eventCancelled'
         : code === 'slot_filled' ? 'cal.roleSlotFilled'
         : code === 'already_requested' ? 'cal.roleAlreadyRequested'
         : code === 'state_changed' ? 'cal.roleStateChanged'
@@ -117,6 +118,7 @@ export default function EventPopup({
       const code = err instanceof ApiError ? err.code : undefined
       const key = code === 'event_full' ? 'cal.attendFull'
         : code === 'event_ended' ? 'cal.attendClosed'
+        : code === 'event_cancelled' ? 'cal.eventCancelled'
         : 'cal.attendError'
       toast.error(t(key))
     },

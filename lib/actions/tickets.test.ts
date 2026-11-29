@@ -115,7 +115,7 @@ beforeEach(() => {
   h.userId = null
   h.tables = {
     calendar_events: [{
-      id: EV, title: 'Tuesday', start_time: iso(-5), end_time: iso(60), source: 'zoom', series_key: 'tuesday', tickets_cancelled_at: null,
+      id: EV, title: 'Tuesday', start_time: iso(-5), end_time: iso(60), source: 'zoom', series_key: 'tuesday', tickets_cancelled_at: null, cancelled_at: null,
     }],
     ticket_products: [{ kind: 'single', active: true, event_id: null, series_key: 'tuesday' }],
     ticket_passes: [{
@@ -144,6 +144,12 @@ describe('flow', () => {
     expect(await kind()).toBe('free')
     h.tables.ticket_products = []
     expect(await kind()).toBe('closed')
+  })
+  it('counts a cancelled event as cancelled, like a cancelled session (2611-DEV-824)', async () => {
+    const flow = () => getTicketFlow(createServiceClient(), EV)
+    expect((await flow())?.event.cancelled).toBe(false)
+    h.tables.calendar_events[0].cancelled_at = iso(-1)
+    expect((await flow())?.event.cancelled).toBe(true)
   })
   it('leaves Google events and portal events without a product to the guest flow', async () => {
     h.tables.ticket_products = []

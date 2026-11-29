@@ -18,7 +18,7 @@ export async function getTicketFlow(supabase: ServiceClient, eventId: string): P
   if (!UUID.test(eventId)) return null
   const { data: event, error } = await supabase
     .from('calendar_events')
-    .select('id, title, start_time, end_time, source, series_key, tickets_cancelled_at')
+    .select('id, title, start_time, end_time, source, series_key, tickets_cancelled_at, cancelled_at')
     .eq('id', eventId)
     .maybeSingle()
   if (error) throw error
@@ -35,7 +35,8 @@ export async function getTicketFlow(supabase: ServiceClient, eventId: string): P
       title: event.title,
       start_time: event.start_time,
       end_time: event.end_time,
-      cancelled: event.tickets_cancelled_at !== null,
+      // 2611-DEV-824: a cancelled event counts like a cancelled ticket session.
+      cancelled: event.tickets_cancelled_at !== null || Boolean(event.cancelled_at),
     },
     kind: products.some((p) => p.kind === 'free_registration' && p.active) ? 'free'
       // Passes already sold stay valid after sales stop.

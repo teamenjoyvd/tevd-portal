@@ -40,12 +40,16 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Verify event exists and has guest registration enabled
   const { data: event } = await supabase
     .from('calendar_events')
-    .select('id, allow_guest_registration')
+    .select('id, allow_guest_registration, cancelled_at')
     .eq('id', event_id)
     .single()
 
   if (!event?.allow_guest_registration) {
     return Response.json({ error: 'Event does not allow guest registration' }, { status: 400 })
+  }
+  // 2611-DEV-824: nothing to invite anyone to (#821).
+  if (event.cancelled_at) {
+    return Response.json({ error: 'Event has been cancelled', code: 'event_cancelled' }, { status: 409 })
   }
 
   // Check if an ACTIVE (non-revoked) link already exists for this member+event

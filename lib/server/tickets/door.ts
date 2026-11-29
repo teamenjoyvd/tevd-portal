@@ -106,7 +106,7 @@ async function coveringProducts(supabase: ServiceClient, event: { id: string; se
 async function loadEvent(supabase: ServiceClient, eventId: string) {
   const { data, error } = await supabase
     .from('calendar_events')
-    .select('id, start_time, end_time, series_key, tickets_cancelled_at')
+    .select('id, start_time, end_time, series_key, tickets_cancelled_at, cancelled_at')
     .eq('id', eventId)
     .maybeSingle()
   if (error) throw error
@@ -128,7 +128,7 @@ export async function describePass(supabase: ServiceClient, eventId: string, pas
 
   const reason: DoorPass['reason'] =
     pass.status === 'void' ? 'void'
-    : event.tickets_cancelled_at !== null ? 'cancelled'
+    : event.tickets_cancelled_at !== null || Boolean(event.cancelled_at) ? 'cancelled'
     : !products.includes(pass.product_id) ? 'not_covered'
     : Date.now() >= expires || Date.parse(event.start_time) >= expires ? 'expired'
     : !doorIsOpen(event) ? 'outside_window'
