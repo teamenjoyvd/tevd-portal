@@ -192,6 +192,20 @@ export default function EventPopupShell({
                         <span>{formatTime(event.start_time)} – {formatTime(event.end_time)}</span>
                       </div>
                     )}
+                    {/* 2611-DEV-853: the place, for in-person and hybrid events. */}
+                    {event.location && (
+                      <div className="flex items-start gap-2 text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" className="mt-px shrink-0" aria-hidden
+                          stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                          <circle cx="12" cy="10" r="3"/>
+                        </svg>
+                        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.location)}`}
+                          target="_blank" rel="noopener noreferrer" className="break-words hover:underline" style={{ color: 'var(--link)' }}>
+                          {event.location}
+                        </a>
+                      </div>
+                    )}
                     {!isGuest && !cancelled && event.meeting_url && (
                       <div className="flex items-center gap-2 text-xs mt-1">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none"

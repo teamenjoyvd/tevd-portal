@@ -19,6 +19,7 @@ export type EventFormState = Pick<CalendarEventRow, 'week_number' | 'category' |
   end_time: string
   access_roles: MemberRole[]
   meeting_url: string
+  location: string
 }
 
 export function emptyForm(): EventFormState {
@@ -32,6 +33,7 @@ export function emptyForm(): EventFormState {
     event_type: null,
     access_roles: [...ALL_ROLES],
     meeting_url: '',
+    location: '',
     allow_guest_registration: true,
     guest_capacity: null,
     available_roles: [...DEFAULT_AVAILABLE_ROLES],
@@ -108,6 +110,16 @@ export function EventForm({
             className="w-full border rounded-xl px-3 py-2.5 text-sm"
             style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
         </div>
+      </div>
+
+      {/* Location (2611-DEV-853) */}
+      <div>
+        <label className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.location')}</label>
+        <input value={f.location} onChange={e => setF(p => ({ ...p, location: e.target.value }))}
+          placeholder={t('admin.calendar.placeholder.location')} maxLength={300}
+          className="w-full border rounded-xl px-3 py-2.5 text-sm"
+          style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
+        <p className="text-[11px] mt-1" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.hint.location')}</p>
       </div>
 
       {/* Meeting URL */}
