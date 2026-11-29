@@ -9,7 +9,7 @@ The single source for the dev process: local loop → verification → PR → pr
 | `npm run dev` | Dev server with HMR at <http://localhost:3400> |
 | `npm run verify` | Local mirror of CI: lint → check-types → test → build, visible output |
 | `npm run verify:ci` | Every required CI check, run before marking a PR ready: the pre-push checks, then the build with CI's placeholder env (never your hosted credentials) and, when `supabase/` changed and Docker runs, the migration replay. Prints a PASS / FAIL / NOT RUN summary (`scripts/local-gate.js`) |
-| `npm run pr` | Ship a committed branch: overlap check → `verify:ci` → push → PR opened ready for review → auto-merge (squash) on green. `-- --watch` follows the checks; `-- --no-merge` skips auto-merge (`scripts/pr.js`) |
+| `npm run pr` | Ship a committed branch: overlap check → `verify:ci` → push → PR opened ready for review → auto-merge (squash) on green. `-- --watch` follows the checks; `-- --no-merge` skips auto-merge; `-- --body-file <path>` sets the PR body. Only an open PR counts as the branch's PR (`scripts/pr.js`) |
 | `npm run check:env` | Validates env vars against `.env.example`'s required list; classifies the Supabase target as LOCAL/DEV/PROD/unrecognised **twice** — once for the dev/seed path (`next dev`, `seed-*.js`, Playwright) and once for production mode (`next build`, `next start`), which skip `.env.development.local` and can land on a different project |
 | `npm run test:mobile` | Playwright smoke at 390×844 against the local dev server |
 | `npm run test:e2e` | Full Playwright smoke (all projects) |
