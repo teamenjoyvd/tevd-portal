@@ -198,7 +198,7 @@ export default function AdminCalendarClient() {
       setFormError(null)
     }
     const onError = (e: Error) => setFormError(e.message)
-    if (editing) updateMutation.mutate({ id: editing.id, ...form }, { onSuccess, onError })
+    if (editing) updateMutation.mutate({ id: editing.id, source: editing.source, ...form }, { onSuccess, onError })
     else createMutation.mutate(form, { onSuccess, onError })
   }
 
@@ -423,6 +423,8 @@ export default function AdminCalendarClient() {
         <EventForm
           f={form}
           setF={setForm}
+          source={editing?.source ?? null}
+          zoomEventRef={editing?.zoom_event_ref ?? null}
           onSave={handleSaveClick}
           onCancel={handleClose}
           isPending={createMutation.isPending || updateMutation.isPending}
