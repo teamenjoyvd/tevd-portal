@@ -4,6 +4,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { planReconciliation, type WindowRow } from './reconcile.ts'
 import { extractMeetingUrl } from './meeting-url.ts'
 import { syncedFieldsChanged } from './diff.ts'
+import { sameZoomSession, uniqueMatch } from '../_shared/zoom-session-match.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -296,6 +297,31 @@ Deno.serve(async (req: Request) => {
   )
   let unchanged = 0
 
+  // 2611-DEV-851: Zoom writes each webinar session into this calendar too. A
+  // linked Zoom session that has no Google event yet takes over the new Google
+  // event, instead of the sync inserting a second event for the same session.
+  // Only new events are matched; deletion and cancellation are unchanged.
+  const {data:zoomRows, error:zoomRowsError} = await sb
+    .from('calendar_events')
+    .select('id, title, start_time, zoom_event_ref')
+    .eq('source', 'zoom')
+    .is('google_event_id', null)
+    .is('cancelled_at', null)
+    .not('zoom_event_ref', 'is', null)
+    .gte('end_time', tMin)
+    .lte('start_time', tMax)
+  if (zoomRowsError) {
+    const detail = zoomRowsError.message
+    await recordSyncStatus(sb, false, detail)
+    return new Response(JSON.stringify({error:'zoom_rows_lookup_failed',detail}),{status:500})
+  }
+  type ZoomCandidate = { id: string; title: string; start_time: string; zoom_event_ref: string }
+  const zoomCandidates: ZoomCandidate[] = (zoomRows ?? []).map((r: Record<string, unknown>) => ({
+    id: r.id as string, title: r.title as string, start_time: r.start_time as string, zoom_event_ref: r.zoom_event_ref as string,
+  }))
+  const claimedZoom = new Set<string>()
+  const zoomClaims: { id: string; payload: Record<string,unknown> }[] = []
+
   const newRows: Record<string,unknown>[] = []
   const updateRows: Record<string,unknown>[] = []
   const errors: string[] = []
@@ -325,7 +351,15 @@ Deno.serve(async (req: Request) => {
       is_all_day:  isAllDay,
     }
 
-    if (!existingIds.has(itemId)) {
+    const zoomMatch = existingIds.has(itemId) ? null : uniqueMatch(
+      zoomCandidates.filter(z => !claimedZoom.has(z.id)),
+      z => sameZoomSession({ title: String(item.summary ?? ''), start_time: startIso, meeting_url: meetingUrl, description: cleanDesc, location }, z),
+    )
+    if (zoomMatch) {
+      // The Zoom row keeps its source, category, access_roles and ticketing.
+      claimedZoom.add(zoomMatch.id)
+      zoomClaims.push({ id: zoomMatch.id, payload: eventPayload })
+    } else if (!existingIds.has(itemId)) {
       // New event: full row including category and access_roles.
       newRows.push({
         ...eventPayload,
@@ -362,6 +396,13 @@ Deno.serve(async (req: Request) => {
     const {error} = await sb.from('calendar_events').upsert(updateRows, { onConflict: 'google_event_id' })
     if (error) errors.push('existing_events upsert: ' + error.message)
     else upserted += updateRows.length
+  }
+  // Not counted as new: the session was already on the calendar.
+  let joinedZoom = 0
+  for (const claim of zoomClaims) {
+    const {error} = await sb.from('calendar_events').update(claim.payload).eq('id', claim.id).is('google_event_id', null)
+    if (error) errors.push('zoom_session ' + claim.id + ': ' + error.message)
+    else joinedZoom++
   }
 
   // Cancellations (2611-DEV-828). Only events Google explicitly returned as
@@ -426,6 +467,7 @@ Deno.serve(async (req: Request) => {
     upserted,
     unchanged,
     new_events: newEvents,
+    joined_zoom: joinedZoom,
     deleted: deletedCount,
     cancelled: cancelledCount,
     restored: restoredCount,
