@@ -26,7 +26,9 @@ export default async function BuyPage({ params, searchParams }: Props) {
   const door = doorParam === '1'
   const publishableKey = isStripeConfigured() ? getPublishableKey() : null
   const blocked =
-    !sale.salesOpen || publishableKey === null ? 'tickets.buy.closed'
+    // 2611-DEV-825: say why, rather than the generic closed message.
+    event.cancelled_at || event.tickets_cancelled_at !== null ? 'tickets.err.cancelled'
+    : !sale.salesOpen || publishableKey === null ? 'tickets.buy.closed'
     : door && !isDoorOpen(event) ? 'tickets.buy.doorClosed'
     : door && (await isRoomFull(supabase, event)) ? 'tickets.buy.full'
     : null

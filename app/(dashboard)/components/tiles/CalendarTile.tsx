@@ -12,6 +12,7 @@ export type CalendarEvent = {
   end_time: string | null
   event_type: string | null
   is_all_day: boolean
+  cancelled_at?: string | null
 }
 
 // Module-level formatters — Intl construction is expensive; hoist out of render loop.
@@ -131,7 +132,12 @@ export default function CalendarTile({ events = [], colSpan, mobileColSpan, rowS
               >
                 <div className="flex-1 min-w-0">
                   <p className="font-body text-sm font-semibold leading-snug" style={{ color: 'var(--text-primary)' }}>
-                    {event.title}
+                    <span className={event.cancelled_at ? 'line-through opacity-60' : undefined}>{event.title}</span>
+                    {event.cancelled_at && (
+                      <span className="ml-1.5 text-[9px] font-bold tracking-widest align-middle uppercase" style={{ color: 'var(--status-alert-fg)' }}>
+                        {t('cal.cancelled')}
+                      </span>
+                    )}
                     {pipLabel && (
                       <span
                         className="ml-1.5 text-[9px] font-bold tracking-widest align-middle"

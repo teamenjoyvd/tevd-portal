@@ -38,6 +38,9 @@ export function EventPill({
         textOverflow: 'ellipsis',
         display: 'block',
         maxWidth: '100%',
+        // 2611-DEV-825: a cancelled event stays visible until it ends, struck through.
+        textDecoration: event.cancelled_at ? 'line-through' : undefined,
+        opacity: event.cancelled_at ? 0.55 : undefined,
         borderTopLeftRadius: continuesLeft ? 0 : 6,
         borderBottomLeftRadius: continuesLeft ? 0 : 6,
         borderTopRightRadius: continuesRight ? 0 : 6,

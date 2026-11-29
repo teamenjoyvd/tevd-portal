@@ -138,7 +138,12 @@ export function AgendaView({
                     <div className="flex-1 px-4 py-3 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                          {ev.title}
+                          {ev.cancelled_at && (
+                            <span className="mr-1.5 text-[10px] font-bold tracking-widest uppercase" style={{ color: 'var(--status-alert-fg)' }}>
+                              {t('cal.cancelled')}
+                            </span>
+                          )}
+                          <span className={ev.cancelled_at ? 'line-through opacity-60' : undefined}>{ev.title}</span>
                           {totalDays > 1 && (
                             <span className="ml-1.5 text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
                               {t('cal.dayOf').replace('{n}', String(dayNum)).replace('{m}', String(totalDays))}

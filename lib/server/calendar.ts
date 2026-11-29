@@ -5,14 +5,14 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import type { CalendarListEvent } from '@/types/calendar'
 import { icsAllDayRange } from '@/lib/calendar-dates'
-import type { ICalEventData } from 'ical-generator'
+import { ICalEventStatus, type ICalEventData } from 'ical-generator'
 
 // meeting_url is deliberately absent (2608-DEV-703, epic #702 decision D8).
 // /api/calendar is on the public allowlist and resolves sessionless callers to
 // role 'guest', so anything selected here reaches anonymous visitors. The link
 // is served only by the gated detail endpoint, app/api/events/[id]/route.ts.
 const LIST_COLUMNS =
-  'id, title, description, start_time, end_time, category, event_type, week_number, access_roles, is_all_day, location'
+  'id, title, description, start_time, end_time, category, event_type, week_number, access_roles, is_all_day, location, cancelled_at'
 
 /** Deep link to a single event in the portal calendar (app/(dashboard)/calendar/page.tsx reads ?event=). */
 function portalEventUrl(portalUrl: string, eventId: string): string {
@@ -72,6 +72,7 @@ export function toVEventInput(
     is_all_day: boolean
     start_time: string
     end_time: string
+    cancelled_at?: string | null
   },
   portalUrl: string,
 ): ICalEventData {
@@ -92,6 +93,9 @@ export function toVEventInput(
     // subscription would otherwise hand out every link for a year.
     url: portalEventUrl(portalUrl, event.id),
     categories: event.category != null ? [{ name: event.category }] : undefined,
+    // 2611-DEV-825: subscribed calendars mark it cancelled instead of keeping
+    // a live-looking copy (#821).
+    status: event.cancelled_at ? ICalEventStatus.CANCELLED : undefined,
   }
 }
 
@@ -128,6 +132,9 @@ export async function listEventsForRole({
   if (to !== undefined) query = query.lt('start_time', to)
   if (from !== undefined) query = query.gte('end_time', from)
   if (limit !== undefined) query = query.limit(limit)
+  // 2611-DEV-825 (#821): a cancelled event is listed, flagged, until it ends;
+  // after that it is gone from member and guest listings.
+  query = query.or(`cancelled_at.is.null,end_time.gte.${new Date().toISOString()}`)
 
   const { data, error } = await query
   if (error) throw new Error(error.message)

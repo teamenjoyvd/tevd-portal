@@ -18,6 +18,7 @@ export type CalendarListEvent = Pick<
   | 'access_roles'
   | 'is_all_day'
   | 'location'
+  | 'cancelled_at'
 >
 
 /** Full row shape for single-event detail consumers. */

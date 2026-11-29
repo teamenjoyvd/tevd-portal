@@ -32,13 +32,15 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
 
   const { data: event } = await supabase
     .from('calendar_events')
-    .select('id, title, start_time, end_time, allow_guest_registration, guest_capacity')
+    .select('id, title, start_time, end_time, allow_guest_registration, guest_capacity, cancelled_at')
     .eq('id', eventId)
     .single()
 
   if (!event || !event.allow_guest_registration) notFound()
 
   const eventEnded = new Date(event.end_time) < new Date()
+  // 2611-DEV-825 (#821): a cancelled event blocks everyone, members included.
+  const eventCancelled = Boolean(event.cancelled_at)
 
   // Shares countAttendeesForCapacity with registerGuest and attendEvent so the
   // page and the actions can never disagree about whether the event is full —
@@ -133,7 +135,9 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
   // A member re-opening their own link is not consuming a new seat, so a full
   // event must not block them once they already hold an active row. Ended and
   // revoked-link still block everyone: a revoked link attributes nothing.
-  const blockedMessage = eventEnded
+  const blockedMessage = eventCancelled
+    ? t('cal.eventCancelled', lang)
+    : eventEnded
     ? t('event.register.eventEnded', lang)
     : shareLinkRevoked
     ? t('event.register.linkNoLongerActive', lang)
@@ -182,7 +186,7 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
             {blockedMessage ? (
               <>
                 <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>{blockedMessage}</p>
-                <ResendLinkForm eventId={event.id} />
+                {!eventCancelled && <ResendLinkForm eventId={event.id} />}
               </>
             ) : memberPanel !== null ? (
               memberPanel
@@ -219,7 +223,7 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
           {blockedMessage ? (
             <>
               <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>{blockedMessage}</p>
-              <ResendLinkForm eventId={event.id} />
+              {!eventCancelled && <ResendLinkForm eventId={event.id} />}
             </>
           ) : memberPanel !== null ? (
             memberPanel
