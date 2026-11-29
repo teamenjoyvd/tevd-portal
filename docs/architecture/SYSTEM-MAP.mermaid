@@ -211,6 +211,9 @@ flowchart TD
 
     PROF -. "AFTER UPDATE OF valid_through" .-> DOCTRIG["on_profile_doc_expiry_check\nnotify_doc_expiry"]
     DOCTRIG -- "if valid_through within 6 months" --> DOCNOTIF["in-app notification\ntype: doc_expiry"]
+    CRONDOC["pg_cron - daily 08:00 UTC"] --> DOCEXP["enqueue-document-expiry edge fn\nvalid_through within 60 days,\nonce per 60 days"]
+    DOCEXP -- "in_app_enabled: direct insert" --> DOCNOTIF
+    DOCEXP -- "email_enabled + contact_email" --> CRON5
     DOCNOTIF -. "no caller sends this - DocumentExpiryEmail tsx file exists but is only reachable via the generic admin email-retry-by-log-id route" .-> DOCEMAIL["DocumentExpiryEmail\n(orphaned - never auto-sent)"]
 
     CRONDIGEST["pg_cron - daily 06:00 UTC"] --> LOSDIGEST["run_los_digest RPC"]

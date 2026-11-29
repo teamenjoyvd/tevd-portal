@@ -4,6 +4,14 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 
+/**
+ * Title of the in-app notification this function writes, and its dedup key
+ * (2611-DEV-769). Matched exactly: the notify_doc_expiry trigger writes its own
+ * 'doc_expiry' rows titled 'Document expiring soon' when a member changes their
+ * document date, and those must not suppress this 60-day warning.
+ */
+const TITLE = 'Document Expiring Soon'
+
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('SYNC_SECRET')
   if (!secret || req.headers.get('x-sync-secret') !== secret) {
@@ -47,23 +55,37 @@ Deno.serve(async (req: Request) => {
   const skipped: any[] = []
 
   for (const profile of profiles) {
-    // Check if a warning notification of type 'doc_expiry' was enqueued in the last 60 days
+    // Already warned in the last 60 days: an email queue row, or the in-app
+    // notification itself. In-app rows are written straight to
+    // member_notifications (2611-DEV-769), which notification-cleanup purges only
+    // after soft delete, so the 60-day window holds for them.
     const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
-    const { data: existing, error: existErr } = await supabase
-      .from('notification_queue')
-      .select('id')
-      .eq('profile_id', profile.id)
-      .eq('type', 'doc_expiry')
-      .gte('created_at', sixtyDaysAgo)
-      .limit(1)
+    const [queued, notified] = await Promise.all([
+      supabase
+        .from('notification_queue')
+        .select('id')
+        .eq('profile_id', profile.id)
+        .eq('type', 'doc_expiry')
+        .gte('created_at', sixtyDaysAgo)
+        .limit(1),
+      supabase
+        .from('member_notifications')
+        .select('id')
+        .eq('profile_id', profile.id)
+        .eq('type', 'doc_expiry')
+        .eq('title', TITLE)
+        .gte('created_at', sixtyDaysAgo)
+        .limit(1),
+    ])
+    const existErr = queued.error ?? notified.error
 
     if (existErr) {
       skipped.push({ profile_id: profile.id, reason: `Error checking existing: ${existErr.message}` })
       continue
     }
 
-    if (existing && existing.length > 0) {
-      skipped.push({ profile_id: profile.id, reason: 'Already enqueued in the last 60 days' })
+    if ((queued.data?.length ?? 0) > 0 || (notified.data?.length ?? 0) > 0) {
+      skipped.push({ profile_id: profile.id, reason: 'Already notified in the last 60 days' })
       continue
     }
 
@@ -86,7 +108,7 @@ Deno.serve(async (req: Request) => {
     const payload = {
       document_id: profile.id,
       document_name: label,
-      title: 'Document Expiring Soon',
+      title: TITLE,
       body: 'Your ' + label + ' expires on ' + profile.valid_through + '. Please update it.',
       email: profile.contact_email
     }
@@ -116,23 +138,22 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    // In App channel
+    // In-app channel: written directly, like every other in-app notification
+    // (2611-DEV-769). Same fields the deliver-inapp-notifications worker wrote.
     if (inAppEnabled) {
       const { error: insErr } = await supabase
-        .from('notification_queue')
+        .from('member_notifications')
         .insert({
           profile_id: profile.id,
           type: 'doc_expiry',
-          channel: 'in_app',
-          status: 'pending',
-          payload: payload,
-          send_at: new Date().toISOString(),
-          attempts: 0,
-          max_attempts: 5
+          title: TITLE,
+          message: payload.body,
+          action_url: '/profile',
+          is_read: false
         })
 
       if (insErr) {
-        skipped.push({ profile_id: profile.id, reason: `Failed to insert in_app queue: ${insErr.message}` })
+        skipped.push({ profile_id: profile.id, reason: `Failed to insert in-app notification: ${insErr.message}` })
       } else {
         enqueuedInApp = true
       }
