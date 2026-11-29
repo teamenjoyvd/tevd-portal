@@ -60,7 +60,7 @@ export function MilestonesSection({
       ) : (
         <ul className="space-y-2">
           {milestones.map((m, i) => (
-            <li key={i} className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg"
+            <li key={i} className="flex items-center justify-between gap-3 px-3 py-2 rounded-container"
               style={{ backgroundColor: 'var(--bg-global)', border: '1px solid var(--border-default)' }}>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{m.label}</p>

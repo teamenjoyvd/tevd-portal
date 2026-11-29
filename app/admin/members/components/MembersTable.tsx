@@ -118,12 +118,12 @@ export function MembersTable({
               </p>
             </div>
             {m.profile && profileRc && (
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0"
+              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-control flex-shrink-0"
                 style={{ backgroundColor: profileRc.bg, color: profileRc.font }}>{m.profile.role}</span>
             )}
             {isSecondary && (
               <span
-                className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0"
+                className="text-[10px] font-semibold px-1.5 py-0.5 rounded-control flex-shrink-0"
                 style={{ backgroundColor: 'var(--hover-surface)', color: 'var(--text-secondary)' }}
               >
                 {t('admin.members.table.coOwnerBadge')}
@@ -155,7 +155,7 @@ export function MembersTable({
         const lvl = getValue() ?? '?'
         const lc = LEVEL_BG[lvl] ?? LEVEL_BG['3']
         return (
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-control"
             style={{ backgroundColor: lc.bg, color: lc.color }}>{lvl}</span>
         )
       },

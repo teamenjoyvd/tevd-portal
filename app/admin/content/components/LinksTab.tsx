@@ -163,7 +163,7 @@ export function LinksTab() {
             actions={
               <>
                 <button onClick={() => startEditingLink(l)}
-                  className="text-xs font-medium border px-2.5 py-1 rounded-full hover:bg-hover-surface transition-colors"
+                  className="text-xs font-medium border px-2.5 py-1 rounded-control hover:bg-hover-surface transition-colors"
                   style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)' }}>
                   {t('admin.content.links.btn.edit')}
                 </button>

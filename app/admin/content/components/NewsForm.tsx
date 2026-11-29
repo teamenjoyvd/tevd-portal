@@ -195,7 +195,7 @@ export function NewsForm({
           {form.is_active ? t('admin.content.news.btn.deactivate') : t('admin.content.news.btn.activate')}
         </button>
         <span
-          className="text-xs font-semibold px-2.5 py-1 rounded-full"
+          className="text-xs font-semibold px-2.5 py-1 rounded-control"
           style={{
             backgroundColor: form.is_active ? 'var(--status-success-bg)' : 'var(--hover-surface)',
             color: form.is_active ? 'var(--status-success-fg)' : 'var(--text-secondary)',

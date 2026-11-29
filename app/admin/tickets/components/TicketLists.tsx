@@ -37,7 +37,7 @@ function useLabels() {
 
 function Card({ title, lines, children }: { title: string; lines: (string | null)[]; children?: ReactNode }) {
   return (
-    <li className="border rounded-xl px-4 py-3 space-y-1" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
+    <li className="border rounded-container px-4 py-3 space-y-1" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
       <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)' }}>{title}</p>
       {lines.map((line, i) =>
         line === null ? null : (

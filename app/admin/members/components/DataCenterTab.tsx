@@ -29,7 +29,7 @@ function DiffSection({
   return (
     <div className="mt-4">
       <button onClick={() => setOpen(o => !o)} className="flex items-center gap-2 w-full text-left">
-        <span className="text-xs font-bold px-2.5 py-0.5 rounded-full"
+        <span className="text-xs font-bold px-2.5 py-0.5 rounded-control"
           style={{ backgroundColor: color + '20', color }}>{count}</span>
         <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{title}</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
@@ -78,7 +78,7 @@ function ScanPurgeButton({
   }
 
   return (
-    <div className="p-4 rounded-xl border" style={{ borderColor: 'rgba(var(--brand-crimson-rgb), 0.3)', backgroundColor: 'var(--status-alert-bg)' }}>
+    <div className="p-4 rounded-container border" style={{ borderColor: 'rgba(var(--brand-crimson-rgb), 0.3)', backgroundColor: 'var(--status-alert-bg)' }}>
       <p className="text-sm font-semibold mb-1" style={{ color: 'var(--status-alert-fg)' }}>Scan &amp; purge absent members</p>
       <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
         Permanently deletes all LOS members not present in the currently loaded files.
@@ -185,7 +185,7 @@ export function DataCenterTab() {
 
         {/* Purge result */}
         {purgeResult && (
-          <div className="p-4 rounded-xl border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="p-4 rounded-container border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
             <p className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
               Purge complete — {purgeResult.removed} member{purgeResult.removed !== 1 ? 's' : ''} removed
             </p>
@@ -245,7 +245,7 @@ export function DataCenterTab() {
         </div>
 
         {losStatus && (
-          <div className="p-4 rounded-xl border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
+          <div className="p-4 rounded-container border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
             <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
               Current LOS: <strong style={{ color: 'var(--text-primary)' }}>{losStatus.row_count} members</strong>
               {losStatus.last_synced_at && (
@@ -264,7 +264,7 @@ export function DataCenterTab() {
         )}
 
         {assembly!.conflicts.length > 0 && (
-          <div className="p-3 rounded-lg" style={{ backgroundColor: 'rgba(var(--brand-sienna-rgb), 0.08)', borderLeft: '3px solid var(--brand-sienna)' }}>
+          <div className="p-3 rounded-container" style={{ backgroundColor: 'rgba(var(--brand-sienna-rgb), 0.08)', borderLeft: '3px solid var(--brand-sienna)' }}>
             <p className="text-xs font-semibold" style={{ color: 'var(--status-pending-fg)' }}>
               {assembly!.conflicts.length} data discrepanc{assembly!.conflicts.length !== 1 ? 'ies' : 'y'} detected — first-seen file wins for each.
             </p>
@@ -272,7 +272,7 @@ export function DataCenterTab() {
         )}
 
         {importError && (
-          <div className="p-4 rounded-lg border" style={{ backgroundColor: 'var(--status-alert-bg)', borderColor: 'rgba(var(--brand-crimson-rgb), 0.3)' }}>
+          <div className="p-4 rounded-container border" style={{ backgroundColor: 'var(--status-alert-bg)', borderColor: 'rgba(var(--brand-crimson-rgb), 0.3)' }}>
             <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{importError}</p>
           </div>
         )}
@@ -305,17 +305,17 @@ export function DataCenterTab() {
       {result && (
         <div className="p-5 rounded-2xl border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
           <div className="flex items-center gap-3 flex-wrap mb-2">
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--status-success-bg)', color: 'var(--status-success-fg)' }}>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-control" style={{ backgroundColor: 'var(--status-success-bg)', color: 'var(--status-success-fg)' }}>
               {result.diff.new_members.length} new
             </span>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--status-info-bg)', color: 'var(--status-info-fg)' }}>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-control" style={{ backgroundColor: 'var(--status-info-bg)', color: 'var(--status-info-fg)' }}>
               {result.diff.level_changes.length} level changes
             </span>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-control" style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}>
               {result.diff.bonus_changes.length} bonus changes
             </span>
             {result.errors.length > 0 && (
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}>
+              <span className="text-xs font-bold px-2 py-0.5 rounded-control" style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}>
                 {result.errors.length} errors
               </span>
             )}
@@ -374,7 +374,7 @@ export function DataCenterTab() {
 
       {/* Import rollback */}
       {result?.import_id && (
-        <div className="p-4 rounded-xl border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
+        <div className="p-4 rounded-container border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
           <p className="text-sm font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>Rollback import</p>
           <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
             Restores LOS to the state before this import and re-anchors all affected portal members.

@@ -99,7 +99,7 @@ export function LosSubmissionsTab() {
       {error && <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{error}</p>}
 
       {result && (
-        <div className="p-4 rounded-xl border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
+        <div className="p-4 rounded-container border" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
             Imported {result.inserted} rows from {result.approved} submission{result.approved !== 1 ? 's' : ''}.
           </p>
@@ -118,9 +118,9 @@ export function LosSubmissionsTab() {
       )}
 
       {isLoading ? (
-        <div className="space-y-2">{[...Array(3)].map((_, i) => <div key={i} className="h-16 bg-hover-surface rounded-xl animate-pulse" />)}</div>
+        <div className="space-y-2">{[...Array(3)].map((_, i) => <div key={i} className="h-16 bg-hover-surface rounded-container animate-pulse" />)}</div>
       ) : submissions.length === 0 ? (
-        <div className="rounded-xl border px-5 py-8 text-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+        <div className="rounded-container border px-5 py-8 text-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No submissions yet.</p>
         </div>
       ) : (
@@ -129,7 +129,7 @@ export function LosSubmissionsTab() {
             const s = STATUS_STYLE[sub.status]
             const isPending = sub.status === 'pending'
             return (
-              <div key={sub.id} className="rounded-xl border px-4 py-3.5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+              <div key={sub.id} className="rounded-container border px-4 py-3.5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
                 <div className="flex items-start gap-3">
                   {isPending && (
                     <input type="checkbox" checked={selected.has(sub.id)} onChange={() => toggle(sub.id)} className="mt-1" aria-label={`Select submission from ${fullName(sub.profiles)}`} />
@@ -137,7 +137,7 @@ export function LosSubmissionsTab() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                       <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{fullName(sub.profiles)}</p>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: s.bg, color: s.color }}>{s.label}</span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-control" style={{ backgroundColor: s.bg, color: s.color }}>{s.label}</span>
                     </div>
                     <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                       Root ABO <span className="font-mono">{sub.root_abo_number}</span> · {sub.row_count} members · {fmtDate(sub.created_at)}

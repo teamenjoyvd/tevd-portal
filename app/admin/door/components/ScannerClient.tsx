@@ -138,7 +138,7 @@ function Door({ event }: { event: DoorEvent }) {
       </div>
 
       {done !== null && (
-        <p className="text-sm font-semibold rounded-xl px-4 py-3" role="status" style={COLORS.green}>
+        <p className="text-sm font-semibold rounded-container px-4 py-3" role="status" style={COLORS.green}>
           {t('tickets.door.done').replace('{{n}}', String(done))}
         </p>
       )}
@@ -298,7 +298,7 @@ function PassPanel({ eventId, via, pass, onAdmitted, onClose }: {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl px-4 py-4 space-y-1" role="status" style={COLORS[pass.color]}>
+      <div className="rounded-container px-4 py-4 space-y-1" role="status" style={COLORS[pass.color]}>
         <p className="text-lg font-semibold">{t(title)}</p>
         <p className="text-sm break-words">{pass.holder}</p>
         <p className="text-sm">

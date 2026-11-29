@@ -77,7 +77,7 @@ export function PaymentGroupCard({
                     <span style={{ color: 'var(--text-primary)' }}>{row.payment_guests.name}</span>
                     {row.payment_guests.linked_profile_id === null && (
                       <span
-                        className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold align-middle"
+                        className="ml-1.5 px-1.5 py-0.5 rounded-control text-[10px] font-semibold align-middle"
                         style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}
                       >
                         {t('payment.guestUnlinked')}
@@ -118,7 +118,7 @@ export function PaymentGroupCard({
         </div>
 
         <span
-          className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
+          className="text-[10px] font-semibold px-2 py-0.5 rounded-control flex-shrink-0"
           style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}
         >
           {t('admin.operations.payments.badge.pending')}

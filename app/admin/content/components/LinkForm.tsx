@@ -75,7 +75,7 @@ export function LinkForm({
                 ? f.access_roles.filter(r => r !== role)
                 : [...f.access_roles, role],
             }))}
-            className="px-3 py-1 rounded-full text-xs font-semibold transition-all"
+            className="px-3 py-1 rounded-control text-xs font-semibold transition-all"
             style={{
               backgroundColor: form.access_roles.includes(role) ? 'var(--brand-forest)' : 'var(--hover-surface)',
               color: form.access_roles.includes(role) ? 'var(--brand-parchment)' : 'var(--text-secondary)',

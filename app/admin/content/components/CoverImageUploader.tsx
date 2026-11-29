@@ -72,7 +72,7 @@ export function CoverImageUploader({
       />
       {value && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={value} alt="" className="rounded-lg object-cover" style={{ width: '100%', height: 80 }} />
+        <img src={value} alt="" className="rounded-container object-cover" style={{ width: '100%', height: 80 }} />
       )}
     </div>
   )

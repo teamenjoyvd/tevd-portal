@@ -211,10 +211,10 @@ export function EventRolesTab() {
 
       {isLoading ? (
         <div className="space-y-2">
-          {[...Array(3)].map((_, i) => <div key={i} className="h-16 bg-hover-surface rounded-xl animate-pulse" />)}
+          {[...Array(3)].map((_, i) => <div key={i} className="h-16 bg-hover-surface rounded-container animate-pulse" />)}
         </div>
       ) : pending.length === 0 ? (
-        <div className="rounded-xl border px-5 py-8 text-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+        <div className="rounded-container border px-5 py-8 text-center" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{t('admin.approval.events.noPending')}</p>
         </div>
       ) : (
@@ -222,7 +222,7 @@ export function EventRolesTab() {
           {pending.map(r => {
             const { primary, secondary } = requesterName(r)
             return (
-              <div key={r.id} className="rounded-xl border px-4 py-3.5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+              <div key={r.id} className="rounded-container border px-4 py-3.5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -234,7 +234,7 @@ export function EventRolesTab() {
                           </span>
                         )}
                       </p>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${SLOT_BADGE[r.slot_status]}`}>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-control font-medium ${SLOT_BADGE[r.slot_status]}`}>
                         {r.slot_status}
                       </span>
                     </div>
@@ -283,7 +283,7 @@ export function EventRolesTab() {
         {resolved.map(r => {
           const { primary, secondary } = requesterName(r)
           return (
-            <div key={r.id} className="rounded-xl border px-4 py-3 flex items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
+            <div key={r.id} className="rounded-container border px-4 py-3 flex items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}>
               <div className="min-w-0">
                 <p className="text-sm" style={{ color: 'var(--text-primary)' }}>
                   {primary}
@@ -298,7 +298,7 @@ export function EventRolesTab() {
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
-                <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${STATUS_BADGE[r.status]}`}>
+                <span className={`text-xs px-2.5 py-1 rounded-control font-medium ${STATUS_BADGE[r.status]}`}>
                   {t(STATUS_LABEL[r.status])}
                 </span>
                 {/* 2608-DEV-749: an approved role was read-only here, so nobody

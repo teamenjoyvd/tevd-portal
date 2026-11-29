@@ -31,7 +31,7 @@ export function TripsPanel({ registrations, totalPaid }: { registrations: Regist
                 {r.trip.destination} · {formatDate(r.trip.start_date)}
               </p>
             </div>
-            <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${STATUS_PILL[r.status] ?? ''}`}>
+            <span className={`text-xs px-2.5 py-1 rounded-control font-medium ${STATUS_PILL[r.status] ?? ''}`}>
               {r.status}
             </span>
           </div>

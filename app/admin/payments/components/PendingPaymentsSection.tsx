@@ -147,7 +147,7 @@ function PendingSingleRow({
                   </a>
                 )}
               </div>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0" style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-control flex-shrink-0" style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}>
                 {t('admin.operations.payments.badge.pending')}
               </span>
             </div>

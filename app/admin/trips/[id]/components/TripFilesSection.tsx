@@ -146,7 +146,7 @@ export function TripFilesSection({ tripId }: { tripId: string }) {
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(2)].map((_, i) => (
-            <div key={i} className="h-10 rounded-lg animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
+            <div key={i} className="h-10 rounded-container animate-pulse" style={{ backgroundColor: 'var(--hover-surface)' }} />
           ))}
         </div>
       ) : attachments.length === 0 ? (
@@ -158,7 +158,7 @@ export function TripFilesSection({ tripId }: { tripId: string }) {
             return (
               <li
                 key={a.id}
-                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg"
+                className="flex items-center justify-between gap-3 px-3 py-2 rounded-container"
                 style={{ backgroundColor: 'var(--bg-global)', border: '1px solid var(--border-default)' }}
               >
                 {isOptimistic ? (

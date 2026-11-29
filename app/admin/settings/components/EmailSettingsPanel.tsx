@@ -58,7 +58,7 @@ export function EmailSettingsPanel({ initialConfig }: { initialConfig: EmailConf
   }
 
   return (
-    <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-default)] p-6 w-full shadow-sm flex flex-col gap-8">
+    <div className="bg-[var(--bg-card)] rounded-container border border-[var(--border-default)] p-6 w-full shadow-sm flex flex-col gap-8">
       <div className="flex items-center justify-between pb-6 border-b border-[var(--border-default)]">
         <div className="flex flex-col gap-1">
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t('admin.settings.emailPanel.globalTitle', 'en')}</h3>
@@ -99,7 +99,7 @@ export function EmailSettingsPanel({ initialConfig }: { initialConfig: EmailConf
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t('admin.settings.emailPanel.automatedTitle', 'en')}</h3>
         <div className="grid gap-3">
           {TEMPLATES.map(tmpl => (
-            <div key={tmpl.id} className="flex items-center justify-between p-3 rounded-lg border border-[var(--border-default)] hover:bg-hover-surface transition-colors">
+            <div key={tmpl.id} className="flex items-center justify-between p-3 rounded-container border border-[var(--border-default)] hover:bg-hover-surface transition-colors">
               <span className="text-xs font-medium text-[var(--text-secondary)]">{t(`admin.settings.emailPanel.template.${tmpl.id}` as Parameters<typeof t>[0], 'en')}</span>
               <button
                 onClick={() => toggleType(tmpl.id, !(config.notification_types?.[tmpl.id] !== false))}

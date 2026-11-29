@@ -30,7 +30,7 @@ export function PaymentsPanel({ payments }: { payments: Payment[] }) {
               <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {formatEur(p.amount)}
               </p>
-              <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_PILL[p.status] ?? ''}`}>
+              <span className={`text-xs px-2 py-0.5 rounded-control ${STATUS_PILL[p.status] ?? ''}`}>
                 {p.status}
               </span>
             </div>

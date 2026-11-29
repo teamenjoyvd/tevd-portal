@@ -52,7 +52,7 @@ export default function AdminError({
       </div>
       {process.env.NODE_ENV !== 'production' && error.message && (
         <p
-          className="mt-6 text-xs font-mono px-3 py-2 rounded-lg max-w-sm break-all"
+          className="mt-6 text-xs font-mono px-3 py-2 rounded-container max-w-sm break-all"
           style={{ backgroundColor: 'var(--bg-global)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)' }}
         >
           {error.message}

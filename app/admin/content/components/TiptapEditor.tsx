@@ -209,7 +209,7 @@ export function TiptapEditor({
 
   return (
     <div
-      className="rounded-xl overflow-hidden border"
+      className="rounded-container overflow-hidden border"
       style={{ borderColor: 'var(--border-default)' }}
     >
       {label && (

@@ -125,7 +125,7 @@ export function EventForm({
           <div className="flex gap-2 flex-wrap">
             {CATEGORIES.map(c => (
               <button key={c} type="button" onClick={() => setF(p => ({ ...p, category: c }))}
-                className="px-3 py-1.5 rounded-full text-xs font-semibold transition-all"
+                className="px-3 py-1.5 rounded-control text-xs font-semibold transition-all"
                 style={{ backgroundColor: f.category === c ? 'var(--brand-forest)' : 'var(--hover-surface)', color: f.category === c ? 'var(--brand-parchment)' : 'var(--text-secondary)' }}>
                 {c}
               </button>
@@ -137,7 +137,7 @@ export function EventForm({
           <div className="flex gap-2 flex-wrap">
             {EVENT_TYPES.map(t2 => (
               <button key={t2} type="button" onClick={() => setF(p => ({ ...p, event_type: f.event_type === t2 ? null : t2 }))}
-                className="px-3 py-1.5 rounded-full text-xs font-semibold transition-all"
+                className="px-3 py-1.5 rounded-control text-xs font-semibold transition-all"
                 style={{ backgroundColor: f.event_type === t2 ? 'var(--brand-teal)' : 'var(--hover-surface)', color: f.event_type === t2 ? 'var(--on-accent)' : 'var(--text-secondary)' }}>
                 {t2}
               </button>
@@ -154,7 +154,7 @@ export function EventForm({
                   ? p.access_roles.filter(r => r !== role)
                   : [...p.access_roles, role],
               }))}
-                className="px-3 py-1.5 rounded-full text-xs font-semibold transition-all"
+                className="px-3 py-1.5 rounded-control text-xs font-semibold transition-all"
                 style={{ backgroundColor: f.access_roles.includes(role) ? 'var(--brand-forest)' : 'var(--hover-surface)', color: f.access_roles.includes(role) ? 'var(--brand-parchment)' : 'var(--text-secondary)' }}>
                 {role}
               </button>
@@ -169,7 +169,7 @@ export function EventForm({
         <button
           type="button"
           onClick={() => setF(p => ({ ...p, allow_guest_registration: !p.allow_guest_registration }))}
-          className="px-4 py-1.5 rounded-full text-xs font-semibold transition-all"
+          className="px-4 py-1.5 rounded-control text-xs font-semibold transition-all"
           style={{
             backgroundColor: f.allow_guest_registration ? 'var(--brand-teal)' : 'var(--hover-surface)',
             color: f.allow_guest_registration ? 'var(--on-accent)' : 'var(--text-secondary)',
@@ -199,7 +199,7 @@ export function EventForm({
         <label className="text-xs mb-2 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.availableRoles')}</label>
         <div className="flex flex-wrap gap-2 mb-2">
           {f.available_roles.map(role => (
-            <span key={role} className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold"
+            <span key={role} className="flex items-center gap-1 px-2.5 py-1 rounded-control text-xs font-semibold"
               style={{ backgroundColor: 'var(--brand-forest)', color: 'var(--brand-parchment)' }}>
               {role}
               <button type="button" onClick={() => removeRole(role)}

@@ -136,7 +136,7 @@ export function GuestLinkPanel() {
                 {guest.name}
                 {guest.linked_profile_id === null && (
                   <span
-                    className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-semibold align-middle"
+                    className="ml-2 px-1.5 py-0.5 rounded-control text-[10px] font-semibold align-middle"
                     style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}
                   >
                     {t('payment.guestUnlinked')}

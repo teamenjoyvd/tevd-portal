@@ -314,7 +314,7 @@ export default function AdminCalendarClient() {
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-14 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--border-default)' }} />
+            <div key={i} className="h-14 rounded-container animate-pulse" style={{ backgroundColor: 'var(--border-default)' }} />
           ))}
         </div>
       ) : displayEvents.length === 0 ? (
@@ -329,37 +329,37 @@ export default function AdminCalendarClient() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap mb-0.5">
                   <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{ev.title}</p>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-control"
                     style={{ backgroundColor: ev.category === 'N21' ? 'var(--brand-forest)' : 'var(--sienna)', color: ev.category === 'N21' ? 'var(--on-accent)' : 'var(--on-accent-dark)' }}>
                     {ev.category}
                   </span>
                   {ev.event_type && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-control"
                       style={{ backgroundColor: 'var(--status-info-bg)', color: 'var(--link)' }}>
                       {ev.event_type}
                     </span>
                   )}
                   {ev.google_event_id && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full"
+                    <span className="text-[10px] px-2 py-0.5 rounded-control"
                       style={{ backgroundColor: 'var(--hover-surface)', color: 'var(--text-secondary)' }}>
                       {t('admin.calendar.badge.google')}
                     </span>
                   )}
                   {ev.meeting_url && (
                     <a href={ev.meeting_url} target="_blank" rel="noopener noreferrer"
-                      className="text-[10px] px-2 py-0.5 rounded-full hover:opacity-70 transition-opacity"
+                      className="text-[10px] px-2 py-0.5 rounded-control hover:opacity-70 transition-opacity"
                       style={{ backgroundColor: 'var(--status-info-bg)', color: 'var(--link)' }}>
                       🔗
                     </a>
                   )}
                   {ev.allow_guest_registration && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full"
+                    <span className="text-[10px] px-2 py-0.5 rounded-control"
                       style={{ backgroundColor: 'var(--status-success-bg)', color: 'var(--status-success-fg)' }}>
                       {t('admin.calendar.badge.guestReg')}
                     </span>
                   )}
                   {ev.available_roles?.map(role => (
-                    <span key={role} className="text-[10px] px-2 py-0.5 rounded-full"
+                    <span key={role} className="text-[10px] px-2 py-0.5 rounded-control"
                       style={{ backgroundColor: 'var(--hover-surface)', color: 'var(--text-secondary)' }}>
                       {role}
                     </span>

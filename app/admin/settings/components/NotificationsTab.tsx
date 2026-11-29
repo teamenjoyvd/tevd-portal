@@ -37,7 +37,7 @@ export function NotificationsTab({ rows, page, count }: NotificationsTabProps) {
           The old markup was a 6-col whitespace-nowrap table whose
           overflow-x-auto sat inside an overflow-hidden parent, so at 390px it
           overflowed and could not be scrolled. */}
-      <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border-default)' }}>
+      <div className="rounded-container border overflow-hidden" style={{ borderColor: 'var(--border-default)' }}>
         <div
           className="hidden md:grid md:grid-cols-[auto_auto_1fr_1fr_auto_auto] gap-4 px-4 py-3 text-xs font-semibold tracking-widest uppercase"
           style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-default)' }}
@@ -68,15 +68,15 @@ export function NotificationsTab({ rows, page, count }: NotificationsTabProps) {
               <span className="text-xs md:whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
                 {formatDateTime(row.created_at)}
               </span>
-              <span className="text-xs font-medium px-2 py-0.5 rounded-full w-fit"
+              <span className="text-xs font-medium px-2 py-0.5 rounded-control w-fit"
                 style={{ backgroundColor: 'var(--hover-surface)', color: 'var(--text-secondary)' }}>{row.type}</span>
               <span className="truncate" style={{ color: 'var(--text-primary)' }}>{row.title}</span>
               <span className="truncate md:whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>{memberName}</span>
               {row.is_read ? (
-                <span className="text-xs font-medium px-2 py-0.5 rounded-full w-fit"
+                <span className="text-xs font-medium px-2 py-0.5 rounded-control w-fit"
                   style={{ backgroundColor: 'var(--border-default)', color: 'var(--brand-forest)' }}>{t('admin.notifications.badge.read')}</span>
               ) : (
-                <span className="text-xs font-medium px-2 py-0.5 rounded-full w-fit"
+                <span className="text-xs font-medium px-2 py-0.5 rounded-control w-fit"
                   style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}>{t('admin.notifications.badge.unread')}</span>
               )}
               {/* Deleted-at: hidden on mobile when absent — without the column

@@ -66,12 +66,12 @@ export function SpouseLinkRequestsTab() {
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-16 bg-hover-surface rounded-xl animate-pulse" />
+            <div key={i} className="h-16 bg-hover-surface rounded-container animate-pulse" />
           ))}
         </div>
       ) : requests.length === 0 ? (
         <div
-          className="rounded-xl border px-5 py-8 text-center"
+          className="rounded-container border px-5 py-8 text-center"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
         >
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -85,7 +85,7 @@ export function SpouseLinkRequestsTab() {
             return (
               <div
                 key={req.id}
-                className="rounded-xl border px-4 py-3.5"
+                className="rounded-container border px-4 py-3.5"
                 style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
               >
                 <div className="flex items-start gap-3">
@@ -95,7 +95,7 @@ export function SpouseLinkRequestsTab() {
                         {fullName(req.requester)}
                       </p>
                       <span
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                        className="text-[10px] font-semibold px-2 py-0.5 rounded-control"
                         style={{ backgroundColor: s.bg, color: s.color }}
                       >
                         {s.label}

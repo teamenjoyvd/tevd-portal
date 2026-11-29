@@ -162,7 +162,7 @@ export function ItemCreateForm() {
       <div>
         <button
           onClick={() => setForm(f => ({ ...f, is_active: !f.is_active }))}
-          className="text-xs font-semibold px-3 py-1.5 rounded-full transition-all"
+          className="text-xs font-semibold px-3 py-1.5 rounded-control transition-all"
           style={{
             backgroundColor: form.is_active ? 'var(--brand-forest)' : 'var(--hover-surface)',
             color: form.is_active ? 'var(--brand-parchment)' : 'var(--text-secondary)',
