@@ -1,5 +1,5 @@
 /**
- * [2608-DEV-764] What the Google sync is allowed to delete.
+ * [2608-DEV-764, 2611-DEV-828] What the Google sync may cancel and restore.
  *
  * This file is deliberately free of imports and of every Deno global, so the
  * same source runs inside the edge function and inside vitest. The rest of
@@ -28,11 +28,25 @@ export type WindowRow = {
   google_event_id: string
   /** 'google' | 'zoom' | 'portal'; typed wide so a new source cannot crash the sync. */
   source: string
+  /** Set while the event is cancelled (2611-DEV-823). */
+  cancelled_at: string | null
+  /** Who cancelled it: 'google' | 'admin' | 'tickets'. */
+  cancelled_source: string | null
 }
 
 export type ReconciliationPlan = {
-  /** Google explicitly returned these as cancelled. The only delete candidates. */
+  /**
+   * Google explicitly returned these as cancelled, and they are not cancelled
+   * here yet. Each goes to `cancel_event(id, 'google')`, which deletes it if
+   * nobody is attached and cancels it otherwise (2611-DEV-828).
+   */
   cancelled: WindowRow[]
+  /**
+   * Cancelled here by Google, and Google returns them active again. Each goes
+   * to `restore_event`. An event an admin cancelled is never restored by the
+   * sync: Google still listing it is not the admin changing their mind.
+   */
+  restore: WindowRow[]
   /**
    * Ours, in the window, and absent from Google's response. NEVER deleted —
    * reported so a human decides. This is the set the old code destroyed.
@@ -54,7 +68,7 @@ export function planReconciliation(
   fetchedIds: ReadonlySet<string>,
   cancelledIds: ReadonlySet<string>,
 ): ReconciliationPlan {
-  const plan: ReconciliationPlan = { cancelled: [], absent: [], foreign: [] }
+  const plan: ReconciliationPlan = { cancelled: [], restore: [], absent: [], foreign: [] }
 
   for (const row of windowRows) {
     // Anything the sync does not own is invisible to it, in both directions:
@@ -65,67 +79,13 @@ export function planReconciliation(
       continue
     }
     if (cancelledIds.has(row.google_event_id)) {
-      plan.cancelled.push(row)
+      if (row.cancelled_at === null) plan.cancelled.push(row)
     } else if (!fetchedIds.has(row.google_event_id)) {
       plan.absent.push(row)
+    } else if (row.cancelled_at !== null && row.cancelled_source === 'google') {
+      plan.restore.push(row)
     }
   }
 
   return plan
-}
-
-export type DeletePartition = {
-  /** Safe to delete: cancelled in Google and nothing depends on them. */
-  deletable: WindowRow[]
-  /**
-   * Cancelled in Google but holding registrations. The FK (RESTRICT since
-   * 2608-DEV-764) would refuse these, and a bulk `.in()` delete fails as one
-   * statement — so one protected event would block every other cancellation.
-   * Partitioning keeps the safe deletes working and names the rest for an admin.
-   */
-  blocked: WindowRow[]
-}
-
-/**
- * Split delete candidates by whether a registration depends on them.
- *
- * @param candidates          `planReconciliation(...).cancelled`
- * @param eventIdsWithRegistrations `calendar_events.id` values that have at least
- *        one `guest_registrations` row, cancelled registrations included — a
- *        cancelled registration is kept for stats and still blocks the FK.
- */
-export function partitionDeletable(
-  candidates: readonly WindowRow[],
-  eventIdsWithRegistrations: ReadonlySet<string>,
-): DeletePartition {
-  const partition: DeletePartition = { deletable: [], blocked: [] }
-  for (const row of candidates) {
-    if (eventIdsWithRegistrations.has(row.id)) partition.blocked.push(row)
-    else partition.deletable.push(row)
-  }
-  return partition
-}
-
-/**
- * [2611-DEV-822] Whether the sync deletes at all. Off unless the function's
- * env `SYNC_DELETE_CANCELLED` is exactly `true`.
- *
- * PROD ran a sync that never deleted (v26, 12 May) until main's version was
- * deployed. Cancellation is moving to `cancel_event` (#821), which decides per
- * event between deleting and marking cancelled. Until then main ships with
- * deletion off, so deploying it changes nothing about what PROD keeps.
- */
-export function deletionEnabled(value: string | undefined): boolean {
-  return value === 'true'
-}
-
-export type CancelledSplit = {
-  /** Go on to the registration guard and the delete. */
-  act: WindowRow[]
-  /** Cancelled in Google, left untouched because deletion is off. */
-  skipped: WindowRow[]
-}
-
-export function splitCancelled(cancelled: WindowRow[], enabled: boolean): CancelledSplit {
-  return enabled ? { act: cancelled, skipped: [] } : { act: [], skipped: cancelled }
 }
