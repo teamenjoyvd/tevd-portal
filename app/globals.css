@@ -8,18 +8,25 @@
    Tailwind v4 does not read tailwind.config.ts (deleted for #611). Design tokens
    are registered here so utilities compile:
      --font-*  → font-display / font-body / font-serif / font-sans utilities,
-                 chained to the next/font variables set on <html> in app/layout.tsx.
+                 chained to the --font-playfair/-montserrat/-cormorant families
+                 below, served from node_modules (Fontsource, imported in
+                 app/layout.tsx; 2611-DEV-841).
      --color-brand-* → bg-brand-* / text-brand-* / border-brand-* utilities.
    Brand hexes are the canonical values from styles/brand-tokens.css (the old
    config carried a wrong, dead parchment/oyster pair). Extends the default v4
    palette — it does not replace it. */
+:root {
+  --font-playfair: 'Playfair Display Variable';
+  --font-montserrat: 'Montserrat Variable';
+  --font-cormorant: 'Cormorant Garamond';
+}
+
 @theme {
   --font-sans: var(--font-montserrat), sans-serif;
   --font-serif: var(--font-playfair), serif;
   --font-display: var(--font-cormorant), serif;
-  /* Body uses Montserrat: it ships a Cyrillic subset (DM Sans does not in this
-     next/font version), so Bulgarian body text no longer falls back to a
-     larger-metric system font. */
+  /* Body uses Montserrat: it ships a Cyrillic subset (DM Sans does not), so
+     Bulgarian body text no longer falls back to a larger-metric system font. */
   --font-body: var(--font-montserrat), sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', 'Menlo', monospace;
 
