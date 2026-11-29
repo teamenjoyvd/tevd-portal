@@ -25,7 +25,7 @@
 | ADR-014 | Cookie-based transport for UI preference synchronisation | 2026-03-28 | Active |
 | ADR-015 | Autonomous Tile Pattern for profile section components | 2026-04-06 | Active |
 | ADR-016 | ABO co-ownership: primary/secondary profile model over abo_partnerships table | 2026-05-08 | Active |
-| ADR-017 | Zoom webinar registrants for online event access | 2026-11-24 | Proposed |
+| ADR-017 | Zoom webinar registrants for online event access | 2026-11-24 | Active |
 | ADR-018 | Scheduled jobs as secret-guarded routes | 2026-11-24 | Active |
 | ADR-019 | Stripe Checkout for event tickets | 2026-11-24 | Active |
 
@@ -814,12 +814,12 @@ The data migration is trivial — one INSERT per partnership row. The RPC refact
 ## ADR-017 — Zoom Webinar Registrants for Online Event Access
 
 **Date:** 2026-11-24
-**Status:** Proposed. Becomes Active when the live-session questions below are answered (#773).
+**Status:** Active (2026-11-29). The live-session questions were answered in #773; those still marked "Untested" below did not block the decision, and the module built on it shipped in #774.
 
 ### Context
 Ticketing (#772) needs a personal Zoom link per person, per session, without a Zoom account. Candidates were Zoom Events (A), webinar registrants (B) and meeting registrants (C). The owner decided attendees do not speak, which removes C. A was not tested: the app's token has no Zoom Events scope (`GET /zoom_events/hubs` returns 401, code 104).
 
-### Proposed decision
+### Decision
 Use webinar registrants (`POST /webinars/{id}/registrants?occurrence_ids={session}`), with `registration_type: 2`.
 
 ### Evidence
