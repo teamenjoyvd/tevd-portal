@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getCallerProfile } from '@/lib/supabase/guards'
 import { canSeeMeetingUrl, isTicketedEvent, sharedMeetingUrl } from '@/lib/server/meeting-url-visibility'
 import { ServerTiming } from '@/lib/server-timing'
+import { getViewerTicket } from '@/lib/server/tickets/viewer'
 
 export async function GET(
   _req: Request,
@@ -24,8 +25,11 @@ async function handle(t: ServerTiming, id: string): Promise<Response> {
       supabase.from('calendar_events').select('*').eq('id', id).single())
     if (error?.code === 'PGRST116') return Response.json({ error: 'Not found' }, { status: 404 })
     if (error) return Response.json({ error: error.message }, { status: 500 })
-    const ticketed = await t.time('ticketed', () => isTicketedEvent(createServiceClient(), event))
-    return Response.json({ ...event, meeting_url: null, role_slots: [], caller_registration: null, ticketed })
+    const service = createServiceClient()
+    const ticketed = await t.time('ticketed', () => isTicketedEvent(service, event))
+    // 2611-DEV-855: price and what is on sale, so the popup can say Buy or Register.
+    const ticket = ticketed ? await t.time('ticket', () => getViewerTicket(service, event, null)) : null
+    return Response.json({ ...event, meeting_url: null, role_slots: [], caller_registration: null, ticketed, ticket })
   }
 
   const supabase = createServiceClient()
@@ -39,10 +43,12 @@ async function handle(t: ServerTiming, id: string): Promise<Response> {
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
   const ticketed = await t.time('ticketed', () => isTicketedEvent(supabase, event))
+  // 2611-DEV-855: the caller's own ticket state (admitted, pass entries left).
+  const ticket = ticketed ? await t.time('ticket', () => getViewerTicket(supabase, event, callerProfile.id)) : null
 
   // Guests never see role section
   if (callerProfile.role === 'guest') {
-    return Response.json({ ...event, meeting_url: null, role_slots: [], caller_registration: null, ticketed })
+    return Response.json({ ...event, meeting_url: null, role_slots: [], caller_registration: null, ticketed, ticket })
   }
 
   // Fetch all slots for this event
@@ -131,5 +137,5 @@ async function handle(t: ServerTiming, id: string): Promise<Response> {
     ? await t.time('meeting_url', () => sharedMeetingUrl(supabase, event))
     : null
 
-  return Response.json({ ...event, meeting_url, role_slots, caller_registration, ticketed })
+  return Response.json({ ...event, meeting_url, role_slots, caller_registration, ticketed, ticket })
 }

@@ -116,6 +116,11 @@ export default function MemberActions({
         </p>
       )}
 
+      {/* 2611-DEV-855: on a ticketed event everyone needs a ticket, roles included. */}
+      {event.ticketed && roleSlots.length > 0 && (
+        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{t('tickets.roleNeedsTicket')}</p>
+      )}
+
       {/* T5: slot buttons — always rendered, disabled when closed.
           T1: hidden when name gate is active (no existing request) */}
       {canRequestRole && !showNameGate && (
