@@ -237,4 +237,15 @@ export const tickets = {
   'admin.tickets.err.not_later': { en: 'The new date must be later than the current one.', bg: 'Новата дата трябва да е след текущата.' },
   'admin.tickets.err.no_email': { en: 'This pass has no email.', bg: 'Този пропуск няма имейл.' },
   'admin.tickets.err.changed': { en: 'This has changed meanwhile. Reload the page.', bg: 'Междувременно има промяна. Презаредете страницата.' },
+  // 2611-DEV-862: several tickets in one order.
+  'tickets.buy.quantity': { en: 'Tickets', bg: 'Билети' },
+  'tickets.buy.fewer': { en: 'One ticket fewer', bg: 'Един билет по-малко' },
+  'tickets.buy.more': { en: 'One ticket more', bg: 'Още един билет' },
+  'tickets.buy.bulkNote': { en: 'Each person gets their own ticket by email, so every email must be different. The first ticket is yours.', bg: 'Всеки получава собствен билет по имейл, затова имейлите трябва да са различни. Първият билет е ваш.' },
+  'tickets.buy.attendeeName': { en: 'Name', bg: 'Име' },
+  'tickets.buy.attendeeEmail': { en: 'Email', bg: 'Имейл' },
+  'tickets.buy.ticketN': { en: 'Ticket {{n}}', bg: 'Билет {{n}}' },
+  'tickets.buy.duplicateEmail': { en: 'Two tickets have the same email. Use a different email for each person.', bg: 'Два билета са с един и същ имейл. Използвайте различен имейл за всеки.' },
+  'tickets.buy.total': { en: 'Total: {{total}}', bg: 'Общо: {{total}}' },
+  'tickets.return.others': { en: 'The other tickets were emailed to: {{names}}.', bg: 'Другите билети са изпратени по имейл на: {{names}}.' },
 } as const

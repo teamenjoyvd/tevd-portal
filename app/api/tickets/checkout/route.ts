@@ -6,16 +6,25 @@ import { getStripe, isStripeConfigured } from '@/lib/server/stripe/client'
 import { verifiedEmails } from '@/lib/server/tickets/passes'
 import { getSale, isDoorOpen, isRoomFull } from '@/lib/server/tickets/sales'
 import { getBaseUrl } from '@/lib/utils/base-url'
+import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
+
+const person = { name: z.string().trim().min(2).max(200), email: z.email().max(320) }
 
 /** Price, entries and currency are never read from the request. */
-const bodySchema = z.object({
-  event_id: z.uuid(),
-  product_id: z.uuid(),
-  name: z.string().trim().min(2).max(200),
-  email: z.email().max(320),
-  door: z.boolean().default(false),
-  lang: z.enum(['en', 'bg']).default('bg'),
-})
+const bodySchema = z
+  .object({
+    event_id: z.uuid(),
+    product_id: z.uuid(),
+    ...person,
+    door: z.boolean().default(false),
+    lang: z.enum(['en', 'bg']).default('bg'),
+    quantity: z.number().int().min(1).max(MAX_TICKET_QUANTITY).default(1),
+    // Tickets 2..quantity; ticket 1 is the buyer's.
+    attendees: z.array(z.object(person)).max(MAX_TICKET_QUANTITY - 1).default([]),
+  })
+  .refine((b) => b.attendees.length === b.quantity - 1)
+  // Online admission is one per email per event, so a repeated email would be a ticket nobody can use.
+  .refine((b) => new Set([b.email, ...b.attendees.map((a) => a.email)].map((e) => e.toLowerCase())).size === b.quantity)
 
 const PRODUCT_NAMES = {
   single: { en: 'Event ticket', bg: 'Билет за събитие' },
@@ -51,6 +60,8 @@ export async function POST(req: Request) {
     if (!sale.salesOpen) return fail(409, 'sales_closed')
     const product = sale.products.find((p) => p.id === input.product_id)
     if (product === undefined) return fail(404, 'not_found')
+    // A pack is one person's entries; a door purchase admits the buyer tonight.
+    if (input.quantity > 1 && (product.kind !== 'single' || input.door)) return fail(400, 'invalid_input')
     if (input.door) {
       if (!isDoorOpen(sale.event)) return fail(409, 'door_closed')
       if (await isRoomFull(supabase, sale.event)) return fail(409, 'full')
@@ -65,7 +76,10 @@ export async function POST(req: Request) {
         buyer_profile_id: await buyerProfileId(supabase, input.email),
         product_id: product.id,
         door_event_id: input.door ? sale.event.id : null,
-        total_cents: product.price_cents,
+        // No discount: the same price for every ticket.
+        quantity: input.quantity,
+        attendees: input.quantity > 1 ? input.attendees : null,
+        total_cents: product.price_cents * input.quantity,
       })
       .select('id')
       .single()
@@ -79,7 +93,7 @@ export async function POST(req: Request) {
         allowed_payment_method_types: ['card'],
         line_items: [
           {
-            quantity: 1,
+            quantity: input.quantity,
             price_data: {
               currency: 'eur',
               unit_amount: product.price_cents,

@@ -105,6 +105,32 @@ SELECT pg_temp.ok('ordered after close: paid, not admitted', r->>'door_error' = 
 SELECT pg_temp.ok('full room still fulfils', r->>'door_error' = 'TK008' AND r->'pass'->>'id' IS NOT NULL) FROM o, LATERAL fulfill_ticket_order(full_room, 's5', 'c5', 'fq5') r;
 SELECT pg_temp.ok('full room keeps the entry', NOT EXISTS (SELECT 1 FROM ticket_admissions a JOIN ticket_passes p ON p.id = a.pass_id WHERE p.unlock_code = 'c5'));
 
+-- 2611-DEV-862: bulk orders, one pass per named person.
+CREATE TEMP TABLE b AS SELECT pg_temp.ord('b1') AS bulk, pg_temp.ord('b2') AS one, pg_temp.ord('b3') AS short FROM f;
+UPDATE ticket_orders SET quantity = 3, total_cents = 1500,
+  attendees = '[{"name":"Ann","email":"ann@example.com"},{"name":" Bob ","email":"bob@example.com "}]' FROM b WHERE id = bulk;
+UPDATE ticket_orders SET quantity = 2 FROM b WHERE id = short;
+CREATE FUNCTION pg_temp.codes(p_prefix text, p_n int) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_agg(jsonb_build_object('unlock_code', p_prefix || i, 'qr_token', 'q' || p_prefix || i)) FROM generate_series(1, p_n) i $$;
+SELECT pg_temp.ok('bulk issues one pass per person', (r->>'just_fulfilled')::boolean AND jsonb_array_length(r->'passes') = 3
+    AND r->'pass'->>'holder_email' = 'buyer@example.com'
+    AND r->'passes'->1->>'holder_email' = 'ann@example.com' AND r->'passes'->2->>'holder_name' = 'Bob'
+    AND r->'passes'->2->>'holder_email' = 'bob@example.com')
+  FROM b, LATERAL fulfill_ticket_order_v2(bulk, 'b1', pg_temp.codes('B', 3)) r;
+SELECT pg_temp.ok('bulk passes: one entry each, own codes, no attendee linked to a profile', count(*) = 3 AND bool_and(entries_total = 1)
+    AND count(DISTINCT unlock_code) = 3 AND count(holder_profile_id) = 0)
+  FROM ticket_passes, b WHERE order_id = bulk;
+SELECT pg_temp.ok('bulk repeat returns the same passes', NOT (r->>'just_fulfilled')::boolean AND jsonb_array_length(r->'passes') = 3
+    AND r->'pass'->>'unlock_code' = 'B1')
+  FROM b, LATERAL fulfill_ticket_order_v2(bulk, 'b1', pg_temp.codes('X', 3)) r;
+SELECT pg_temp.ok('quantity 1 is a plain order', jsonb_array_length(r->'passes') = 1 AND (r->'pass'->>'order_seq')::int = 1)
+  FROM b, LATERAL fulfill_ticket_order_v2(one, 'b2', pg_temp.codes('O', 1)) r;
+SELECT pg_temp.fails('attendees must match the quantity', 'TK010', format('SELECT fulfill_ticket_order_v2(%L, ''b3'', %L)', short, pg_temp.codes('S', 2))) FROM b;
+SELECT pg_temp.ok('a refused bulk order stays unpaid and issues nothing', status = 'pending' AND NOT EXISTS (SELECT 1 FROM ticket_passes p WHERE p.order_id = o.id))
+  FROM ticket_orders o, b WHERE o.id = short;
+SELECT pg_temp.fails('wrong session', 'TK011', format('SELECT fulfill_ticket_order_v2(%L, ''nope'', %L)', bulk, pg_temp.codes('N', 3))) FROM b;
+SELECT pg_temp.ok('the old function still serves old callers', (fulfill_ticket_order(plain, 's1', 'c1z', 'fq1z')->'pass'->>'unlock_code') = 'c1') FROM o;
+
 -- Cancelling a session
 CREATE TEMP TABLE c AS SELECT pg_temp.event(now() - interval '1 hour', now() + interval '1 hour') AS ev,
   pg_temp.pass(p_expires => now() + interval '10 days', p_email => 'maria@example.com') AS used,
