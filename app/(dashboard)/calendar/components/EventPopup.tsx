@@ -7,7 +7,7 @@ import { apiClient, ApiError } from '@/lib/apiClient'
 import { isRoleWindowClosed } from '@/lib/events/role-cutoff'
 import QRCode from 'qrcode'
 import { toast } from 'sonner'
-import EventPopupShell from './popup/EventPopupShell'
+import EventPopupShell, { type EventHeader } from './popup/EventPopupShell'
 import GuestActions from './popup/GuestActions'
 import EventActionsTabs from './popup/EventActionsTabs'
 import type { EventDetail } from './popup/types'
@@ -17,10 +17,12 @@ type Props = {
   onClose: () => void
   userRole: 'admin' | 'core' | 'member' | 'guest' | null
   profileNameMissing?: boolean
+  /** The calendar's copy of the event, so the header renders before the fetch resolves. */
+  preview?: EventHeader
 }
 
 export default function EventPopup({
-  eventId, onClose, userRole, profileNameMissing = false,
+  eventId, onClose, userRole, profileNameMissing = false, preview,
 }: Props) {
   const qc = useQueryClient()
   const { t } = useLanguage()
@@ -194,6 +196,7 @@ export default function EventPopup({
   return (
     <EventPopupShell
       event={event}
+      preview={preview}
       isLoading={isLoading}
       onClose={onClose}
       isGuest={isGuest}
