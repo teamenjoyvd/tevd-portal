@@ -11,6 +11,8 @@ type Props = {
   items: Notification[]
   isLoading: boolean
   isError: boolean
+  /** Rows of the previous filter, shown while the new filter loads. */
+  isStale: boolean
   filtersActive: boolean
   hasNextPage: boolean
   isFetchingNextPage: boolean
@@ -20,7 +22,7 @@ type Props = {
 }
 
 export default function NotificationList(props: Props) {
-  const { items, isLoading, isError, filtersActive, hasNextPage, isFetchingNextPage } = props
+  const { items, isLoading, isError, isStale, filtersActive, hasNextPage, isFetchingNextPage } = props
   const { t } = useLanguage()
   const setRead = useSetRead()
   const deleteOne = useDeleteNotification()
@@ -69,7 +71,7 @@ export default function NotificationList(props: Props) {
   const now = new Date().toISOString()
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 transition-opacity ${isStale ? 'opacity-60' : ''}`} aria-busy={isStale}>
       {groupByDay(items, now).map(({ group, rows }) => (
         <section key={group} aria-labelledby={`notif-group-${group}`}>
           <h2 id={`notif-group-${group}`} className="text-xs font-semibold uppercase tracking-wider mb-2"

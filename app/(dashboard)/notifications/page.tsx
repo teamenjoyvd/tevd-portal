@@ -35,6 +35,7 @@ export default function NotificationsPage() {
             items={feed.items}
             isLoading={feed.isLoading}
             isError={feed.isError}
+            isStale={feed.isPlaceholderData}
             filtersActive={filtersActive}
             hasNextPage={feed.hasNextPage}
             isFetchingNextPage={feed.isFetchingNextPage}

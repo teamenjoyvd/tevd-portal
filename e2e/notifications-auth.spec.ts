@@ -83,7 +83,11 @@ test.afterAll(async () => {
 
 async function openFiltered(page: Page) {
   await signInAndGoto(page, MEMBER_EMAIL, '/notifications')
+  // The search is debounced and filtered on the server: wait for that response,
+  // or a later filter click races the search landing.
+  const searched = page.waitForResponse(r => r.url().includes('/api/notifications?') && r.url().includes(`q=${RUN}`))
   await page.getByRole('searchbox', { name: 'Search notifications…' }).fill(RUN)
+  await searched
   await expect(page.getByRole('listitem').filter({ hasText: RUN })).toHaveCount(TYPES.length, { timeout: 15_000 })
 }
 
@@ -124,6 +128,9 @@ test('category filter and the row menu', async ({ page }) => {
 
 test('switching a category off in settings stops its in-app rows', async ({ page }, testInfo) => {
   test.skip(!sb || !profileId, 'needs the seeded Clerk member and DEV service credentials')
+  // Own its starting state, so a retry or --repeat-each starts with everything on.
+  await sb!.from('notification_preferences').delete().eq('profile_id', profileId!)
+  const tag = `${RUN}-${randomUUID().slice(0, 4)}`
   await signInAndGoto(page, MEMBER_EMAIL, '/notifications')
 
   await page.getByRole('button', { name: 'Notification settings' }).click()
@@ -142,9 +149,9 @@ test('switching a category off in settings stops its in-app rows', async ({ page
 
   // The database drops a row of a switched-off type, and keeps any other.
   await sb!.from('member_notifications').insert([
-    { profile_id: profileId, type: 'trip_message', title: `${RUN} gated`, message: 'should be dropped' },
-    { profile_id: profileId, type: 'event_fetched', title: `${RUN} kept`, message: 'should arrive' },
+    { profile_id: profileId, type: 'trip_message', title: `${tag} gated`, message: 'should be dropped' },
+    { profile_id: profileId, type: 'event_fetched', title: `${tag} kept`, message: 'should arrive' },
   ])
-  const { data: landed } = await sb!.from('member_notifications').select('title').eq('profile_id', profileId!).in('title', [`${RUN} gated`, `${RUN} kept`])
-  expect((landed ?? []).map(r => r.title)).toEqual([`${RUN} kept`])
+  const { data: landed } = await sb!.from('member_notifications').select('title').eq('profile_id', profileId!).in('title', [`${tag} gated`, `${tag} kept`])
+  expect((landed ?? []).map(r => r.title)).toEqual([`${tag} kept`])
 })

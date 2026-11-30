@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -74,6 +75,10 @@ export function useNotificationFeed(filters: FeedFilters) {
       if (lastPage.every(n => seen.has(n.id))) return undefined
       return last.created_at
     },
+    // A filter change keeps the current rows on screen until the new ones
+    // arrive, instead of flashing the skeleton and unmounting every row (and
+    // any row menu that is open).
+    placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   })
   const seen = new Set<string>()
