@@ -90,13 +90,23 @@ beforeEach(() => {
   mockCreateServiceClient.mockReset()
 })
 
+/** Every `.eq('status', ...)` sent against event_role_requests, in order. */
+function statusGuards(calls: ChainCall[]): unknown[] {
+  return calls
+    .filter(c => c.table === 'event_role_requests' && c.method === 'eq' && c.args[0] === 'status')
+    .map(c => c.args[1])
+}
+
+const GIVE_UP_EVENT = OK({ title: 'Monday webinar', start_time: '2026-12-07T18:00:00Z' })
+const MEMBER_NAME = OK({ first_name: 'Mia', last_name: 'Ivanova' })
+
 describe('DELETE /api/events/[id]/request-role — member self-withdraw', () => {
-  it('cancels an APPROVED request (the whole point of 749) and stamps the actor', async () => {
+  it('withdraws a PENDING request with one guarded write and tells no admin', async () => {
     mockAuth.mockResolvedValue({ userId: 'clerk_member' })
     const { client, calls } = makeDb({
       profiles: [MEMBER],
       calendar_events: [OPEN_EVENT],
-      event_role_requests: [OK({ id: 'req_1', status: 'cancelled' })],
+      event_role_requests: [OK({ id: 'req_1', role_label: 'HOST' })],
     })
     mockCreateServiceClient.mockReturnValue(client)
     const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
@@ -109,17 +119,80 @@ describe('DELETE /api/events/[id]/request-role — member self-withdraw', () => 
     const update = calls.find(c => c.table === 'event_role_requests' && c.method === 'update')
     expect(update?.args[0]).toMatchObject({ status: 'cancelled', cancelled_by: 'p_member' })
     expect((update?.args[0] as { cancelled_at: string }).cancelled_at).toEqual(expect.any(String))
-
     // The precondition is re-asserted at write time — no read-then-write.
-    expect(statusPreconditions(calls)).toEqual([['status', ['pending', 'approved']]])
+    expect(statusGuards(calls)).toEqual(['pending'])
+    expect(calls.some(c => c.table === 'member_notifications')).toBe(false)
+  })
+
+  it('gives up an APPROVED role (the whole point of 749) and alerts every admin (2611-DEV-877)', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_member' })
+    const { client, calls } = makeDb({
+      profiles: [MEMBER, MEMBER_NAME, OK([{ id: 'p_admin' }, { id: 'p_admin2' }])],
+      calendar_events: [OPEN_EVENT, GIVE_UP_EVENT],
+      event_role_requests: [OK(null), OK({ id: 'req_1', role_label: 'HOST' })],
+      member_notifications: [OK(null)],
+    })
+    mockCreateServiceClient.mockReturnValue(client)
+    const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
+
+    const res = await DELETE(deleteReq(), { params })
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ cancelled: true, id: 'req_1' })
+    // Pending first, then approved: each write carries its own precondition.
+    expect(statusGuards(calls)).toEqual(['pending', 'approved'])
+
+    const insert = calls.find(c => c.table === 'member_notifications' && c.method === 'insert')
+    const message = 'Mia Ivanova gave up Host for Monday webinar on 07 Dec 2026 at 20:00. The slot is open again.'
+    expect(insert?.args[0]).toEqual([
+      { profile_id: 'p_admin', type: 'role_request', title: 'Role given up', message, action_url: '/roles' },
+      { profile_id: 'p_admin2', type: 'role_request', title: 'Role given up', message, action_url: '/roles' },
+    ])
+  })
+
+  it('does not alert the admin who gave up their own role, only the others', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_admin' })
+    const { client, calls } = makeDb({
+      profiles: [ADMIN, MEMBER_NAME, OK([{ id: 'p_admin' }, { id: 'p_admin2' }])],
+      calendar_events: [GIVE_UP_EVENT],
+      event_role_requests: [OK(null), OK({ id: 'req_1', role_label: 'SPEAKER' })],
+      member_notifications: [OK(null)],
+    })
+    mockCreateServiceClient.mockReturnValue(client)
+    const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
+
+    const res = await DELETE(deleteReq(), { params })
+
+    expect(res.status).toBe(200)
+    const insert = calls.find(c => c.table === 'member_notifications' && c.method === 'insert')
+    expect((insert?.args[0] as { profile_id: string }[]).map(r => r.profile_id)).toEqual(['p_admin2'])
+  })
+
+  it('still answers 200 when the admin alert fails — the role is already given up', async () => {
+    mockAuth.mockResolvedValue({ userId: 'clerk_member' })
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { client } = makeDb({
+      profiles: [MEMBER, MEMBER_NAME, OK([{ id: 'p_admin' }])],
+      calendar_events: [OPEN_EVENT, GIVE_UP_EVENT],
+      event_role_requests: [OK(null), OK({ id: 'req_1', role_label: 'HOST' })],
+      member_notifications: [{ data: null, error: { message: 'insert failed' } }],
+    })
+    mockCreateServiceClient.mockReturnValue(client)
+    const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
+
+    const res = await DELETE(deleteReq(), { params })
+
+    expect(res.status).toBe(200)
+    expect(errorSpy).toHaveBeenCalledWith('[request-role] admin give-up alert failed:', expect.anything())
+    errorSpy.mockRestore()
   })
 
   it('returns 404 with a code when nothing is cancellable — not the old fake 200', async () => {
     mockAuth.mockResolvedValue({ userId: 'clerk_member' })
-    const { client } = makeDb({
+    const { client, calls } = makeDb({
       profiles: [MEMBER],
       calendar_events: [OPEN_EVENT],
-      event_role_requests: [OK(null)],
+      event_role_requests: [OK(null), OK(null)],
     })
     mockCreateServiceClient.mockReturnValue(client)
     const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
@@ -128,6 +201,7 @@ describe('DELETE /api/events/[id]/request-role — member self-withdraw', () => 
 
     expect(res.status).toBe(404)
     expect((await res.json()).code).toBe('nothing_to_cancel')
+    expect(calls.some(c => c.table === 'member_notifications')).toBe(false)
   })
 
   it('enforces the cutoff on withdrawal too — it was client-only before', async () => {
@@ -153,7 +227,7 @@ describe('DELETE /api/events/[id]/request-role — member self-withdraw', () => 
     const { client, calls } = makeDb({
       profiles: [ADMIN],
       calendar_events: [],
-      event_role_requests: [OK({ id: 'req_1', status: 'cancelled' })],
+      event_role_requests: [OK({ id: 'req_1', role_label: 'HOST' })],
     })
     mockCreateServiceClient.mockReturnValue(client)
     const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
@@ -193,7 +267,7 @@ describe('POST /api/events/[id]/request-role — request and revive', () => {
     const { client } = makeDb({
       profiles: [MEMBER],
       calendar_events: [CANCELLED_EVENT],
-      event_role_requests: [OK({ id: 'req_1', status: 'cancelled' })],
+      event_role_requests: [OK({ id: 'req_1', role_label: 'HOST' })],
     })
     mockCreateServiceClient.mockReturnValue(client)
     const { DELETE } = await import('@/app/api/events/[id]/request-role/route')
