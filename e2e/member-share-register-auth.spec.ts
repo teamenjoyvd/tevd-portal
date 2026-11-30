@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signInAndWaitForSession } from './auth-helpers'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { clearEventTickets } from './ticket-fixtures'
 
 /**
  * A signed-in member opening a `?share=` link on /events/[id]/register
@@ -109,7 +110,6 @@ test.afterAll(async () => {
   if (!sb) return
   if (eventId) {
     await clearPlaces()
-    await sb.from('ticket_products').delete().eq('event_id', eventId)
     await sb.from('event_share_links').delete().eq('event_id', eventId)
     await sb.from('calendar_events').delete().eq('id', eventId)
   }
@@ -124,17 +124,7 @@ function skipIfUnseeded() {
 
 /** Every place on the event, and its pass: each test starts unregistered. */
 async function clearPlaces() {
-  const { data: rows, error } = await sb!.from('ticket_admissions').select('id, pass_id').eq('event_id', eventId!)
-  if (error) throw new Error(`Failed to list places: ${error.message}`)
-  if (rows.length === 0) return
-  // Revoking writes an audit row, which pins the place (ON DELETE RESTRICT).
-  const { error: auditError } = await sb!.from('ticket_audit').delete().in('admission_id', rows.map((r) => r.id))
-  if (auditError) throw new Error(`Failed to clear audit rows: ${auditError.message}`)
-  const { error: delError } = await sb!.from('ticket_admissions').delete().eq('event_id', eventId!)
-  if (delError) throw new Error(`Failed to clear places: ${delError.message}`)
-  await sb!.from('ticket_audit').delete().in('pass_id', rows.map((r) => r.pass_id))
-  const { error: passError } = await sb!.from('ticket_passes').delete().in('id', rows.map((r) => r.pass_id))
-  if (passError) throw new Error(`Failed to clear passes: ${passError.message}`)
+  await clearEventTickets(sb!, [eventId!])
 }
 
 async function memberPlace() {
