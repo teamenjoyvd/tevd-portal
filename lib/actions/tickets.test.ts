@@ -37,6 +37,7 @@ function fakeDb() {
       select: () => q,
       update: (p: Row) => { mode = 'update'; patch = p; return q },
       delete: () => { mode = 'delete'; return q },
+      insert: async (row: Row) => { h.tables[table].push(row); return { error: null } },
       upsert: async (row: Row) => {
         h.tables[table] = [...h.tables[table].filter((r) => r.admission_id !== row.admission_id), row]
         return { error: null }
@@ -475,5 +476,62 @@ describe('releaseLeft', () => {
     h.tables.ticket_admissions = [left()]
     expect(await run()).toEqual({ released: 0 })
     expect(h.tables.ticket_admissions[0]).toMatchObject({ status: 'active', zoom_ref: 'r1', zoom_join_link: LINK })
+  })
+})
+
+describe('my place (2611-DEV-903)', () => {
+  const NEW = 'ann.b@example.com'
+  beforeEach(async () => {
+    h.tables.calendar_events[0].start_time = iso(30)
+    h.tables.ticket_admissions = [admission()]
+    h.tables.ticket_audit = []
+    // This device holds the place.
+    expect((await actions.joinAdmission({ admissionId: A1 })).ok).toBe(true)
+    h.send.mockClear()
+  })
+
+  it('refuses every action from a device that does not hold the place', async () => {
+    h.jar.clear()
+    expect(await actions.resendMyLink({ admissionId: A1 })).toEqual({ ok: false, code: 'not_found' })
+    expect(await actions.fixMyEmail({ admissionId: A1, email: NEW })).toEqual({ ok: false, code: 'not_found' })
+    expect(await actions.cancelMyPlace({ admissionId: A1 })).toEqual({ ok: false, code: 'not_found' })
+    expect(h.send).not.toHaveBeenCalled()
+    expect(h.tables.ticket_admissions[0].status).toBe('active')
+  })
+
+  it('resends the link to the address on the place, within the email limit', async () => {
+    expect(await actions.resendMyLink({ admissionId: A1 })).toEqual({ ok: true, emailed: true })
+    expect(h.send.mock.calls[0][0].to).toBe('ann@example.com')
+    h.rateLimit.mockReturnValue({ data: false, error: null })
+    expect(await actions.resendMyLink({ admissionId: A1 })).toEqual({ ok: false, code: 'rate_limited' })
+  })
+
+  it('corrects the email: re-registers in Zoom, keeps the place on this device, audits with no actor', async () => {
+    expect(await actions.fixMyEmail({ admissionId: A1, email: ' Ann.B@Example.com ' })).toEqual({ ok: true, emailed: true })
+    expect(h.zoom.cancel).toHaveBeenCalledWith({ eventId: EV, ref: 'r1' })
+    expect(h.zoom.register).toHaveBeenCalled()
+    const row = h.tables.ticket_admissions[0]
+    expect(row).toMatchObject({ attendee_email: NEW, status: 'active', zoom_attempts: 2 })
+    expect(h.tables.ticket_audit[0]).toMatchObject({ actor_profile_id: null, action: 'correct_admission_email' })
+    await runAfter()
+    expect(sentText()).toContain(NEW)
+    // Still held here, so the attendee can keep managing it.
+    expect((await actions.resendMyLink({ admissionId: A1 })).ok).toBe(true)
+    // The self-service budget is the attendee's two Zoom attempts.
+    expect(await actions.fixMyEmail({ admissionId: A1, email: 'ann.c@example.com' })).toEqual({ ok: false, code: 'attempts_used' })
+  })
+
+  it('does not correct the email once the event has started, or to a bad address', async () => {
+    expect(await actions.fixMyEmail({ admissionId: A1, email: 'not-an-email' })).toEqual({ ok: false, code: 'invalid_input' })
+    h.tables.calendar_events[0].start_time = iso(-1)
+    expect(await actions.fixMyEmail({ admissionId: A1, email: NEW })).toEqual({ ok: false, code: 'outside_window' })
+    expect(h.zoom.cancel).not.toHaveBeenCalled()
+  })
+
+  it('cancels the place and frees it in Zoom', async () => {
+    expect(await actions.cancelMyPlace({ admissionId: A1 })).toEqual({ ok: true })
+    expect(h.tables.ticket_admissions[0]).toMatchObject({ status: 'revoked', zoom_join_link: null, device_token_hash: null, zoom_ref: null })
+    expect(h.zoom.cancel).toHaveBeenCalledWith({ eventId: EV, ref: 'r1' })
+    expect(await actions.cancelMyPlace({ admissionId: A1 })).toEqual({ ok: false, code: 'not_found' })
   })
 })

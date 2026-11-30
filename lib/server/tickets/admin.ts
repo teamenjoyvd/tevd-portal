@@ -259,7 +259,7 @@ async function cancelAllInZoom(deps: SessionDeps, rows: TicketAdmission[]): Prom
   return failed
 }
 
-export async function revokeAdmission(deps: AdminDeps, id: string) {
+export async function revokeAdmission(deps: SessionDeps, id: string) {
   const row = await admissionById(deps.supabase, id)
   const { data, error } = await deps.supabase
     .from('ticket_admissions')
@@ -285,10 +285,25 @@ export async function retryZoomCancel(deps: AdminDeps, id: string) {
 
 /** Same row, so no extra entry. The old device loses the link with the old name. */
 export async function renameAdmission(deps: AdminDeps, id: string, name: string) {
+  return reRegisterAdmission(deps, id, { attendee_name: name }, 'rename_admission', ADMIN_ZOOM_ATTEMPTS)
+}
+
+/**
+ * 2611-DEV-903: a mistyped address. Zoom ties a registrant to its email, so the
+ * place is cancelled in Zoom and registered again under the new one; the link
+ * goes to the new address. Staff or the attendee themself (deps.adminId null).
+ */
+export async function correctAdmissionEmail(deps: SessionDeps, id: string, email: string, maxAttempts = ADMIN_ZOOM_ATTEMPTS) {
+  return reRegisterAdmission(deps, id, { attendee_email: email }, 'correct_admission_email', maxAttempts)
+}
+
+type Reregistration = { attendee_name: string } | { attendee_email: string }
+
+async function reRegisterAdmission(deps: SessionDeps, id: string, patch: Reregistration, action: string, maxAttempts: number) {
   const { supabase } = deps
   const row = await admissionById(supabase, id)
   if (row.mode !== 'online' || row.status === 'revoked') throw new AdminActionError('not_online')
-  if (row.zoom_attempts >= ADMIN_ZOOM_ATTEMPTS) throw new AdminActionError('attempts_used')
+  if (row.zoom_attempts >= maxAttempts) throw new AdminActionError('attempts_used')
   // A running attempt would finish under the old name.
   if (
     row.status === 'pending_zoom' &&
@@ -309,7 +324,7 @@ export async function renameAdmission(deps: AdminDeps, id: string, name: string)
   const { data: claimed, error } = await supabase
     .from('ticket_admissions')
     .update({
-      attendee_name: name,
+      ...patch,
       status: 'pending_zoom',
       zoom_join_link: null,
       zoom_attempts: row.zoom_attempts + 1,
@@ -329,7 +344,7 @@ export async function renameAdmission(deps: AdminDeps, id: string, name: string)
     const { error: undoError } = await supabase
       .from('ticket_admissions')
       .update({
-        attendee_name: row.attendee_name,
+        ...('attendee_name' in patch ? { attendee_name: row.attendee_name } : { attendee_email: row.attendee_email }),
         status: row.status,
         zoom_join_link: row.zoom_join_link,
         zoom_attempts: row.zoom_attempts,
@@ -344,7 +359,8 @@ export async function renameAdmission(deps: AdminDeps, id: string, name: string)
     throw new AdminActionError('zoom_failed', 502)
   }
 
-  await audit(deps, 'rename_admission', { admission_id: id }, { attendee_name: row.attendee_name }, { attendee_name: name })
+  const before = 'attendee_name' in patch ? { attendee_name: row.attendee_name } : { attendee_email: row.attendee_email }
+  await audit(deps, action, { admission_id: id }, before, patch)
   const active = await registerClaimed(deps, claimed)
   if (active !== null) await emailJoinLink(active)
   return { registered: active !== null }

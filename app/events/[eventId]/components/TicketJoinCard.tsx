@@ -27,6 +27,7 @@ const ERROR_KEYS: Record<TicketError, TranslationKey> = {
   not_ready: 'tickets.join.notReady',
   other_device: 'tickets.join.otherDevice',
   failed: 'tickets.err.failed',
+  attempts_used: 'tickets.err.attempts_used',
 }
 
 export function Message({ text, alert = false }: { text: string; alert?: boolean }) {

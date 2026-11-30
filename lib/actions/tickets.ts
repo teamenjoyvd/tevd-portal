@@ -11,19 +11,21 @@ import { ticketErrorCode } from '@/lib/server/tickets/errors'
 import { claimFirstDevice, createDeviceCode, holdsDevice, moveDevice } from '@/lib/server/tickets/device'
 import { deviceCookieName } from '@/lib/server/tickets/held'
 import { getTicketFlow, onlineWindow } from '@/lib/server/tickets/flow'
-import { emailJoinLink, mayEmail, sendDeviceCodeEmail } from '@/lib/server/tickets/link-email'
+import { emailJoinLink, mayEmail, sendDeviceCodeEmail, sendJoinLinkEmail } from '@/lib/server/tickets/link-email'
+import { AdminActionError, correctAdmissionEmail, revokeAdmission } from '@/lib/server/tickets/admin'
 import { findPass, verifiedEmails, withFreshCodes, type TicketPass } from '@/lib/server/tickets/passes'
 import { sendPassCopy } from '@/lib/server/tickets/pass-email'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 import { resolveShareLink } from '@/lib/server/tickets/share'
 import { notifySharerOfRegistration } from '@/lib/notifications/share-events'
-import { healPendingAdmissions, redeem, registerWithZoom, type TicketAdmission } from '@/lib/server/tickets/redeem'
+import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, registerWithZoom, type TicketAdmission } from '@/lib/server/tickets/redeem'
 
 // Each exported function is a public endpoint: every argument is untrusted.
 
 export type TicketError =
   | 'invalid_input' | 'rate_limited' | 'not_found' | 'void' | 'expired' | 'outside_window' | 'no_entries' | 'full'
   | 'duplicate_email' | 'cancelled' | 'not_covered' | 'not_ticketed' | 'not_ready' | 'other_device' | 'failed'
+  | 'attempts_used'
 type Fail = { ok: false; code: TicketError }
 const fail = (code: TicketError): Fail => ({ ok: false, code })
 
@@ -419,4 +421,88 @@ export async function resendPasses(input: { email: string }): Promise<{ ok: true
     }
   })
   return { ok: true }
+}
+
+// ── The attendee's own place (2611-DEV-903) ─────────────────────────────────
+// Only the device that holds a place (registered on it, or first pressed Join)
+// may resend, correct or cancel it: the emailed link alone is not enough.
+
+type MineResult = { ok: true; emailed?: boolean } | Fail
+
+async function heldPlace(supabase: ReturnType<typeof createServiceClient>, admissionId: string) {
+  const { data, error } = await supabase
+    .from('ticket_admissions')
+    .select('*, calendar_events!inner(start_time, end_time, cancelled_at, tickets_cancelled_at)')
+    .eq('id', admissionId)
+    .eq('mode', 'online')
+    .in('status', ['pending_zoom', 'active'])
+    .maybeSingle()
+  if (error) throw error
+  if (data === null) return null
+  if (!holdsDevice(data.device_token_hash, (await cookies()).get(deviceCookieName(data.id))?.value)) return null
+  return data
+}
+
+const SELF_ERRORS: Record<string, TicketError> = {
+  started: 'outside_window',
+  attempts_used: 'attempts_used',
+  not_online: 'not_found',
+  not_found: 'not_found',
+  revoked: 'cancelled',
+}
+
+function selfFail(err: unknown, where: string): Fail {
+  if (err instanceof AdminActionError) return fail(SELF_ERRORS[err.code] ?? 'failed')
+  console.error(`[tickets] ${where}`, err instanceof Error ? err.name : 'error')
+  return fail('failed')
+}
+
+export async function resendMyLink(input: { admissionId: string }): Promise<MineResult> {
+  if (!uuid.safeParse(input.admissionId).success) return fail('not_found')
+  try {
+    const supabase = createServiceClient()
+    const row = await heldPlace(supabase, input.admissionId)
+    if (row === null || row.attendee_email === null) return fail('not_found')
+    if (!(await mayEmail(row.attendee_email))) return fail('rate_limited')
+    return { ok: true, emailed: await sendJoinLinkEmail(row) }
+  } catch (err) {
+    return selfFail(err, 'resendMyLink')
+  }
+}
+
+export async function fixMyEmail(input: { admissionId: string; email: string }): Promise<MineResult> {
+  const email = z.email().max(320).safeParse(String(input.email ?? '').trim().toLowerCase())
+  if (!uuid.safeParse(input.admissionId).success || !email.success) return fail('invalid_input')
+  try {
+    const supabase = createServiceClient()
+    const row = await heldPlace(supabase, input.admissionId)
+    if (row === null) return fail('not_found')
+    if (Date.now() >= Date.parse(row.calendar_events.start_time)) return fail('outside_window')
+    if (!(await mayEmail(email.data))) return fail('rate_limited')
+    const result = await correctAdmissionEmail(
+      { supabase, zoom: createZoomPort(supabase), adminId: null },
+      row.id,
+      email.data,
+      MAX_ZOOM_ATTEMPTS,
+    )
+    // Re-registering clears the device; this one asked, so it keeps the place.
+    const token = await claimFirstDevice(supabase, row.id)
+    if (token !== null) await rememberDevice(row, row.calendar_events.end_time, token)
+    return { ok: true, emailed: result.registered }
+  } catch (err) {
+    return selfFail(err, 'fixMyEmail')
+  }
+}
+
+export async function cancelMyPlace(input: { admissionId: string }): Promise<MineResult> {
+  if (!uuid.safeParse(input.admissionId).success) return fail('not_found')
+  try {
+    const supabase = createServiceClient()
+    const row = await heldPlace(supabase, input.admissionId)
+    if (row === null) return fail('not_found')
+    await revokeAdmission({ supabase, zoom: createZoomPort(supabase), adminId: null }, row.id)
+    return { ok: true }
+  } catch (err) {
+    return selfFail(err, 'cancelMyPlace')
+  }
 }

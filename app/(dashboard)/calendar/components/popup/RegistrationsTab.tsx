@@ -173,7 +173,7 @@ export default function RegistrationsTab({ eventId, t, isAdmin = false }: Props)
                 )}
                 {r.pass_id !== null && (r.exit === 'no_email' || r.exit === 'zoom_failed') && (
                   <TicketAction invalidate={queryKey} spec={{
-                    path: `passes/${r.pass_id}/email`, label: 'admin.tickets.email',
+                    path: r.mode === 'online' ? path('email') : `passes/${r.pass_id}/email`, label: 'admin.tickets.email',
                     input: { label: 'admin.tickets.email.label', type: 'email', body: (v) => ({ email: v.trim() }) },
                   }} />
                 )}

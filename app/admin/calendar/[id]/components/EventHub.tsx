@@ -258,7 +258,7 @@ function PersonJourney({ r, queryKey }: { r: EventRegistration; queryKey: readon
             )}
             {r.pass_id !== null && (
               <TicketAction invalidate={queryKey} spec={{
-                path: `passes/${r.pass_id}/email`, label: 'admin.tickets.email',
+                path: r.mode === 'online' ? path('email') : `passes/${r.pass_id}/email`, label: 'admin.tickets.email',
                 input: { label: 'admin.tickets.email.label', type: 'email', body: (v) => ({ email: v.trim() }) },
               }} />
             )}
