@@ -39,7 +39,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   // ── CSV ────────────────────────────────────────────────────────────────────
   const rows: string[] = [
-    ['Event Title', 'Event Date', 'Share Method', 'Shared At', 'Clicks',
+    ['Event Title', 'Event Date', 'Share Method', 'Shared At', 'Opens', 'Unique visitors',
      'Guest Name', 'Guest Email', 'Stage', 'In the meeting'].join(','),
   ]
 
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     if (link.guests.length === 0) {
       rows.push([
         eventTitle, eventDate, link.share_method, `"${sharedAt}"`,
-        String(link.click_count), '', '', '', '',
+        String(link.opens), String(link.visitors), '', '', '', '',
       ].join(','))
     } else {
       for (const g of link.guests) {
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         const attendedAt = g.attended_at ? toLocalDateTime(g.attended_at) : ''
         rows.push([
           eventTitle, eventDate, link.share_method, `"${sharedAt}"`,
-          String(link.click_count),
+          String(link.opens), String(link.visitors),
           `"${g.name.replace(/"/g, '""')}"`,
           `"${(g.email ?? '').replace(/"/g, '""')}"`,
           gStatus,

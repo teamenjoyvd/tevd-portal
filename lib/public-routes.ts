@@ -35,6 +35,7 @@ export const PUBLIC_ROUTE_PATTERNS = [
   '/api/webhooks/(.*)',
   '/api/internal/jobs/(.*)',
   '/api/tickets/checkout',
+  '/api/share-links/visit',
   '/api/calendar',
   '/api/calendar/(.*)',
   '/api/events/:id',

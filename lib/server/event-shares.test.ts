@@ -11,23 +11,28 @@ type RawLink = {
   id: string
   token: string
   share_method: string
-  click_count: number
   created_at: string
   revoked_at: string | null
   event: { id: string; title: string; start_time: string } | null
 }
 
-function buildClient(links: RawLink[], journey: Record<string, JourneyRow[]>, calls: unknown[] = []) {
-  const builder = {
-    select: () => builder,
-    eq: () => builder,
-    gte: () => builder,
-    lte: () => builder,
-    order: () => builder,
-    then: (resolve: (v: { data: RawLink[]; error: null }) => unknown) => resolve({ data: links, error: null }),
+type Visit = { link_id: string; visit_day: string; visitor_hash: string; profile_id: string | null; opens: number }
+
+function buildClient(links: RawLink[], journey: Record<string, JourneyRow[]>, calls: unknown[] = [], visits: Visit[] = []) {
+  const builder = (data: unknown[]) => {
+    const b = {
+      select: () => b,
+      eq: () => b,
+      gte: () => b,
+      lte: () => b,
+      order: () => b,
+      in: (_col: string, ids: string[]) => builder((data as Visit[]).filter((v) => ids.includes(v.link_id))),
+      then: (resolve: (v: { data: unknown[]; error: null }) => unknown) => resolve({ data, error: null }),
+    }
+    return b
   }
   return {
-    from: () => builder,
+    from: (table: string) => builder(table === 'share_link_visits' ? visits : links),
     rpc: async (fn: string, args: { p_event_id: string; p_viewer: string }) => {
       calls.push([fn, args])
       return { data: journey[args.p_event_id] ?? [], error: null }
@@ -47,7 +52,7 @@ function row(over: Partial<JourneyRow> & { id: string; name: string }): JourneyR
 }
 
 const link = (id = 'l1', eventId = 'e1'): RawLink => ({
-  id, token: `tok-${id}`, share_method: 'native', click_count: 3, created_at: '2026-08-01T09:00:00.000Z', revoked_at: null,
+  id, token: `tok-${id}`, share_method: 'native', created_at: '2026-08-01T09:00:00.000Z', revoked_at: null,
   event: { id: eventId, title: 'Kickoff', start_time: '2026-09-01T18:00:00.000Z' },
 })
 
@@ -61,6 +66,18 @@ async function run(links: RawLink[], journey: Record<string, JourneyRow[]>, filt
 }
 
 describe('fetchEventShares', () => {
+  it('counts opens, and visitors once a day for guests and once per profile for members', async () => {
+    const visits: Visit[] = [
+      { link_id: 'l1', visit_day: '2026-09-01', visitor_hash: 'a', profile_id: null, opens: 3 },
+      { link_id: 'l1', visit_day: '2026-09-02', visitor_hash: 'a', profile_id: null, opens: 1 },
+      { link_id: 'l1', visit_day: '2026-09-01', visitor_hash: 'profile:pm', profile_id: 'pm', opens: 1 },
+      { link_id: 'l1', visit_day: '2026-09-02', visitor_hash: 'profile:pm', profile_id: 'pm', opens: 2 },
+      { link_id: 'l9', visit_day: '2026-09-01', visitor_hash: 'z', profile_id: null, opens: 5 },
+    ]
+    const { data } = await fetchEventShares(buildClient([link('l1'), link('l2')], {}, [], visits), 'p1', {})
+    expect(data!.map((l) => [l.id, l.opens, l.visitors])).toEqual([['l1', 7, 3], ['l2', 0, 0]])
+  })
+
   it('asks event_journey once per event, as the member', async () => {
     const calls: unknown[] = []
     await fetchEventShares(buildClient([link('l1', 'e1'), link('l2', 'e1'), link('l3', 'e2')], {}, calls), 'p1', {})

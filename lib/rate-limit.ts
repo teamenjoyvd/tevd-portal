@@ -102,6 +102,13 @@ export async function consumeCheckoutSlot(ip: string): Promise<boolean> {
   return consumeSlot(`ticket-checkout:${ip}`, 'ticket-checkout', 10 * 60 * 1000, 100)
 }
 
+// -- Invite-link opens (2612-DEV-921) -----------------------------------------
+// A real visitor opens a link a few times; this stops one IP inflating counts.
+
+export async function consumeShareVisitSlot(ip: string): Promise<boolean> {
+  return consumeSlot(`share-visit:${ip}`, 'share-visit', 60 * 60 * 1000, 30)
+}
+
 // -- Ticket codes -------------------------------------------------------------
 // Per IP and, when a code is typed, per code. Both must have room.
 
