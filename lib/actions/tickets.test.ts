@@ -234,11 +234,11 @@ describe('free registration', () => {
       ]
     })
 
-    it('credits the link, counts the registration and tells the sharer', async () => {
+    it('credits the link and tells the sharer; opens are the beacon\'s, so no click is counted (2612-DEV-926)', async () => {
       answer(true, h.tables.ticket_admissions[0])
       expect(await actions.registerFree({ ...input, shareToken: TOKEN })).toMatchObject({ ok: true, admissionId: A1 })
       expect(h.tables.ticket_admissions[0].share_link_id).toBe('link-1')
-      expect(linkCount()).toEqual([['increment_share_link_click', { link_id: 'link-1' }]])
+      expect(linkCount()).toEqual([])
       expect(h.notify).toHaveBeenCalledWith('link-1', 'Ann Lee')
       // Its own throttle bucket, as on the guest form.
       expect(slotKeys()).toContain('guest-reg:link:link-1')

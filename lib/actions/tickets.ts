@@ -7,18 +7,17 @@ import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
 import { consumeCodeAttempt, consumeDeviceCodeAttempt, consumeRegistrationSlot } from '@/lib/rate-limit'
 import { createZoomPort } from '@/lib/server/zoom/port'
-import { ticketErrorCode } from '@/lib/server/tickets/errors'
 import { claimFirstDevice, createDeviceCode, holdsDevice, moveDevice } from '@/lib/server/tickets/device'
 import { deviceCookieName } from '@/lib/server/tickets/held'
 import { getTicketFlow, onlineWindow, type AttendMode } from '@/lib/server/tickets/flow'
 import { emailJoinLink, mayEmail, sendDeviceCodeEmail, sendJoinLinkEmail } from '@/lib/server/tickets/link-email'
 import { AdminActionError, correctAdmissionEmail, revokeAdmission } from '@/lib/server/tickets/admin'
-import { findPass, verifiedEmails, withFreshCodes, type TicketPass } from '@/lib/server/tickets/passes'
+import { findPass, verifiedEmails, type TicketPass } from '@/lib/server/tickets/passes'
 import { sendPassCopy } from '@/lib/server/tickets/pass-email'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 import { resolveShareLink } from '@/lib/server/tickets/share'
-import { notifySharerOfRegistration } from '@/lib/notifications/share-events'
-import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, registerWithZoom, type TicketAdmission } from '@/lib/server/tickets/redeem'
+import { placeFree, registerQuietly, rememberDevice } from '@/lib/server/tickets/free-registration'
+import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, type TicketAdmission } from '@/lib/server/tickets/redeem'
 
 // Each exported function is a public endpoint: every argument is untrusted.
 
@@ -40,16 +39,6 @@ const person = z.object({ name: z.string().trim().min(2).max(200), email: z.emai
 async function clientIp(): Promise<string> {
   const ip = ((await headers()).get('x-forwarded-for') ?? '').split(',')[0].trim()
   return ip === '' ? 'unknown' : ip
-}
-
-async function rememberDevice(row: { id: string; event_id: string }, endTime: string, token: string) {
-  ;(await cookies()).set(deviceCookieName(row.id), token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: `/events/${row.event_id}`,
-    expires: new Date(endTime),
-  })
 }
 
 // ── Free registration ───────────────────────────────────────────────────────
@@ -95,12 +84,6 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
     : { shareLinkId, eventId, windowMs: 60 * 60 * 1000, max: REGISTRATIONS_PER_LINK_PER_HOUR }
   if (!(await consumeRegistrationSlot(slot))) return fail('rate_limited')
   try {
-    const flow = await getTicketFlow(supabase, eventId)
-    if (flow === null || flow.kind !== 'free') return fail('not_ticketed')
-    if (flow.event.cancelled) return fail('cancelled')
-    const mode = parsed.data.mode ?? flow.event.modes[0]
-    if (!flow.event.modes.includes(mode)) return fail('invalid_input')
-
     // A member registers as themself, whatever the request says.
     let profileId: string | null = null
     const { userId } = await auth()
@@ -118,87 +101,10 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
         if (full !== '') name = full
       }
     }
-
-    const { data, error } = await withFreshCodes(({ unlockCode, qrToken }) =>
-      kind === 'request'
-        ? supabase.rpc('request_free_place', {
-            p_event_id: eventId,
-            p_name: name,
-            p_email: email,
-            p_profile_id: profileId as string,
-            p_mode: mode,
-            p_unlock_code: unlockCode,
-            p_qr_token: qrToken,
-          })
-        : supabase.rpc('register_free_admission', {
-            p_event_id: eventId,
-            p_name: name,
-            p_email: email,
-            // Generated types drop SQL nullability; NULL is valid here.
-            p_profile_id: profileId as string,
-            p_mode: mode,
-            p_admitted_via: 'registration',
-            p_actor: null as unknown as string,
-            p_unlock_code: unlockCode,
-            p_qr_token: qrToken,
-          }),
-    )
-    if (error) return fail(ticketErrorCode(error) ?? 'failed')
-    const { created, admission } = data as unknown as { created: boolean; admission: TicketAdmission }
-    if (shareLinkId !== null) await creditShare(supabase, admission.id, shareLinkId, created, name)
-
-    // A request waits for an admin; nothing to send yet.
-    if (kind === 'request' || admission.status === 'waitlisted') {
-      return { ok: true, admissionId: created ? admission.id : null, ready: false, mode }
-    }
-
-    // Someone who only typed the address gets nothing on screen: the link goes to its inbox.
-    if (!created) {
-      await emailJoinLink(admission)
-      return { ok: true, admissionId: null, ready: false, mode: admission.mode as AttendMode }
-    }
-    // No Zoom behind it (a meeting URL, or in person): active at once (2612-DEV-926).
-    const active = admission.status === 'active' ? admission : await registerQuietly(supabase, admission)
-    const token = await claimFirstDevice(supabase, admission.id)
-    if (token !== null) await rememberDevice(admission, flow.event.end_time, token)
-    // A pending row gets its email from the healing job.
-    if (active !== null) after(() => emailJoinLink(active))
-    return { ok: true, admissionId: admission.id, ready: active !== null, mode }
+    return await placeFree(supabase, { eventId, name, email, profileId, mode: parsed.data.mode ?? null, shareLinkId, kind })
   } catch (err) {
     console.error('[tickets] registerFree', err instanceof Error ? err.name : 'error')
     return fail('failed')
-  }
-}
-
-/**
- * First touch wins: a link credits an admission only if none has yet. A share
- * that credits nobody must never fail the registration, so errors are logged.
- */
-async function creditShare(supabase: ReturnType<typeof createServiceClient>, admissionId: string, shareLinkId: string, created: boolean, name: string) {
-  try {
-    const { data, error } = await supabase
-      .from('ticket_admissions')
-      .update({ share_link_id: shareLinkId })
-      .eq('id', admissionId)
-      .is('share_link_id', null)
-      .select('id')
-    if (error) throw error
-    if (!created || data.length === 0) return
-    // click_count counts registrations through the link, as on the guest path.
-    const { error: countError } = await supabase.rpc('increment_share_link_click', { link_id: shareLinkId })
-    if (countError) throw countError
-    notifySharerOfRegistration(shareLinkId, name)
-  } catch (err) {
-    console.error('[tickets] share credit', err instanceof Error ? err.name : 'error')
-  }
-}
-
-async function registerQuietly(supabase: ReturnType<typeof createServiceClient>, row: TicketAdmission) {
-  try {
-    return await registerWithZoom({ supabase, zoom: createZoomPort(supabase) }, row)
-  } catch (err) {
-    console.error('[tickets] left pending', row.id, err instanceof Error ? err.name : 'error')
-    return null
   }
 }
 

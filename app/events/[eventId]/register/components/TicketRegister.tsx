@@ -44,7 +44,7 @@ export async function TicketRegister({ supabase, flow, lang, share }: Props) {
       {blocked !== null ? (
         <p className="text-sm" style={{ color: 'var(--text-primary)' }}>{t(blocked, lang)}</p>
       ) : (
-        <TicketRegisterForm eventId={event.id} lang={lang} member={member} heldIds={held.map((h) => h.id)} share={share} />
+        <TicketRegisterForm eventId={event.id} lang={lang} member={member} heldIds={held.map((h) => h.id)} share={share} modes={event.modes} />
       )}
       {held.length > 0 && (
         <div className="space-y-4 mt-6 pt-6" style={{ borderTop: '1px solid var(--border-default)' }}>
