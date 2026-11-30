@@ -3,13 +3,14 @@ import { auth, currentUser } from '@clerk/nextjs/server'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { onlineWindow, type TicketFlow } from '@/lib/server/tickets/flow'
 import { heldAdmissions } from '@/lib/server/tickets/held'
+import { shareQuery } from '@/lib/server/tickets/share'
 import { formatDateTime } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { BuyShell } from '../../buy/components/BuyShell'
 import { TicketJoinCard } from '../../components/TicketJoinCard'
 import { TicketRegisterForm } from './TicketRegisterForm'
 
-type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; lang: 'en' | 'bg' }
+type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; lang: 'en' | 'bg'; share: string | null }
 
 /** The same address registerFree() enforces: the verified primary one. */
 async function loadMember(supabase: Props['supabase']) {
@@ -26,9 +27,10 @@ async function loadMember(supabase: Props['supabase']) {
 }
 
 /** The register page of a ticketed event. */
-export async function TicketRegister({ supabase, flow, lang }: Props) {
+export async function TicketRegister({ supabase, flow, lang, share }: Props) {
   const { event } = flow
-  if (flow.kind === 'code') redirect(`/events/${event.id}/join`)
+  // A paid event: the share link rides along to the buy page (ADR-022).
+  if (flow.kind === 'code') redirect(`/events/${event.id}/join${shareQuery(share)}`)
 
   const blocked =
     event.cancelled ? 'tickets.err.cancelled'
@@ -42,7 +44,7 @@ export async function TicketRegister({ supabase, flow, lang }: Props) {
       {blocked !== null ? (
         <p className="text-sm" style={{ color: 'var(--text-primary)' }}>{t(blocked, lang)}</p>
       ) : (
-        <TicketRegisterForm eventId={event.id} lang={lang} member={member} heldIds={held.map((h) => h.id)} />
+        <TicketRegisterForm eventId={event.id} lang={lang} member={member} heldIds={held.map((h) => h.id)} share={share} />
       )}
       {held.length > 0 && (
         <div className="space-y-4 mt-6 pt-6" style={{ borderTop: '1px solid var(--border-default)' }}>

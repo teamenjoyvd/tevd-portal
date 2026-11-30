@@ -8,13 +8,13 @@ import {
   BUTTON_CLASS, BUTTON_STYLE, INPUT_CLASS, INPUT_STYLE, Message, TicketJoinCard, errorText,
 } from '../../components/TicketJoinCard'
 
-type Props = { eventId: string; lang: 'en' | 'bg'; member: { name: string; email: string } | null; heldIds: string[] }
+type Props = { eventId: string; lang: 'en' | 'bg'; member: { name: string; email: string } | null; heldIds: string[]; share: string | null }
 
-export function TicketRegisterForm({ eventId, lang, member, heldIds }: Props) {
+export function TicketRegisterForm({ eventId, lang, member, heldIds, share }: Props) {
   const t = (key: TranslationKey) => translate(key, lang)
   const [name, setName] = useState(member?.name ?? '')
   const [email, setEmail] = useState(member?.email ?? '')
-  const register = useMutation({ mutationFn: () => registerFree({ eventId, name, email }) })
+  const register = useMutation({ mutationFn: () => registerFree({ eventId, name, email, shareToken: share }) })
 
   if (register.data?.ok) {
     const { admissionId, ready } = register.data

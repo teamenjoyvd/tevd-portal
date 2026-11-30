@@ -7,6 +7,8 @@ const mockSlot = vi.fn()
 let event: Record<string, unknown>
 let admitted = 0
 let inserted: Record<string, unknown>[]
+// The share link the token resolves to, or null when revoked / unknown.
+let shareLink: { id: string } | null
 let updates: Record<string, unknown>[]
 let productKind: 'single' | 'pack'
 
@@ -25,12 +27,12 @@ vi.mock('@/lib/supabase/service', () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {}
       Object.assign(q, {
-        select: () => q, eq: () => q, in: () => q,
+        select: () => q, eq: () => q, in: () => q, is: () => q,
         order: async () => ({
           data: [{ id: PRODUCT, kind: productKind, series_key: 'tuesday', event_id: null, price_cents: 500, entries: 1, validity_days: 60 }],
           error: null,
         }),
-        maybeSingle: async () => ({ data: table === 'calendar_events' ? event : { id: 'profile1' }, error: null }),
+        maybeSingle: async () => ({ data: table === 'calendar_events' ? event : table === 'event_share_links' ? shareLink : { id: 'profile1' }, error: null }),
         insert: (r: Record<string, unknown>) => (inserted.push(r), q),
         single: async () => ({ data: { id: 'order1' }, error: null }),
         update: (r: Record<string, unknown>) => (updates.push(r), q),
@@ -51,6 +53,7 @@ beforeEach(() => {
   event = { id: EVENT, title: 'Tuesday', start_time: minutes(0), end_time: minutes(90), source: 'zoom', series_key: 'tuesday', in_person_capacity: 10, tickets_cancelled_at: null, cancelled_at: null }
   admitted = 0
   inserted = []
+  shareLink = null
   updates = []
   productKind = 'single'
   mockAuth.mockReset().mockResolvedValue({ userId: null })
@@ -77,6 +80,23 @@ describe('POST /api/tickets/checkout', () => {
     expect(params.line_items[0].price_data).toMatchObject({ currency: 'eur', unit_amount: 500 })
     expect(params).toMatchObject({ client_reference_id: 'order1', payment_intent_data: { metadata: { order_id: 'order1' } } })
     expect(options).toEqual({ idempotencyKey: 'order1' })
+  })
+
+  it('credits the share link the buyer arrived through (2611-DEV-885)', async () => {
+    shareLink = { id: 'link-1' }
+    await post({ ...body, share: 'tokTOKtokTOKtok12345_-' })
+    expect(inserted[0]).toMatchObject({ share_link_id: 'link-1' })
+  })
+
+  it.each([
+    ['no token', undefined, { id: 'link-1' }],
+    ['a malformed token', 'not a token', { id: 'link-1' }],
+    ['a revoked or unknown link', 'tokTOKtokTOKtok12345_-', null],
+  ])('credits nobody for %s, and still sells', async (_label, share, link) => {
+    shareLink = link
+    const res = await post({ ...body, share })
+    expect(res.status).toBe(200)
+    expect(inserted[0]).toMatchObject({ share_link_id: null })
   })
 
   it('links a member only for their own verified email', async () => {
