@@ -35,6 +35,10 @@ export type EventRegistration = {
   is_member: boolean
   /** pending | confirmed | attended | cancelled, mapped from stage and exit. */
   status: string
+  /** admission = a ticket admission; registration = a legacy guest registration. */
+  source: 'admission' | 'registration'
+  pass_id: string | null
+  mode: 'online' | 'in_person' | null
   /** ADR-022 journey stage and exit, computed by event_journey. */
   stage: Stage
   exit: Exit | null

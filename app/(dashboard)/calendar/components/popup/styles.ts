@@ -24,9 +24,17 @@ export const REQUEST_STATUS_STYLES = {
   cancelled: { bg: 'var(--status-neutral-bg)', color: 'var(--status-neutral-fg)' },
 }
 
-export const REGISTRATION_STATUS_STYLES = {
-  attended:  { bg: 'var(--status-success-bg)', color: 'var(--status-success-fg)' },
-  cancelled: { bg: 'var(--status-alert-bg)',   color: 'var(--status-alert-fg)'   },
-  confirmed: { bg: 'var(--status-info-bg)',    color: 'var(--status-info-fg)'    },
-  pending:   { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' },
+/** ADR-022 journey: a stage, or the exit that replaced it. */
+export const JOURNEY_STYLES = {
+  registered:     { bg: 'var(--status-neutral-bg)', color: 'var(--status-neutral-fg)' },
+  email_received: { bg: 'var(--status-info-bg)',    color: 'var(--status-info-fg)'    },
+  clicked:        { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' },
+  in_meeting:     { bg: 'var(--status-info-bg)',    color: 'var(--status-info-fg)'    },
+  participated:   { bg: 'var(--status-success-bg)', color: 'var(--status-success-fg)' },
+  cancelled:      { bg: 'var(--status-neutral-bg)', color: 'var(--status-neutral-fg)' },
+  revoked:        { bg: 'var(--status-neutral-bg)', color: 'var(--status-neutral-fg)' },
+  zoom_pending:   { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' },
+  zoom_failed:    { bg: 'var(--status-alert-bg)',   color: 'var(--status-alert-fg)'   },
+  no_email:       { bg: 'var(--status-alert-bg)',   color: 'var(--status-alert-fg)'   },
 }
+
