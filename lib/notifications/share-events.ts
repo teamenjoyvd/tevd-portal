@@ -5,7 +5,7 @@
 import * as React from 'react'
 import { clerkClient } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getEmailConfig, sendNotificationEmail, type SendEmailPayload } from '@/lib/email/send'
+import { getEmailConfig, isEmailAllowedFor, sendNotificationEmail, type SendEmailPayload } from '@/lib/email/send'
 import { consumeEmailCap } from '@/lib/rate-limit'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { ShareGuestRegisteredEmail } from '@/lib/email/templates/ShareGuestRegisteredEmail'
@@ -25,6 +25,7 @@ const SHARE_EMAIL_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000
 type Lang = 'en' | 'bg'
 
 type ShareLinkContext = {
+  sharerId:     string
   sharerEmail:  string
   sharerName:   string
   eventTitle:   string
@@ -81,7 +82,7 @@ async function resolveShareLinkContext(
     .from('event_share_links')
     .select(`
       lang,
-      profile:profiles ( first_name, last_name, contact_email, clerk_id ),
+      profile:profiles ( id, first_name, last_name, contact_email, clerk_id ),
       event:calendar_events ( title )
     `)
     .eq('id', shareLinkId)
@@ -106,6 +107,7 @@ async function resolveShareLinkContext(
   if (sharerEmail === null) return null
 
   return {
+    sharerId:    profile.id,
     sharerEmail,
     sharerName:  `${profile.first_name} ${profile.last_name}`.trim(),
     eventTitle:  event.title,
@@ -134,6 +136,9 @@ async function sendShareNotification(payload: SendEmailPayload): Promise<void> {
   // row could hold `"true"` or `1`. A master kill switch fails closed.
   if (config.enabled !== true) return
   if (config.notification_types[payload.template] === false) return
+  // The sharer's own preference, checked ahead of the cap for the same reason
+  // (2611-DEV-881). sendNotificationEmail checks it again via recipientProfileId.
+  if (payload.recipientProfileId && !(await isEmailAllowedFor(payload.recipientProfileId, payload.template))) return
 
   const withinDailyCap = await consumeEmailCap({
     recipient: payload.to,
@@ -166,6 +171,7 @@ export function notifySharerOfRegistration(shareLinkId: string, guestName: strin
         : `${ctx.guestName} registered for ${ctx.eventTitle}`
       await sendShareNotification({
         to:       ctx.sharerEmail,
+        recipientProfileId: ctx.sharerId,
         subject,
         html,
         template: 'share_guest_registered',
@@ -193,6 +199,7 @@ export function notifySharerOfAttendance(shareLinkId: string, guestName: string)
         : `${ctx.guestName} joined ${ctx.eventTitle}`
       await sendShareNotification({
         to:       ctx.sharerEmail,
+        recipientProfileId: ctx.sharerId,
         subject,
         html,
         template: 'share_guest_attended',
@@ -220,6 +227,7 @@ export function notifySharerOfCancellation(shareLinkId: string, guestName: strin
         : `${ctx.guestName} cancelled for ${ctx.eventTitle}`
       await sendShareNotification({
         to:       ctx.sharerEmail,
+        recipientProfileId: ctx.sharerId,
         subject,
         html,
         template: 'share_guest_cancelled',

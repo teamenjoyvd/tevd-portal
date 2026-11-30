@@ -1,5 +1,6 @@
 import { Resend } from 'resend'
 import { createServiceClient } from '@/lib/supabase/service'
+import { emailAllowed, loadPreferencesRow } from '@/lib/notifications/preferences'
 
 // -- Lazy-init Resend client --------------------------------------------------
 // Not constructed at module load so missing key in dev doesn't crash boot.
@@ -50,6 +51,13 @@ export type SendEmailPayload = {
   template: string
   /** Any serialisable metadata to store in notification_delivery_log.payload (profile IDs, amounts...) */
   meta?: Record<string, unknown>
+  /**
+   * The recipient's profile, when the recipient is a member. sendNotificationEmail
+   * then also honours that member's own notification preferences (2611-DEV-881).
+   * Leave unset for mail to a non-member (a guest, the admin alert address).
+   * Ignored by sendTransactionalEmail.
+   */
+  recipientProfileId?: string
   /** Base64 content. With a contentId the HTML can show it as `cid:<contentId>`. */
   attachments?: { filename: string; content: string; contentId?: string }[]
 }
@@ -117,6 +125,8 @@ async function _dispatch(
  * - Never throws -- all errors are caught and written to notification_delivery_log.
  * - Respects the system-wide `email_config.enabled` flag.
  * - Respects per-notification-type toggles in `email_config.notification_types`.
+ * - With `recipientProfileId`, respects that member's notification preferences
+ *   (global email switch and per-template keys).
  * - Every attempt (success or failure) is written to notification_delivery_log for auditability.
  *
  * Known callers (dynamic imports evade grep — verify manually after any rename):
@@ -134,8 +144,28 @@ export async function sendNotificationEmail(payload: SendEmailPayload): Promise<
   // -- Per-type gate ----------------------------------------------------------
   if (config.notification_types[payload.template] === false) return
 
+  // -- Member gate ------------------------------------------------------------
+  if (payload.recipientProfileId) {
+    if (!(await isEmailAllowedFor(payload.recipientProfileId, payload.template))) return
+  }
+
   await _dispatch(payload)
   // Result intentionally discarded -- fire-and-forget contract.
+}
+
+/**
+ * Whether this member accepts notification emails with this template. Fails
+ * open on a read error, like the in-app gate in SQL: an outage must not
+ * silently drop mail the member never opted out of.
+ */
+export async function isEmailAllowedFor(profileId: string, template: string): Promise<boolean> {
+  try {
+    const row = await loadPreferencesRow(createServiceClient(), profileId)
+    return emailAllowed(row, template)
+  } catch (err) {
+    console.error('[email] preference read failed, sending anyway:', err)
+    return true
+  }
 }
 
 // -- Transactional dispatcher -------------------------------------------------

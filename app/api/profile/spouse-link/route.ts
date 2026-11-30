@@ -150,6 +150,7 @@ export async function POST(req: Request) {
         html,
         template: 'spouse_link_request',
         meta: { requester_id: profile.id, primary_id: primary.id },
+        recipientProfileId: primary.id,
       })
     ).catch(console.error)
   }

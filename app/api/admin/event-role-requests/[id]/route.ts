@@ -40,6 +40,7 @@ async function sendRoleEmail(payload: RoleEmailPayload): Promise<void> {
     html,
     template: 'event_role_request_result',
     meta: { request_id: payload.requestId, profile_id: payload.profileId },
+    recipientProfileId: payload.profileId,
   })
 }
 

@@ -92,7 +92,7 @@ Deno.serve(async (req: Request) => {
     // Fetch user preferences
     const { data: pref, error: prefErr } = await supabase
       .from('notification_preferences')
-      .select('email_enabled, in_app_enabled')
+      .select('email_enabled, in_app_enabled, preferences')
       .eq('profile_id', profile.id)
       .maybeSingle()
 
@@ -101,7 +101,13 @@ Deno.serve(async (req: Request) => {
       continue
     }
 
-    const emailEnabled = pref ? pref.email_enabled !== false : true
+    // Per-type keys (2611-DEV-881): preferences.email.doc_expiry === false turns
+    // this email off. The in-app row is also filtered in the database by
+    // trg_member_notifications_respect_preferences.
+    const prefKeys = (pref?.preferences ?? {}) as { email?: Record<string, unknown> }
+    const emailEnabled = pref
+      ? pref.email_enabled !== false && prefKeys.email?.doc_expiry !== false
+      : true
     const inAppEnabled = pref ? pref.in_app_enabled !== false : true
     const label = profile.document_active_type === 'passport' ? 'Passport' : 'National ID'
 

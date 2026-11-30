@@ -65,6 +65,7 @@ function sendPaymentEmail(args: {
             html,
             template: 'payment_status',
             meta: { payment_id: args.paymentId, profile_id: args.profileId },
+            recipientProfileId: args.profileId,
           }).catch(console.error)
         }).catch(console.error)
       }).catch(console.error)

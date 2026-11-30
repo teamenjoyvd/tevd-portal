@@ -89,6 +89,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
               html,
               template: 'payment_status',
               meta: { payment_id: typed.id, profile_id: typed.profile_id },
+              recipientProfileId: typed.profile_id,
             }).catch(console.error)
           }).catch(console.error)
         }).catch(console.error)

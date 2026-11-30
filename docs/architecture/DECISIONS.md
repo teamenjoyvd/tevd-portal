@@ -942,3 +942,26 @@ An existing product is never changed. A price an admin set, a product they switc
 - The €5 lives in one constant on the server and one on the admin form's note. They must change together.
 - Price changes affect new orders only. A sold pass keeps what was paid (ADR-019).
 - Exceptions (#860): the event's edit drawer has a Price box (`EventPriceBox`, `app/api/admin/calendar/[id]/price`, `lib/server/tickets/price.ts`) for an event with its own product: another price, or free. A series-priced event shows the series price and is not edited per event; an event that has ended is read-only. Products are never deleted: making an event free switches its paid products off. Every change writes a `ticket_audit` row (`event_price_changed`).
+
+---
+
+## ADR-021 — Member Notification Preferences Are Enforced Where Rows Are Written
+
+**Date:** 2026-11-30
+**Status:** Active
+
+### Context
+`notification_preferences` (in-app and email switches, per type) existed since July 2026, but only `enqueue-document-expiry` read it. In-app notifications are written by 11 SQL trigger functions and about 10 TypeScript paths, and notification emails by about 10 callers of `sendNotificationEmail`. A settings screen would have shown members switches that did nothing (#881).
+
+### Decision
+- **In-app: one `BEFORE INSERT` trigger on `member_notifications`** (`trg_member_notifications_respect_preferences`, migration `20261130000100`). It returns `NULL` (drops the row) when the recipient has `in_app_enabled = false` or `preferences.in_app.<type> = false`. No producer changes, and a new producer is covered without anyone remembering to check.
+- **Email: `sendNotificationEmail({ recipientProfileId })`.** With a member recipient it also checks `email_enabled` and `preferences.email.<template>`. Mail to a non-member (guest, admin alert address) passes no profile and is unaffected. `sendTransactionalEmail` (ticket links, sign-in links, ABO verification) never checks preferences.
+- **Keys are per type / per template, not per category.** `lib/notifications/registry.ts` groups them into the categories members see; the API writes every key of a switched-off category. SQL needs no category knowledge.
+- **Fail open.** Only a literal JSON `false` turns a key off, and a preference read error sends the email anyway.
+
+### Consequences
+- An insert into `member_notifications` may silently produce no row. Producers must not `.select()` the row they insert (none do; see `docs/ai/GOTCHAS.md`).
+- `run_los_digest` counts downline `trip_request` rows, so a member who mutes trips is not counted in their upline's digest.
+- A new `notification_type` must be added to `NOTIFICATION_TYPES` and a category in the registry; `registry.test.ts` fails until it is.
+- The doc-expiry email key is checked in the `enqueue-document-expiry` edge function, which deploys separately from the app.
+
