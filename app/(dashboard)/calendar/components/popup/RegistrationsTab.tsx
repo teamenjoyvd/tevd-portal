@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import Link from 'next/link'
 import { apiClient } from '@/lib/apiClient'
 import type { TranslationKey } from '@/lib/i18n'
 import { TicketAction } from '@/components/tickets/TicketAction'
@@ -82,6 +83,11 @@ export default function RegistrationsTab({ eventId, t, isAdmin = false }: Props)
 
   return (
     <div className="px-4 py-3 space-y-2">
+      {isAdmin && (
+        <Link href={`/admin/calendar/${eventId}`} className="inline-flex items-center text-xs font-semibold" style={{ color: 'var(--link)', minHeight: 36 }}>
+          {t('admin.hub.open')} →
+        </Link>
+      )}
       <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t('cal.tab.registrations')}>
         {FILTERS.filter(visible).map(f => (
           <button

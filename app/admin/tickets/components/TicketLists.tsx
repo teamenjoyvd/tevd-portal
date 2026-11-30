@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 
 import { useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -238,6 +239,9 @@ export function SessionsTab() {
             {t('admin.tickets.mode.in_person')}: {of(detail.data.inPerson, detail.data.inPersonCapacity)}
             {session.cancelled ? ` · ${t('admin.tickets.status.cancelled')}` : ''}
           </p>
+          <Link href={`/admin/calendar/${session.id}`} className="text-sm font-semibold" style={{ color: 'var(--link)' }}>
+            {t('admin.hub.open')} →
+          </Link>
           {!session.cancelled && (
             <TicketAction disabled={preview.data === undefined} spec={{
               path: `sessions/${session.id}/cancel`, label: 'admin.tickets.cancelSession',

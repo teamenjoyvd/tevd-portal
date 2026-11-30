@@ -1,0 +1,271 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { apiClient } from '@/lib/apiClient'
+import { useLanguage } from '@/lib/hooks/useLanguage'
+import type { TranslationKey } from '@/lib/i18n'
+import { formatDateTime } from '@/lib/format'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { StagePill } from '@/components/journey/StagePill'
+import { TicketAction } from '@/components/tickets/TicketAction'
+import type { EventRegistration } from '@/app/(dashboard)/calendar/components/popup/types'
+
+type Filter = 'all' | 'online' | 'in_person' | 'attention'
+const FILTERS: Filter[] = ['all', 'online', 'in_person', 'attention']
+const ATTENTION = new Set(['zoom_pending', 'zoom_failed', 'no_email'])
+
+function matches(r: EventRegistration, f: Filter, q: string): boolean {
+  if (q && !`${r.registrant} ${r.email ?? ''} ${r.sharer_name ?? ''}`.toLowerCase().includes(q)) return false
+  if (f === 'online') return r.mode === 'online'
+  if (f === 'in_person') return r.mode === 'in_person'
+  if (f === 'attention') return r.exit !== null && ATTENTION.has(r.exit)
+  return true
+}
+
+const live = (r: EventRegistration) => r.exit !== 'cancelled' && r.exit !== 'revoked'
+
+type Props = {
+  eventId: string
+  onlineCapacity: number | null
+  inPersonCapacity: number | null
+}
+
+/**
+ * The admin event hub roster (ADR-022, 2611-DEV-902). Reads the same
+ * event_journey rows as the calendar popup, so the two never disagree.
+ */
+export function EventHub({ eventId, onlineCapacity, inPersonCapacity }: Props) {
+  const { t } = useLanguage()
+  const queryKey = ['event-registrations', eventId] as const
+  const [filter, setFilter] = useState<Filter>('all')
+  const [q, setQ] = useState('')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const { data, isLoading, isError } = useQuery<{ registrations: EventRegistration[] }>({
+    queryKey,
+    queryFn: () => apiClient(`/api/events/${eventId}/registrations`),
+  })
+  const rows = useMemo(() => data?.registrations ?? [], [data])
+
+  const counts = useMemo(() => {
+    const active = rows.filter(live)
+    return {
+      online: active.filter((r) => r.mode === 'online').length,
+      in_person: active.filter((r) => r.mode === 'in_person').length,
+      meeting: active.filter((r) => r.stage === 'in_meeting' || r.stage === 'participated').length,
+      attention: rows.filter((r) => matches(r, 'attention', '')).length,
+      all: rows.length,
+    }
+  }, [rows])
+
+  const needle = q.trim().toLowerCase()
+  const shown = rows.filter((r) => matches(r, filter, needle))
+  const open = rows.find((r) => `${r.source}-${r.id}` === openId) ?? null
+
+  if (isLoading) {
+    return <div className="h-40 rounded-container animate-pulse" style={{ backgroundColor: 'var(--skeleton-base)' }} />
+  }
+  if (isError) {
+    return <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{t('cal.reg.error')}</p>
+  }
+
+  return (
+    <section className="space-y-4" aria-label={t('cal.tab.registrations')}>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        <Stat label={t('cal.reg.filter.online')} value={counts.online} of={onlineCapacity} />
+        <Stat label={t('cal.reg.filter.in_person')} value={counts.in_person} of={inPersonCapacity} />
+        <Stat label={t('cal.reg.stage.in_meeting')} value={counts.meeting} />
+        <Stat label={t('cal.reg.filter.attention')} value={counts.attention} alert={counts.attention > 0} />
+      </div>
+
+      <div className="flex flex-col md:flex-row md:items-center gap-2">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('admin.hub.search')}
+          aria-label={t('admin.hub.search')}
+          className="w-full md:w-64 border rounded-xl px-3 py-2.5 text-base sm:text-sm"
+          style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}
+        />
+        <div className="flex gap-1.5 overflow-x-auto" role="group">
+          {FILTERS.map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+              className={`flex-shrink-0 rounded-xl px-3 text-xs font-semibold border ${filter === f ? 'text-on-accent' : ''}`}
+              style={{
+                minHeight: 40,
+                borderColor: filter === f ? 'var(--brand-forest)' : 'var(--border-default)',
+                backgroundColor: filter === f ? 'var(--brand-forest)' : 'var(--bg-card)',
+                ...(filter === f ? {} : { color: f === 'attention' ? 'var(--status-alert-fg)' : 'var(--text-primary)' }),
+              }}
+            >
+              {t(`cal.reg.filter.${f}` as TranslationKey)} {f === 'all' ? counts.all : f === 'attention' ? counts.attention : counts[f]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="text-sm py-6 text-center" style={{ color: 'var(--text-secondary)' }}>
+          {rows.length === 0 ? t('cal.reg.empty') : t('cal.reg.filter.none')}
+        </p>
+      ) : (
+        <>
+          {/* Phone: one card per person. */}
+          <div className="md:hidden space-y-2">
+            {shown.map((r) => (
+              <button
+                key={`${r.source}-${r.id}`}
+                type="button"
+                onClick={() => setOpenId(`${r.source}-${r.id}`)}
+                data-testid="hub-row"
+                className="w-full text-left rounded-container p-3 flex items-start justify-between gap-2"
+                style={{ backgroundColor: 'var(--bg-card-raised)', border: '1px solid var(--border-default)', minHeight: 44 }}
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{r.registrant}</p>
+                  <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+                    {r.mode !== null ? t(`cal.reg.mode.${r.mode}` as TranslationKey) : ''}
+                    {r.sharer_name ? ` · ${t('profile.invites.via')} ${r.sharer_name}` : ''}
+                  </p>
+                </div>
+                <StagePill stage={r.stage} exit={r.exit} className="flex-shrink-0" />
+              </button>
+            ))}
+          </div>
+
+          {/* Wider: a table (ADR layout rule: 5+ columns). */}
+          <div className="hidden md:block overflow-x-auto rounded-container border" style={{ borderColor: 'var(--border-default)' }}>
+            <table className="w-full text-sm">
+              <thead>
+                <tr style={{ backgroundColor: 'var(--bg-card-raised)' }}>
+                  {(['admin.hub.col.name', 'admin.hub.col.mode', 'admin.hub.col.stage', 'admin.hub.col.via', 'admin.hub.col.registered'] as TranslationKey[]).map((k) => (
+                    <th key={k} className="text-left px-3 py-2 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>{t(k)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr
+                    key={`${r.source}-${r.id}`}
+                    data-testid="hub-row"
+                    style={{ borderTop: '1px solid var(--border-default)' }}
+                  >
+                    <td className="px-3 py-2">
+                      <button type="button" className="text-left" onClick={() => setOpenId(`${r.source}-${r.id}`)}>
+                        <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{r.registrant}</span>
+                        {r.email && <span className="block text-xs" style={{ color: 'var(--text-secondary)' }}>{r.email}</span>}
+                      </button>
+                    </td>
+                    <td className="px-3 py-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      {r.mode !== null ? t(`cal.reg.mode.${r.mode}` as TranslationKey) : '—'}
+                    </td>
+                    <td className="px-3 py-2"><StagePill stage={r.stage} exit={r.exit} /></td>
+                    <td className="px-3 py-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      {r.sharer_name ?? (r.is_member ? t('cal.reg.member') : t('profile.invites.direct'))}
+                    </td>
+                    <td className="px-3 py-2 text-xs" style={{ color: 'var(--text-secondary)' }}>{formatDateTime(r.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <Sheet open={open !== null} onOpenChange={(o) => { if (!o) setOpenId(null) }}>
+        <SheetContent side="right" aria-describedby="hub-person-desc" className="w-full sm:max-w-md overflow-y-auto">
+          {open !== null && <PersonJourney r={open} queryKey={queryKey} />}
+        </SheetContent>
+      </Sheet>
+    </section>
+  )
+}
+
+function Stat({ label, value, of, alert = false }: { label: string; value: number; of?: number | null; alert?: boolean }) {
+  return (
+    <div className="rounded-container border p-3" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card-raised)' }}>
+      <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: alert ? 'var(--status-alert-fg)' : 'var(--text-secondary)' }}>{label}</p>
+      <p className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
+        {value}
+        {of !== undefined && of !== null && <span className="text-sm font-normal" style={{ color: 'var(--text-secondary)' }}> / {of}</span>}
+      </p>
+    </div>
+  )
+}
+
+/** One person's journey: each signal and when it arrived. */
+function PersonJourney({ r, queryKey }: { r: EventRegistration; queryKey: readonly unknown[] }) {
+  const { t } = useLanguage()
+  const steps: { key: TranslationKey; at: string | null; extra?: string }[] = [
+    { key: 'cal.reg.stage.registered', at: r.created_at },
+    { key: 'admin.hub.step.sent', at: r.email_sent_at },
+    { key: 'cal.reg.stage.email_received', at: r.email_delivered_at },
+    ...(r.email_bounced_at ? [{ key: 'admin.hub.step.bounced' as TranslationKey, at: r.email_bounced_at }] : []),
+    { key: 'cal.reg.stage.clicked', at: r.join_clicked_at },
+    { key: 'cal.reg.stage.in_meeting', at: r.attended_at },
+    ...(r.mode === 'online'
+      ? [{
+          key: 'cal.reg.stage.participated' as TranslationKey,
+          at: r.stage === 'participated' ? r.left_at ?? r.attended_at : null,
+          extra: r.participated_minutes !== null ? `${r.participated_minutes} ${t('admin.hub.minutes')}` : undefined,
+        }]
+      : []),
+  ]
+  const ticket = r.source === 'admission' && r.exit !== 'cancelled'
+  const path = (action: string) => `admissions/${r.id}/${action}`
+
+  return (
+    <div className="space-y-5 pb-6">
+      <SheetHeader>
+        <SheetTitle>{r.registrant}</SheetTitle>
+        <SheetDescription id="hub-person-desc">
+          {[r.email, r.sharer_name ? `${t('profile.invites.via')} ${r.sharer_name}` : null, r.mode !== null ? t(`cal.reg.mode.${r.mode}` as TranslationKey) : null]
+            .filter(Boolean).join(' · ')}
+        </SheetDescription>
+      </SheetHeader>
+      <div className="px-4 space-y-4">
+        <StagePill stage={r.stage} exit={r.exit} />
+        <ol className="space-y-2">
+          {steps.map((s) => (
+            <li key={s.key} className="flex items-start gap-3">
+              <span
+                aria-hidden
+                className="mt-1 h-2.5 w-2.5 rounded-full flex-shrink-0"
+                style={{ backgroundColor: s.at ? 'var(--status-success-fg)' : 'var(--border-default)' }}
+              />
+              <div className="min-w-0">
+                <p className="text-sm" style={{ color: s.at ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{t(s.key)}</p>
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {s.at ? formatDateTime(s.at) : t('admin.hub.step.notYet')}
+                  {s.extra ? ` · ${s.extra}` : ''}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        {ticket && (
+          <div className="flex flex-wrap gap-2">
+            {(r.exit === 'zoom_pending' || r.exit === 'zoom_failed') && (
+              <TicketAction invalidate={queryKey} spec={{ path: path('retry'), label: 'admin.tickets.retry' }} />
+            )}
+            {r.pass_id !== null && (
+              <TicketAction invalidate={queryKey} spec={{ path: `passes/${r.pass_id}/resend`, label: 'admin.tickets.resend' }} />
+            )}
+            {r.pass_id !== null && (
+              <TicketAction invalidate={queryKey} spec={{
+                path: `passes/${r.pass_id}/email`, label: 'admin.tickets.email',
+                input: { label: 'admin.tickets.email.label', type: 'email', body: (v) => ({ email: v.trim() }) },
+              }} />
+            )}
+            <TicketAction invalidate={queryKey} spec={{ path: path('revoke'), label: 'admin.tickets.revoke', confirm: t('admin.tickets.revoke.confirm') }} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
