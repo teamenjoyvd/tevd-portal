@@ -187,6 +187,7 @@ export type Database = {
           access_roles: Database["public"]["Enums"]["user_role"][]
           allow_guest_registration: boolean
           available_roles: string[]
+          participation_settled_at: string | null
           cancel_finalise_at: string | null
           cancel_finalised_at: string | null
           cancelled_at: string | null
@@ -219,6 +220,7 @@ export type Database = {
           access_roles?: Database["public"]["Enums"]["user_role"][]
           allow_guest_registration?: boolean
           available_roles?: string[]
+          participation_settled_at?: string | null
           cancel_finalise_at?: string | null
           cancel_finalised_at?: string | null
           cancelled_at?: string | null
@@ -251,6 +253,7 @@ export type Database = {
           access_roles?: Database["public"]["Enums"]["user_role"][]
           allow_guest_registration?: boolean
           available_roles?: string[]
+          participation_settled_at?: string | null
           cancel_finalise_at?: string | null
           cancel_finalised_at?: string | null
           cancelled_at?: string | null
@@ -1934,6 +1937,8 @@ export type Database = {
       }
       ticket_admissions: {
         Row: {
+          participated_minutes: number | null
+          participation_source: string | null
           admitted_via: string
           cancelled_at: string | null
           cancelled_by: string | null
@@ -1959,6 +1964,8 @@ export type Database = {
           zoom_ref: string | null
         }
         Insert: {
+          participated_minutes?: number | null
+          participation_source?: string | null
           admitted_via: string
           cancelled_at?: string | null
           cancelled_by?: string | null
@@ -1984,6 +1991,8 @@ export type Database = {
           zoom_ref?: string | null
         }
         Update: {
+          participated_minutes?: number | null
+          participation_source?: string | null
           admitted_via?: string
           cancelled_at?: string | null
           cancelled_by?: string | null
@@ -2759,6 +2768,8 @@ export type Database = {
           cancelled_at: string | null
           cancelled_by: string | null
           attended_online_at: string | null
+          participated_minutes: number | null
+          participation_source: string | null
           attendee_email: string | null
           attendee_name: string
           checked_in_at: string | null
@@ -2819,6 +2830,8 @@ export type Database = {
           cancelled_at: string | null
           cancelled_by: string | null
           attended_online_at: string | null
+          participated_minutes: number | null
+          participation_source: string | null
           attendee_email: string | null
           attendee_name: string
           checked_in_at: string | null
@@ -3202,6 +3215,8 @@ export type Database = {
           cancelled_at: string | null
           cancelled_by: string | null
           attended_online_at: string | null
+          participated_minutes: number | null
+          participation_source: string | null
           attendee_email: string | null
           attendee_name: string
           checked_in_at: string | null
@@ -3271,6 +3286,8 @@ export type Database = {
           cancelled_at: string | null
           cancelled_by: string | null
           attended_online_at: string | null
+          participated_minutes: number | null
+          participation_source: string | null
           attendee_email: string | null
           attendee_name: string
           checked_in_at: string | null

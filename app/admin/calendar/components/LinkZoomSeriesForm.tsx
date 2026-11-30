@@ -56,12 +56,12 @@ const INPUT_STYLE = {
 
 const capacity = (value: string) => (value === '' ? null : Number(value))
 
-export function LinkZoomSeriesForm({ options, onClose }: { options: ZoomSeriesOptions | undefined; onClose: () => void }) {
+export function LinkZoomSeriesForm({ options, onClose, initialWebinarId = '' }: { options: ZoomSeriesOptions | undefined; onClose: () => void; initialWebinarId?: string }) {
   const { t } = useLanguage()
   const queryClient = useQueryClient()
   const webinars = options?.webinars ?? []
   const series = options?.series ?? []
-  const [webinarId, setWebinarId] = useState('')
+  const [webinarId, setWebinarId] = useState(initialWebinarId)
   const [manualId, setManualId] = useState('')
   const [seriesChoice, setSeriesChoice] = useState('')
   const [newKey, setNewKey] = useState('')
