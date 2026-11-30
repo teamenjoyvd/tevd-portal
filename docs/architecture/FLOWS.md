@@ -119,6 +119,50 @@ stateDiagram-v2
 - Cancel routes: member → `POST /api/profile/trips/[id]/cancel`; admin → `POST /api/admin/trips/registrations/[id]/cancel`. Both set `cancelled_at`. 409 if already cancelled.
 - `trip_registrations` has no `cancelled` enum value. Do not add one without a migration that also handles the cancelled_at signal.
 
+### Event registration and the invite journey (ADR-022, epic #883)
+**Target state; built one PR at a time.** Until a step lands, the "Today" column is what runs.
+
+Every registration, free or paid, is a ticket admission. Each person moves through six stages:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> LinkSent : member shares a link
+    [*] --> Registered : registers without a link (member Attend, walk-in, role approval)
+    LinkSent --> Registered : registers (admission created)
+    Registered --> EmailReceived : Resend email.delivered
+    EmailReceived --> ClickedJoin : presses Join (POST)
+    Registered --> ClickedJoin : presses Join before the delivery event arrives
+    ClickedJoin --> InMeeting : Zoom participant_joined
+    Registered --> InMeeting : door check-in / walk-in
+    InMeeting --> Participated : report minutes ≥ threshold, or in-person check-in
+
+    Registered --> Exit
+    EmailReceived --> Exit
+    ClickedJoin --> Exit
+    note right of Exit
+        Side exits keep the last stage reached:
+        cancelled (self / admin / event), link revoked,
+        email bounced, Zoom registration failed.
+    end note
+```
+
+| Stage | Target source | Today |
+|---|---|---|
+| Link sent | `event_share_links` (per link) | Same. `click_count` counts every open of the link, including repeats and scanners |
+| Registered | the admission | `guest_registrations` or `ticket_admissions`, depending on the event; the invites page reads only the first |
+| Email received | `notification_delivery_log.delivered_at` from the Resend webhook | Unknown: only sent or failed is logged |
+| Clicked join | `join_clicked_at`, set by the Join button | Guests: `attended_at`, stamped when the join page *loads*. Tickets: the device claim on Join (a POST), already a real click |
+| In the meeting | `attended_online_at` (Zoom webhook) or `checked_in_at` (door) | Ticket admissions only; never shown on the invites page |
+| Participated | `participated_minutes` from Zoom's participants report (job), or a check-in | Not recorded; "attended" stands in for it |
+
+**Rules**
+- The stage is computed in one place, `event_journey(event, viewer)`. The UI never computes a stage, and no page load writes one.
+- "No email received" = bounced, or no delivery 10 minutes after the send. Participated = at least 15 minutes in total, or half the event when it is shorter than 30 minutes.
+- Visibility is unchanged: admin sees all; core sees its inclusive downline; a member sees their own rows and their share-link guests. Member emails are shown to admins only.
+- Online without Zoom (a plain meeting URL): the admission is active at once and tracking ends at "Clicked join". Screens say so instead of showing an empty stage.
+- Moving the writers: each entry point (guest register, member Attend, role approval, cancel) moves to admissions in its own PR, while the read model unions both tables. The backfill comes last: old `attended_at` → `join_clicked_at`, and old magic-link tokens keep resolving until the event ends.
+
 ### Event cancellation (epic #821)
 One action, `cancel_event(id, source)` (source `admin`, `tickets` or `google`), for every place that ends an event.
 - **Nobody attached** (`event_attachments`: no active registration, no pending or approved role request, no ticket product, door order, admission or covering series pass): the event is deleted.
