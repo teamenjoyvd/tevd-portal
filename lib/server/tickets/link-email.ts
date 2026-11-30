@@ -31,6 +31,7 @@ export async function sendJoinLinkEmail(row: Recipient): Promise<boolean> {
     html: await renderEmailTemplate(React.createElement(TicketLinkEmail, { name: row.attendee_name, url })),
     template: 'ticket_link',
     meta: { admission_id: row.id },
+    admissionId: row.id,
   })
   return result.sent
 }
@@ -43,6 +44,7 @@ export async function sendDeviceCodeEmail(row: Recipient, code: string): Promise
     html: await renderEmailTemplate(React.createElement(TicketLinkEmail, { name: row.attendee_name, code })),
     template: 'ticket_device_code',
     meta: { admission_id: row.id },
+    admissionId: row.id,
   })
   return result.sent
 }

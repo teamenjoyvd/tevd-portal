@@ -1127,47 +1127,73 @@ export type Database = {
       }
       notification_delivery_log: {
         Row: {
+          admission_id: string | null
+          bounced_at: string | null
           channel: Database["public"]["Enums"]["notification_channel"]
           created_at: string
+          delivered_at: string | null
           error: string | null
           id: string
           payload: Json
           queue_id: string | null
           recipient: string
+          registration_id: string | null
           resend_id: string | null
           status: string
           template: string
         }
         Insert: {
+          admission_id?: string | null
+          bounced_at?: string | null
           channel: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
+          delivered_at?: string | null
           error?: string | null
           id?: string
           payload?: Json
           queue_id?: string | null
           recipient: string
+          registration_id?: string | null
           resend_id?: string | null
           status: string
           template: string
         }
         Update: {
+          admission_id?: string | null
+          bounced_at?: string | null
           channel?: Database["public"]["Enums"]["notification_channel"]
           created_at?: string
+          delivered_at?: string | null
           error?: string | null
           id?: string
           payload?: Json
           queue_id?: string | null
           recipient?: string
+          registration_id?: string | null
           resend_id?: string | null
           status?: string
           template?: string
         }
         Relationships: [
           {
+            foreignKeyName: "notification_delivery_log_admission_id_fkey"
+            columns: ["admission_id"]
+            isOneToOne: false
+            referencedRelation: "ticket_admissions"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "notification_delivery_log_queue_id_fkey"
             columns: ["queue_id"]
             isOneToOne: false
             referencedRelation: "notification_queue"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_delivery_log_registration_id_fkey"
+            columns: ["registration_id"]
+            isOneToOne: false
+            referencedRelation: "guest_registrations"
             referencedColumns: ["id"]
           },
         ]

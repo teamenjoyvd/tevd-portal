@@ -54,6 +54,8 @@ vi.mock('@/lib/supabase/service', () => ({
         eq: (k: string, v: unknown) => (k.includes('.') ? q : keep((r) => r[k] === v)),
         is: (k: string, v: unknown) => keep((r) => (r[k] ?? null) === v),
         in: (k: string, v: unknown[]) => keep((r) => v.includes(r[k])),
+        // No wildcards in these tests: ILIKE is a case-insensitive equality once unescaped.
+        ilike: (k: string, v: string) => keep((r) => String(r[k]).toLowerCase() === v.replace(/\\(.)/g, '$1').toLowerCase()),
         not: () => q,
         gt: () => q,
         lt: () => q,
@@ -357,5 +359,15 @@ describe('session and person', () => {
     expect(await (await anonymise.POST(request({ email: 'ann@example.com' }))).json()).toEqual({ zoomFailed: 0 })
     expect(h.rpc).toHaveBeenCalledWith('anonymise_ticket_holder', { p_email: 'ann@example.com', p_actor: 'adm' })
     expect(adm().zoom_ref).toBeNull()
+  })
+  it('scrubs the person from the email log, and nobody else (2611-DEV-887)', async () => {
+    h.rpc.mockResolvedValue({ data: [], error: null })
+    h.tables.notification_delivery_log = [
+      { id: 'l1', recipient: 'Ann@Example.com', payload: { name: 'Ann' }, admission_id: 'a1', registration_id: null, delivered_at: 'x' },
+      { id: 'l2', recipient: 'ann_x@example.com', payload: { name: 'Other' }, admission_id: null, registration_id: 'r2', delivered_at: null },
+    ]
+    await anonymise.POST(request({ email: 'ann@example.com' }))
+    expect(h.tables.notification_delivery_log[0]).toMatchObject({ recipient: 'anonymised', payload: {}, admission_id: null, registration_id: null })
+    expect(h.tables.notification_delivery_log[1]).toMatchObject({ recipient: 'ann_x@example.com', registration_id: 'r2' })
   })
 })

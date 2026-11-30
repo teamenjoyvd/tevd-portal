@@ -178,6 +178,8 @@ describe('free registration', () => {
     await runAfter()
     expect(sentText()).toContain(`https://portal.example/events/${EV}/join?a=${A1}`)
     expect(sentText()).not.toContain('zoom.example')
+    // Delivery events reach this person through the log row (2611-DEV-887).
+    expect(h.send.mock.calls[0][0]).toMatchObject({ template: 'ticket_link', admissionId: A1 })
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: true, url: LINK })
   })
 
