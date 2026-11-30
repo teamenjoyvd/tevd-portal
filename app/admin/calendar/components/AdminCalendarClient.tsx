@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { RefreshCw } from 'lucide-react'
@@ -419,6 +420,11 @@ export default function AdminCalendarClient() {
           : t('admin.calendar.drawer.newTitle')
         }
       >
+        {editing && (
+          <Link href={`/admin/calendar/${editing.id}`} className="mb-3 inline-flex items-center text-sm font-semibold" style={{ color: 'var(--link)', minHeight: 44 }}>
+            {t('admin.hub.open')} →
+          </Link>
+        )}
         {editing && <EventPriceBox eventId={editing.id} />}
         <EventForm
           f={form}

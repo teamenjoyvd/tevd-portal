@@ -42,6 +42,13 @@ export type EventRegistration = {
   /** ADR-022 journey stage and exit, computed by event_journey. */
   stage: Stage
   exit: Exit | null
+  share_link_id: string | null
+  email_sent_at: string | null
+  email_delivered_at: string | null
+  email_bounced_at: string | null
+  join_clicked_at: string | null
+  left_at: string | null
+  participated_minutes: number | null
   /** First in the meeting (Zoom join or door check-in). */
   attended_at: string | null
   cancelled_at: string | null

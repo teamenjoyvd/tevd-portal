@@ -1,9 +1,17 @@
-import { createServiceClient } from '@/lib/supabase/service'
-import { notFound } from 'next/navigation'
+import Link from 'next/link'
+import { notFound, redirect } from 'next/navigation'
 import { auth } from '@clerk/nextjs/server'
-import { redirect } from 'next/navigation'
+import { createServiceClient } from '@/lib/supabase/service'
+import { formatDateTime, formatTime } from '@/lib/format'
 import ReminderTable from './components/ReminderTable'
+import { EventHub } from './components/EventHub'
+import { HubText } from './components/HubText'
 
+/**
+ * The admin event hub (ADR-022, 2611-DEV-902): who is coming and how far each
+ * person got, then the event's reminders. The admin layout already refuses
+ * anyone who is not an admin.
+ */
 export default async function AdminCalendarEventPage({
   params,
 }: {
@@ -17,7 +25,7 @@ export default async function AdminCalendarEventPage({
 
   const { data: event } = await sb
     .from('calendar_events')
-    .select('id, title, start_time, reminders_enabled')
+    .select('id, title, start_time, end_time, event_type, zoom_event_ref, online_capacity, in_person_capacity, reminders_enabled, cancelled_at')
     .eq('id', id)
     .single()
 
@@ -34,28 +42,35 @@ export default async function AdminCalendarEventPage({
     .order('send_at', { ascending: true })
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      {/* Desktop header */}
-      <div className="hidden md:block">
-        <h1 className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>
+    <div className="space-y-6 p-0 md:p-2">
+      <header className="space-y-1">
+        <Link href="/admin/calendar" className="text-xs font-semibold" style={{ color: 'var(--link)' }}>
+          ← <HubText k="admin.hub.back" />
+        </Link>
+        <h1 className="text-lg md:text-xl font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
           {event.title}
         </h1>
-        <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>Scheduled reminders</p>
-      </div>
+        <p className="text-xs md:text-sm" style={{ color: 'var(--text-secondary)' }}>
+          {formatDateTime(event.start_time)}–{formatTime(event.end_time)}
+          {event.event_type ? ` · ${event.event_type}` : ''}
+          {' · '}
+          <HubText k={event.zoom_event_ref ? 'admin.hub.zoomLinked' : 'admin.hub.zoomNone'} />
+          {event.cancelled_at ? <> · <HubText k="admin.hub.cancelled" /></> : null}
+        </p>
+      </header>
 
-      {/* Mobile header */}
-      <div className="md:hidden">
-        <h1 className="text-base font-semibold leading-tight" style={{ color: 'var(--text-primary)' }}>
-          {event.title}
-        </h1>
-        <p className="mt-0.5 text-xs" style={{ color: 'var(--text-secondary)' }}>Reminders</p>
-      </div>
+      <EventHub eventId={id} onlineCapacity={event.online_capacity} inPersonCapacity={event.in_person_capacity} />
 
-      <ReminderTable
-        reminders={reminders ?? []}
-        eventId={id}
-        remindersEnabled={event.reminders_enabled}
-      />
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+          <HubText k="admin.hub.reminders" />
+        </h2>
+        <ReminderTable
+          reminders={reminders ?? []}
+          eventId={id}
+          remindersEnabled={event.reminders_enabled}
+        />
+      </section>
     </div>
   )
 }
