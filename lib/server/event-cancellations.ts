@@ -220,7 +220,8 @@ async function recipients(supabase: ServiceClient, event: DueEvent): Promise<Not
   const memberEmail = (email: string | null | undefined) =>
     email == null || email === '' || byKey.has(emailKey(email)) ? null : email
 
-  for (const n of await ticketHolders(supabase, event)) add(n)
+  const { tickets, places } = await ticketHolders(supabase, event)
+  for (const n of tickets) add(n)
 
   const { data: roles, error: rolesError } = await supabase
     .from('event_role_requests')
@@ -240,6 +241,9 @@ async function recipients(supabase: ServiceClient, event: DueEvent): Promise<Not
       variant: 'role',
     })
   }
+
+  // A free place is attendance, after tickets and roles.
+  for (const n of places) add(n.kind === 'member' ? { ...n, email: memberEmail(n.email) } : n)
 
   const { data: regs, error: regsError } = await supabase
     .from('guest_registrations')
@@ -270,27 +274,52 @@ async function recipients(supabase: ServiceClient, event: DueEvent): Promise<Not
  * Active passes that cover this event: a ticket for it alone, or a series pass
  * that `cancel_ticketed_session` extended (the same rule as that function).
  */
-async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<Notice[]> {
-  const products = supabase.from('ticket_products').select('id, event_id, series_key, validity_days')
+async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<{ tickets: Notice[]; places: Notice[] }> {
+  const products = supabase.from('ticket_products').select('id, kind, event_id, series_key, validity_days')
   const { data: covering, error } = await (event.series_key === null
     ? products.eq('event_id', event.id)
     : products.or(`event_id.eq.${event.id},series_key.eq.${event.series_key}`))
   if (error) throw error
-  if (!covering || covering.length === 0) return []
+  if (!covering || covering.length === 0) return { tickets: [], places: [] }
 
   const { data: passes, error: passError } = await supabase
     .from('ticket_passes')
-    .select('holder_email, holder_name, product_id, expires_at')
+    .select('id, holder_email, holder_name, holder_profile_id, product_id, expires_at')
     .in('product_id', covering.map((p) => p.id))
     .eq('status', 'active')
     .lt('created_at', event.end_time)
   if (passError) throw passError
 
   const productById = new Map(covering.map((p) => [p.id, p]))
+  // 2611-DEV-907: a free registration is a place, not a ticket: it gets the
+  // attendee notice. Only a place still held when the event was cancelled
+  // counts; one the person (or an admin) ended has cancelled_at, while the
+  // job's own revoke (cancelSession, which runs first) leaves it empty.
+  const free = (passes ?? []).filter((p) => productById.get(p.product_id)?.kind === 'free_registration')
+  const placed = new Set<string>()
+  if (free.length > 0) {
+    const { data: places, error: placeError } = await supabase
+      .from('ticket_admissions')
+      .select('pass_id')
+      .eq('event_id', event.id)
+      .in('pass_id', free.map((p) => p.id))
+      .is('cancelled_at', null)
+    if (placeError) throw placeError
+    for (const a of places ?? []) placed.add(a.pass_id)
+  }
+
   const out = new Map<string, Notice>()
+  const places: Notice[] = []
   for (const pass of passes ?? []) {
     const product = productById.get(pass.product_id)
     if (!product) continue
+    if (product.kind === 'free_registration') {
+      if (!placed.has(pass.id)) continue
+      places.push(pass.holder_profile_id !== null
+        ? { key: `profile:${pass.holder_profile_id}`, kind: 'member', email: pass.holder_email || null, profileId: pass.holder_profile_id, name: pass.holder_name, lang: 'bg', variant: 'attendee' }
+        : { key: emailKey(pass.holder_email), kind: 'guest', email: pass.holder_email, profileId: null, name: pass.holder_name, lang: 'bg', variant: 'attendee' })
+      continue
+    }
     const series = product.series_key !== null && product.series_key === event.series_key && product.validity_days !== null
     if (series && Date.parse(pass.expires_at) <= Date.parse(event.start_time)) continue
     const key = emailKey(pass.holder_email)
@@ -306,7 +335,7 @@ async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<
       variant: series ? 'ticket_extended' : 'ticket_contact',
     })
   }
-  return [...out.values()]
+  return { tickets: [...out.values()], places }
 }
 
 export type CancelAudience = {

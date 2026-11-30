@@ -126,6 +126,25 @@ Deno.serve(async (req: Request) => {
           }
         }
 
+        // 2611-DEV-907: a ticket admission. Skip a place that ended (the
+        // trigger clears its queue, this covers a row already claimed) and an
+        // address whose last email to this person bounced: a reminder to it
+        // would bounce too.
+        if (item.admission_id) {
+          const [{ data: admission }, { data: lastMail }] = await Promise.all([
+            sb.from('ticket_admissions').select('status').eq('id', item.admission_id).maybeSingle(),
+            sb.from('notification_delivery_log').select('bounced_at').eq('admission_id', item.admission_id)
+              .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+          ])
+          if (admission === null || admission.status === 'revoked' || lastMail?.bounced_at) {
+            await sb
+              .from('notification_queue')
+              .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: admission?.status === 'revoked' || admission === null ? null : 'skipped: address bounced' })
+              .eq('id', item.id)
+            continue
+          }
+        }
+
         const minutesBefore = item.type === 'event_reminder_1h' ? 60 : 15
         // A ticketed event has no shared link (2608-DEV-760).
         const meetingUrl = event.meeting_url && !(await isTicketedEvent(sb, event)) ? event.meeting_url : null
@@ -195,6 +214,9 @@ Deno.serve(async (req: Request) => {
         status: 'sent',
         resend_id: resendId,
         payload: item.payload,
+        // The person this went to, so the Resend webhook's delivery or bounce lands on their journey.
+        admission_id: item.admission_id ?? null,
+        registration_id: item.registration_id ?? null,
       })
 
       sentCount++

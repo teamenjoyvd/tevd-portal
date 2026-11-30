@@ -194,6 +194,30 @@ describe('finaliseCancellations', () => {
     expect(kinds['email:guest@example.com']).toBe('ticket')
   })
 
+  it('a free place gets the attendee notice; a place given up before the cancel gets none', async () => {
+    ticketed.mockResolvedValue(true)
+    db.ticket_products = [{ id: 'free', kind: 'free_registration', event_id: 'e1', series_key: null, validity_days: null }]
+    db.ticket_passes = [
+      { id: 'p1', product_id: 'free', holder_email: 'kept@example.com', holder_name: 'Kim', holder_profile_id: null, status: 'active', expires_at: END, created_at: PAST },
+      { id: 'p2', product_id: 'free', holder_email: 'left@example.com', holder_name: 'Lee', holder_profile_id: null, status: 'active', expires_at: END, created_at: PAST },
+      // A role holder with a free place: the role notice says more.
+      { id: 'p3', product_id: 'free', holder_email: 'rob@example.com', holder_name: 'Rob', holder_profile_id: 'r1', status: 'active', expires_at: END, created_at: PAST },
+    ]
+    db.ticket_admissions = [
+      { event_id: 'e1', pass_id: 'p1', cancelled_at: null },
+      { event_id: 'e1', pass_id: 'p2', cancelled_at: PAST },
+      { event_id: 'e1', pass_id: 'p3', cancelled_at: null },
+    ]
+    await run()
+    const to = sent.map((p) => p.to)
+    expect(to).toContain('kept@example.com')
+    expect(to).not.toContain('left@example.com')
+    expect(to.filter((t) => t === 'rob@example.com')).toHaveLength(1)
+    const kinds = Object.fromEntries(db.event_cancel_notices.map((n) => [n.recipient, n.kind]))
+    expect(kinds['email:kept@example.com']).toBe('guest')
+    expect(kinds['profile:r1']).toBe('role')
+  })
+
   it('does not run cancelSession again when tickets were already cancelled', async () => {
     ticketed.mockResolvedValue(true)
     db.calendar_events = [event({ tickets_cancelled_at: PAST })]
