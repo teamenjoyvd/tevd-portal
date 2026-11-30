@@ -1,34 +1,25 @@
-// ── lib/invites.ts — guest-invite status derivation ──────────────────────────
-// Single source of truth for guest status + funnel counts, shared by
-// InvitesSection.tsx (member-facing table) and InvitesBento.tsx (dashboard stat tile).
+// ── lib/invites.ts — guest-invite status and funnel ──────────────────────────
+// Shared by InvitesSection.tsx (member-facing table), InvitesBento.tsx
+// (dashboard stat tile) and lib/invites-pdf.ts. The stage and exit come from
+// event_journey (ADR-022); nothing here derives them again.
 
-export type GuestRow = {
-  status:       string
-  attended_at:  string | null
-  cancelled_at: string | null
-}
+import { legacyStatus, type JourneyRow, type LegacyStatus } from './journey'
 
-export type GuestStatus = 'pending' | 'confirmed' | 'attended' | 'cancelled'
+export type GuestRow = Pick<JourneyRow, 'stage' | 'exit'>
 
-// Precedence: attended is terminal and unaffected by cancellation or link
-// revocation. Below that, self-cancellation (cancelled_at) always overrides
-// a confirmed status. Link revocation only affects guests with no terminal
-// state yet (never confirmed, cancelled, or attended).
-export function guestStatus(g: GuestRow, linkRevoked: boolean): GuestStatus {
-  if (g.attended_at !== null) return 'attended'
-  if (g.cancelled_at !== null) return 'cancelled'
-  if (g.status === 'confirmed') return 'confirmed'
-  if (linkRevoked) return 'cancelled'
-  return 'pending'
+export type GuestStatus = LegacyStatus
+
+export function guestStatus(g: GuestRow): GuestStatus {
+  return legacyStatus(g)
 }
 
 export type Funnel = { registrations: number; confirmed: number; attended: number }
 
-export function computeFunnel(guests: GuestRow[], linkRevoked: boolean): Funnel {
+export function computeFunnel(guests: GuestRow[]): Funnel {
   return guests.reduce<Funnel>(
     (acc, g) => {
       acc.registrations++
-      const s = guestStatus(g, linkRevoked)
+      const s = guestStatus(g)
       if (s === 'confirmed' || s === 'attended') acc.confirmed++
       if (s === 'attended') acc.attended++
       return acc

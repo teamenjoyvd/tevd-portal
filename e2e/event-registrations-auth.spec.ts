@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto'
  *
  * One seeded event carries five registrations spanning every tier, and the
  * same tab is opened by three different Clerk identities. What each sees is
- * decided entirely by get_event_registrations_for_viewer — the client never
+ * decided entirely by event_journey (was get_event_registrations_for_viewer) — the client never
  * filters — so these cases are the only place the tiering is exercised
  * end-to-end.
  *

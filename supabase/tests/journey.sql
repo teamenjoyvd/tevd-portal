@@ -1,0 +1,164 @@
+-- 2611-DEV-896. event_journey: stages, exits, tiering, email masking.
+-- Run by scripts/test-ticket-sql.mjs inside BEGIN ... ROLLBACK.
+-- Every check raises on failure, so psql ON_ERROR_STOP is the test result.
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+CREATE FUNCTION pg_temp.ok(p_label text, p_cond boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_cond IS NOT TRUE THEN RAISE EXCEPTION 'FAIL: %', p_label; END IF;
+  RAISE NOTICE 'ok %', p_label;
+END $$;
+
+-- People: an admin, a core with a downline member, and an outsider member.
+INSERT INTO profiles (clerk_id, first_name, last_name, role, abo_number) VALUES
+  ('jt-admin', 'Ad', 'Min', 'admin', '9100001'),
+  ('jt-core', 'Co', 'Re', 'core', '9100002'),
+  ('jt-down', 'Down', 'Line', 'member', '9100003'),
+  ('jt-out', 'Out', 'Sider', 'member', '9100004'),
+  ('jt-guest', 'Gu', 'Est', 'guest', NULL);
+CREATE TEMP TABLE pp AS SELECT clerk_id, id FROM profiles WHERE clerk_id LIKE 'jt-%';
+CREATE FUNCTION pg_temp.pid(p text) RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM pp WHERE clerk_id = p $$;
+INSERT INTO tree_nodes (profile_id, path, depth) VALUES
+  (pg_temp.pid('jt-core'), 'jtcore', 0),
+  (pg_temp.pid('jt-down'), 'jtcore.jtdown', 1),
+  (pg_temp.pid('jt-out'), 'jtout', 0);
+
+-- A 60-minute event (threshold 15) and a 20-minute one (threshold 10).
+CREATE FUNCTION pg_temp.event(p_len interval) RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO calendar_events (title, start_time, end_time, week_number, source)
+  VALUES ('journey test', now() - interval '2 hours', now() - interval '2 hours' + p_len, 1, 'portal') RETURNING id $$;
+CREATE TEMP TABLE ev AS SELECT pg_temp.event('60 minutes') AS long_ev, pg_temp.event('20 minutes') AS short_ev;
+
+INSERT INTO ticket_products (kind, event_id, price_cents, entries)
+  SELECT 'free_registration', long_ev, 0, 1 FROM ev;
+INSERT INTO ticket_products (kind, event_id, price_cents, entries)
+  SELECT 'free_registration', short_ev, 0, 1 FROM ev;
+
+-- Share links: the downline member's and the outsider's.
+INSERT INTO event_share_links (event_id, profile_id, token, share_method)
+  SELECT long_ev, pg_temp.pid('jt-down'), 'jt-down-link', 'clipboard' FROM ev;
+INSERT INTO event_share_links (event_id, profile_id, token, share_method, revoked_at)
+  SELECT long_ev, pg_temp.pid('jt-out'), 'jt-out-link', 'clipboard', now() FROM ev;
+CREATE FUNCTION pg_temp.link(p text) RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM event_share_links WHERE token = p $$;
+
+-- One admission: a pass plus its admission row, with the signals set directly.
+CREATE FUNCTION pg_temp.adm(p_event uuid, p_name text, p_mode text DEFAULT 'online', p_status text DEFAULT 'active',
+  p_holder uuid DEFAULT NULL, p_link uuid DEFAULT NULL, p_pass_status text DEFAULT 'active') RETURNS uuid LANGUAGE plpgsql AS $$
+DECLARE v_pass uuid; v_adm uuid;
+BEGIN
+  INSERT INTO ticket_passes (product_id, holder_name, holder_email, holder_profile_id, entries_total, expires_at, unlock_code, qr_token, status)
+  VALUES ((SELECT id FROM ticket_products WHERE event_id = p_event), p_name, lower(p_name) || '@example.com', p_holder, 1,
+          now() + interval '30 days', gen_random_uuid()::text, gen_random_uuid()::text, p_pass_status)
+  RETURNING id INTO v_pass;
+  INSERT INTO ticket_admissions (pass_id, event_id, attendee_name, attendee_email, mode, status, admitted_via, share_link_id)
+  VALUES (v_pass, p_event, p_name, lower(p_name) || '@example.com', p_mode, p_status, 'registration', p_link)
+  RETURNING id INTO v_adm;
+  RETURN v_adm;
+END $$;
+
+CREATE FUNCTION pg_temp.mail(p_adm uuid, p_ago interval, p_delivered boolean DEFAULT false, p_bounced boolean DEFAULT false)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO notification_delivery_log (channel, template, recipient, status, admission_id, created_at, delivered_at, bounced_at)
+  VALUES ('email', 'ticket_link', 'x@example.com', 'sent', p_adm, now() - p_ago,
+          CASE WHEN p_delivered THEN now() END, CASE WHEN p_bounced THEN now() END) $$;
+
+CREATE TEMP TABLE a AS SELECT
+  pg_temp.adm(long_ev, 'Fresh') AS fresh,
+  pg_temp.adm(long_ev, 'Delivered') AS delivered,
+  pg_temp.adm(long_ev, 'Silent') AS silent,
+  pg_temp.adm(long_ev, 'Bounced') AS bounced,
+  pg_temp.adm(long_ev, 'Clicked', p_link => pg_temp.link('jt-down-link')) AS clicked,
+  pg_temp.adm(long_ev, 'Joined') AS joined,
+  pg_temp.adm(long_ev, 'Stayed') AS stayed,
+  pg_temp.adm(long_ev, 'Brief') AS brief,
+  pg_temp.adm(long_ev, 'Door', 'in_person') AS door,
+  pg_temp.adm(long_ev, 'Revoked', p_status => 'revoked') AS revoked,
+  pg_temp.adm(long_ev, 'Voided', p_pass_status => 'void') AS voided,
+  pg_temp.adm(long_ev, 'Pending', p_status => 'pending_zoom') AS pending,
+  pg_temp.adm(long_ev, 'Failed', p_status => 'pending_zoom') AS failed,
+  pg_temp.adm(long_ev, 'Holder', p_holder => pg_temp.pid('jt-down')) AS holder,
+  pg_temp.adm(short_ev, 'Short') AS short
+FROM ev;
+
+SELECT pg_temp.mail(fresh, '1 minute') FROM a;
+SELECT pg_temp.mail(delivered, '1 hour', true) FROM a;
+SELECT pg_temp.mail(silent, '1 hour') FROM a;
+SELECT pg_temp.mail(bounced, '1 minute', false, true) FROM a;
+UPDATE ticket_admissions SET join_clicked_at = now() WHERE id = (SELECT clicked FROM a);
+UPDATE ticket_admissions SET join_clicked_at = now(), attended_online_at = now() WHERE id = (SELECT joined FROM a);
+UPDATE ticket_admissions SET attended_online_at = now(), participated_minutes = 15 WHERE id = (SELECT stayed FROM a);
+UPDATE ticket_admissions SET attended_online_at = now(), participated_minutes = 14 WHERE id = (SELECT brief FROM a);
+UPDATE ticket_admissions SET checked_in_at = now() WHERE id = (SELECT door FROM a);
+UPDATE ticket_admissions SET zoom_attempts = 1 WHERE id = (SELECT pending FROM a);
+UPDATE ticket_admissions SET zoom_attempts = 2 WHERE id = (SELECT failed FROM a);
+UPDATE ticket_admissions SET attended_online_at = now(), participated_minutes = 10 WHERE id = (SELECT short FROM a);
+
+-- Legacy registrations: a member sign-up, a guest via the downline link, a
+-- guest via the outsider's revoked link, an unattributed guest, a cancelled one.
+INSERT INTO guest_registrations (event_id, profile_id, name, status)
+  SELECT long_ev, pg_temp.pid('jt-out'), 'Out Sider', 'confirmed' FROM ev;
+INSERT INTO guest_registrations (event_id, name, email, token, expires_at, share_link_id, status, attended_at)
+  SELECT long_ev, 'Legacy Clicked', 'lc@example.com', 'jt-t1', now() + interval '1 day', pg_temp.link('jt-down-link'), 'confirmed', now() FROM ev;
+INSERT INTO guest_registrations (event_id, name, email, token, expires_at, share_link_id, status)
+  SELECT long_ev, 'Legacy Revoked', 'lr@example.com', 'jt-t2', now() + interval '1 day', pg_temp.link('jt-out-link'), 'pending' FROM ev;
+INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
+  SELECT long_ev, 'Legacy Direct', 'ld@example.com', 'jt-t3', now() + interval '1 day', 'pending' FROM ev;
+INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status, cancelled_at)
+  SELECT long_ev, 'Legacy Cancelled', 'lx@example.com', 'jt-t4', now() + interval '1 day', 'confirmed', now() FROM ev;
+
+CREATE TEMP TABLE j_admin AS SELECT * FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-admin'));
+CREATE FUNCTION pg_temp.row_of(p_name text) RETURNS text LANGUAGE sql AS $$
+  SELECT stage || '/' || coalesce(exit, '-') FROM j_admin WHERE name = p_name $$;
+
+-- Stages
+SELECT pg_temp.ok('fresh email: registered, no exit yet', pg_temp.row_of('Fresh') = 'registered/-');
+SELECT pg_temp.ok('delivered: email_received', pg_temp.row_of('Delivered') = 'email_received/-');
+SELECT pg_temp.ok('no delivery after 10 min: no_email', pg_temp.row_of('Silent') = 'registered/no_email');
+SELECT pg_temp.ok('bounced: no_email at once', pg_temp.row_of('Bounced') = 'registered/no_email');
+SELECT pg_temp.ok('join pressed: clicked', pg_temp.row_of('Clicked') = 'clicked/-');
+SELECT pg_temp.ok('in Zoom: in_meeting', pg_temp.row_of('Joined') = 'in_meeting/-');
+SELECT pg_temp.ok('15 minutes: participated', pg_temp.row_of('Stayed') = 'participated/-');
+SELECT pg_temp.ok('14 minutes: still in_meeting', pg_temp.row_of('Brief') = 'in_meeting/-');
+SELECT pg_temp.ok('door check-in: participated', pg_temp.row_of('Door') = 'participated/-');
+SELECT pg_temp.ok('short event threshold is half its length',
+  (SELECT stage FROM event_journey((SELECT short_ev FROM ev), pg_temp.pid('jt-admin'))) = 'participated');
+-- Exits
+SELECT pg_temp.ok('revoked admission: cancelled', pg_temp.row_of('Revoked') = 'registered/cancelled');
+SELECT pg_temp.ok('void pass: cancelled', pg_temp.row_of('Voided') = 'registered/cancelled');
+SELECT pg_temp.ok('waiting for Zoom: zoom_pending', pg_temp.row_of('Pending') = 'registered/zoom_pending');
+SELECT pg_temp.ok('Zoom out of tries: zoom_failed', pg_temp.row_of('Failed') = 'registered/zoom_failed');
+SELECT pg_temp.ok('legacy attended_at counts as clicked', pg_temp.row_of('Legacy Clicked') = 'clicked/-');
+SELECT pg_temp.ok('legacy pending on a revoked link: revoked', pg_temp.row_of('Legacy Revoked') = 'registered/revoked');
+SELECT pg_temp.ok('legacy cancelled: cancelled', pg_temp.row_of('Legacy Cancelled') = 'registered/cancelled');
+SELECT pg_temp.ok('legacy with no email logged: no exit', pg_temp.row_of('Legacy Direct') = 'registered/-');
+-- Sources and credit
+SELECT pg_temp.ok('admin sees both tables', (SELECT count(DISTINCT source) FROM j_admin) = 2);
+SELECT pg_temp.ok('admin sees every row', (SELECT count(*) FROM j_admin) = 19);
+SELECT pg_temp.ok('sharer named on credited admission',
+  (SELECT sharer_name FROM j_admin WHERE name = 'Clicked') = 'Down Line');
+SELECT pg_temp.ok('admin sees member email', (SELECT email FROM j_admin WHERE name = 'Holder') IS NOT NULL);
+
+-- Tiering
+SELECT pg_temp.ok('core sees its downline: holder, credited admission, credited guest',
+  (SELECT array_agg(name ORDER BY name) FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-core')))
+  = ARRAY['Clicked', 'Holder', 'Legacy Clicked']);
+SELECT pg_temp.ok('core does not see a member email',
+  (SELECT email FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-core')) WHERE name = 'Holder') IS NULL);
+SELECT pg_temp.ok('core sees its guest''s email',
+  (SELECT email FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-core')) WHERE name = 'Clicked') IS NOT NULL);
+SELECT pg_temp.ok('member sees own sign-up and own guests only',
+  (SELECT array_agg(name ORDER BY name) FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-out')))
+  = ARRAY['Legacy Revoked', 'Out Sider']);
+SELECT pg_temp.ok('guest sees nothing',
+  NOT EXISTS (SELECT 1 FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-guest'))));
+
+-- Guard
+SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+DO $$
+BEGIN
+  PERFORM * FROM event_journey(gen_random_uuid(), gen_random_uuid());
+  RAISE EXCEPTION 'FAIL: non-service role was let through';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok non-service role is refused';
+END $$;

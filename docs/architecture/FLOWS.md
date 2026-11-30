@@ -150,14 +150,14 @@ stateDiagram-v2
 | Stage | Target source | Today |
 |---|---|---|
 | Link sent | `event_share_links` (per link) | Same. Despite its name, `click_count` counts registrations through the link (guest form, free ticket, paid order), not opens |
-| Registered | the admission | `guest_registrations` or `ticket_admissions`, depending on the event; the invites page reads only the first |
+| Registered | the admission | `guest_registrations` or `ticket_admissions`, depending on the event; `event_journey` reads both (2611-DEV-896) |
 | Email received | `notification_delivery_log.delivered_at` from the Resend webhook | Unknown: only sent or failed is logged |
 | Clicked join | `join_clicked_at`, set by the Join button | Built (#885): guests' Join button and the ticket `joinAdmission` stamp it once; loading the page writes nothing |
 | In the meeting | `attended_online_at` (Zoom webhook) or `checked_in_at` (door) | Ticket admissions only; never shown on the invites page |
 | Participated | `participated_minutes` from Zoom's participants report (job), or a check-in | Not recorded; "attended" stands in for it |
 
 **Rules**
-- The stage is computed in one place, `event_journey(event, viewer)`. The UI never computes a stage, and no page load writes one.
+- The stage is computed in one place, `event_journey(event, viewer)`. The UI never computes a stage, and no page load writes one. **Built (2611-DEV-896):** the calendar Registrations tab, My invites, its CSV and PDF read it. Until their redesign (step 3) they show the old four statuses, mapped by `legacyStatus` in `lib/journey.ts`: cancelled (exit cancelled or revoked), attended (in the meeting or participated), pending (any other exit), confirmed (the rest). `attended_at` on those screens is now the first time in the meeting.
 - "No email received" = bounced, or no delivery 10 minutes after the send. Participated = at least 15 minutes in total, or half the event when it is shorter than 30 minutes.
 - Visibility is unchanged: admin sees all; core sees its inclusive downline; a member sees their own rows and their share-link guests. Member emails are shown to admins only.
 - The sharer is told at real stages only: registered (guest form, free ticket, or the first fulfilment of a paid order through the link) and arrived (first Zoom join, a door redemption or a door purchase; for a non-Zoom guest event, the Join press). A ticket's link is its own `share_link_id`, else its order's (#893).

@@ -30,6 +30,10 @@ type GuestRow = InviteGuestRow & {
   // NULL for member registrations (2608-DEV-705) — rendered as '—'
   email:      string | null
   created_at: string
+  // When the guest was first in the meeting (ADR-022), not a page load.
+  attended_at: string | null
+  status:       string
+  cancelled_at: string | null
 }
 
 type ShareLink = {
@@ -109,7 +113,7 @@ export function InvitesSection() {
       .map(l => ({
         ...l,
         guests: l.guests.filter(g => {
-          if (filterStatus !== 'all' && guestStatus(g, !!l.revoked_at) !== filterStatus) return false
+          if (filterStatus !== 'all' && guestStatus(g) !== filterStatus) return false
           if (filterQ && !g.name.toLowerCase().includes(filterQ.toLowerCase())) return false
           return true
         }),
@@ -268,7 +272,7 @@ export function InvitesSection() {
           {filtered.map(link => {
             const guests    = link.guests
             const revoked   = !!link.revoked_at
-            const { confirmed, attended } = computeFunnel(guests, revoked)
+            const { confirmed, attended } = computeFunnel(guests)
             const isOpen    = !!expanded[link.id]
 
             return (
@@ -362,7 +366,7 @@ export function InvitesSection() {
                         </thead>
                         <tbody>
                           {guests.map(g => {
-                            const s = guestStatus(g, revoked)
+                            const s = guestStatus(g)
                             return (
                               <tr key={g.id} style={{ borderTop: '1px solid var(--border-default)' }}>
                                 <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{g.name}</td>
@@ -382,7 +386,7 @@ export function InvitesSection() {
                     {/* Guest cards — below sm */}
                     <div className="sm:hidden">
                       {guests.map(g => {
-                        const s = guestStatus(g, revoked)
+                        const s = guestStatus(g)
                         return (
                           <div key={g.id} className="px-4 py-3 space-y-1" style={{ borderTop: '1px solid var(--border-default)' }}>
                             <div className="flex items-center justify-between gap-2">

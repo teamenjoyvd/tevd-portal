@@ -35,7 +35,7 @@ type Props = {
  * only what the `roles` tab renders — the admin slot roster, or the member's
  * own request/cancel controls. The `registrations` tab is identical code for
  * everyone because the roster is tiered server-side by
- * get_event_registrations_for_viewer, not here.
+ * event_journey (ADR-022), not here.
  */
 export default function EventActionsTabs({
   role, event, isLoading, eventId, activeTab, setActiveTab, isClosed,

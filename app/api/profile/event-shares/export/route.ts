@@ -56,7 +56,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       ].join(','))
     } else {
       for (const g of link.guests) {
-        const gStatus    = g.attended_at ? 'attended' : g.status
+        const gStatus    = g.status
         const attendedAt = g.attended_at ? toLocalDateTime(g.attended_at) : ''
         rows.push([
           eventTitle, eventDate, link.share_method, `"${sharedAt}"`,
