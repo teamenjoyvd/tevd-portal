@@ -51,3 +51,32 @@ export function legacyStatus(row: Pick<JourneyRow, 'stage' | 'exit'>): LegacySta
   if (row.exit !== null) return 'pending'
   return 'confirmed'
 }
+
+/** Out of the journey: cancelled, or never confirmed before the link was revoked. */
+export function isOut(row: Pick<JourneyRow, 'exit'>): boolean {
+  return row.exit === 'cancelled' || row.exit === 'revoked'
+}
+
+/**
+ * The funnel: for each stage, how many people still in the journey reached it
+ * at least. Stages are cumulative, so the bars never grow downwards.
+ */
+export function funnel(rows: Pick<JourneyRow, 'stage' | 'exit'>[]): { stage: Stage; n: number }[] {
+  const live = rows.filter((r) => !isOut(r))
+  return STAGES.map((stage, i) => ({ stage, n: live.filter((r) => STAGES.indexOf(r.stage) >= i).length }))
+}
+
+/** Stuck before the meeting: someone the sharer could help along. */
+export function needsNudge(row: Pick<JourneyRow, 'stage' | 'exit'>): boolean {
+  if (isOut(row)) return false
+  return row.stage === 'registered' || row.stage === 'email_received' || row.stage === 'clicked'
+}
+
+/** The My invites filter: 'nudge', 'cancelled', a stage, or an older status name. */
+export function matchesJourneyFilter(row: Pick<JourneyRow, 'stage' | 'exit'>, filter: string): boolean {
+  if (filter === '' || filter === 'all') return true
+  if (filter === 'nudge') return needsNudge(row)
+  if (filter === 'cancelled') return isOut(row)
+  if ((STAGES as readonly string[]).includes(filter)) return row.stage === filter && !isOut(row)
+  return legacyStatus(row) === filter
+}

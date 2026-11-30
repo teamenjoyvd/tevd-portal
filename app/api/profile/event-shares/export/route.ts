@@ -40,7 +40,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   // ── CSV ────────────────────────────────────────────────────────────────────
   const rows: string[] = [
     ['Event Title', 'Event Date', 'Share Method', 'Shared At', 'Clicks',
-     'Guest Name', 'Guest Email', 'Status', 'Attended'].join(','),
+     'Guest Name', 'Guest Email', 'Stage', 'In the meeting'].join(','),
   ]
 
   for (const link of filtered ?? []) {
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       ].join(','))
     } else {
       for (const g of link.guests) {
-        const gStatus    = g.status
+        const gStatus    = g.exit ?? g.stage
         const attendedAt = g.attended_at ? toLocalDateTime(g.attended_at) : ''
         rows.push([
           eventTitle, eventDate, link.share_method, `"${sharedAt}"`,

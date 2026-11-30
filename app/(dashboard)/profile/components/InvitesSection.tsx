@@ -19,8 +19,12 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import { apiClient } from '@/lib/apiClient'
 import { formatDate } from '@/lib/format'
-import { guestStatus, computeFunnel, type GuestRow as InviteGuestRow } from '@/lib/invites'
+import { type GuestRow as InviteGuestRow } from '@/lib/invites'
+import { funnel, matchesJourneyFilter, needsNudge, STAGES, type Exit, type Stage } from '@/lib/journey'
+import type { TranslationKey } from '@/lib/i18n'
+import { StagePill } from '@/components/journey/StagePill'
 import { StatusBadge } from './StatusBadge'
+import { JourneyFunnel } from './JourneyFunnel'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -34,6 +38,8 @@ type GuestRow = InviteGuestRow & {
   attended_at: string | null
   status:       string
   cancelled_at: string | null
+  stage:        Stage
+  exit:         Exit | null
 }
 
 type ShareLink = {
@@ -113,7 +119,7 @@ export function InvitesSection() {
       .map(l => ({
         ...l,
         guests: l.guests.filter(g => {
-          if (filterStatus !== 'all' && guestStatus(g) !== filterStatus) return false
+          if (!matchesJourneyFilter(g, filterStatus)) return false
           if (filterQ && !g.name.toLowerCase().includes(filterQ.toLowerCase())) return false
           return true
         }),
@@ -210,9 +216,15 @@ export function InvitesSection() {
           value={filterStatus}
           onValueChange={v => { if (v !== '') setFilterStatus(v) }}
         >
-          {(['all', 'pending', 'confirmed', 'attended', 'cancelled'] as const).map(s => (
+          {(['all', 'nudge', ...STAGES, 'cancelled'] as const).map(s => (
             <ToggleGroupItem key={s} value={s}>
-              {s === 'all' ? t('profile.invites.filterByStatus') : s}
+              {s === 'all'
+                ? t('profile.invites.filterByStatus')
+                : s === 'nudge'
+                  ? t('profile.invites.nudge.filter')
+                  : s === 'cancelled'
+                    ? t('cal.reg.exit.cancelled')
+                    : t(`cal.reg.stage.${s}` as TranslationKey)}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -272,7 +284,11 @@ export function InvitesSection() {
           {filtered.map(link => {
             const guests    = link.guests
             const revoked   = !!link.revoked_at
-            const { confirmed, attended } = computeFunnel(guests)
+            const stages    = funnel(guests)
+            const inMeeting = stages[3].n
+            // A nudge only helps before the event is over.
+            const upcoming  = new Date(link.event.start_time).getTime() > Date.now() - 3 * 3600_000
+            const nudge     = upcoming ? guests.filter(needsNudge) : []
             const isOpen    = !!expanded[link.id]
 
             return (
@@ -312,9 +328,7 @@ export function InvitesSection() {
                     <span>→</span>
                     <span>{guests.length} {t('profile.invites.registrations')}</span>
                     <span>→</span>
-                    <span style={{ color: confirmed > 0 ? 'var(--status-success-fg)' : undefined }}>{confirmed} {t('profile.invites.confirmed')}</span>
-                    <span>→</span>
-                    <span style={{ color: attended > 0 ? 'var(--status-success-fg)' : undefined }}>{attended} {t('profile.invites.attended')}</span>
+                    <span style={{ color: inMeeting > 0 ? 'var(--status-success-fg)' : undefined }}>{inMeeting} {t('profile.invites.inMeeting')}</span>
                     <span style={{ fontSize: 10 }}>{isOpen ? '▲' : '▼'}</span>
                   </button>
 
@@ -348,6 +362,7 @@ export function InvitesSection() {
                 {/* Guest table — sm+, expandable */}
                 {isOpen && guests.length > 0 && (
                   <>
+                    <JourneyFunnel stages={stages} nudge={nudge} />
                     <div className="hidden sm:block overflow-x-auto">
                       <table className="w-full text-xs" style={{ minWidth: 480 }}>
                         <thead>
@@ -366,13 +381,12 @@ export function InvitesSection() {
                         </thead>
                         <tbody>
                           {guests.map(g => {
-                            const s = guestStatus(g)
                             return (
                               <tr key={g.id} style={{ borderTop: '1px solid var(--border-default)' }}>
                                 <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{g.name}</td>
                                 <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{g.email ?? '—'}</td>
                                 <td className="px-4 py-2">
-                                  <StatusBadge status={s} className="px-2 py-0.5 rounded-control text-[10px] font-semibold">{s}</StatusBadge>
+                                  <StagePill stage={g.stage} exit={g.exit} />
                                 </td>
                                 <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{fmt(g.created_at)}</td>
                                 <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{fmt(g.attended_at)}</td>
@@ -386,12 +400,11 @@ export function InvitesSection() {
                     {/* Guest cards — below sm */}
                     <div className="sm:hidden">
                       {guests.map(g => {
-                        const s = guestStatus(g)
                         return (
                           <div key={g.id} className="px-4 py-3 space-y-1" style={{ borderTop: '1px solid var(--border-default)' }}>
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>{g.name}</p>
-                              <StatusBadge status={s} className="px-2 py-0.5 rounded-control text-[10px] font-semibold shrink-0">{s}</StatusBadge>
+                              <StagePill stage={g.stage} exit={g.exit} className="shrink-0" />
                             </div>
                             <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>{g.email ?? '—'}</p>
                             <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>

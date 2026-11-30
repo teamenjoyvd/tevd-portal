@@ -27,6 +27,9 @@ type GuestRow = {
   // NULL for member registrations (2608-DEV-705)
   email: string | null
   status: string
+  /** ADR-022 journey stage and exit, from event_journey. */
+  stage: string
+  exit: string | null
   attended_at: string | null
   cancelled_at: string | null
   created_at: string
@@ -100,11 +103,11 @@ export function generateInvitesPdf(links: ShareLink[], memberName: string): void
       autoTable(doc, {
         startY: y,
         margin: { left: 14, right: 14 },
-        head: [['Name', 'Email', 'Status', 'Registered', 'Attended']],
+        head: [['Name', 'Email', 'Stage', 'Registered', 'In the meeting']],
         body: guests.map(g => [
           g.name,
           g.email ?? '',
-          g.status,
+          (g.exit ?? g.stage).replace(/_/g, ' '),
           fmt(g.created_at),
           fmt(g.attended_at),
         ]),
