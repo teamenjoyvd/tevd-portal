@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   zoom: { register: vi.fn(), cancel: vi.fn() },
   send: vi.fn(),
   userId: null as string | null,
+  notify: vi.fn(),
 }))
 
 function fakeDb() {
@@ -62,6 +63,7 @@ function fakeDb() {
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => fakeDb() }))
 vi.mock('@/lib/server/zoom/port', () => ({ createZoomPort: () => h.zoom }))
 vi.mock('@/lib/email/send', () => ({ sendTransactionalEmail: h.send }))
+vi.mock('@/lib/notifications/share-events', () => ({ notifySharerOfRegistration: h.notify }))
 vi.mock('@/lib/utils/base-url', () => ({ getBaseUrl: async () => 'https://portal.example' }))
 vi.mock('next/server', () => ({ after: (f: () => unknown) => h.after.push(f) }))
 vi.mock('next/headers', () => ({
@@ -131,6 +133,7 @@ beforeEach(() => {
   h.zoom.register.mockReset().mockResolvedValue({ ref: 'r2', joinLink: LINK })
   h.zoom.cancel.mockReset().mockResolvedValue(undefined)
   h.send.mockReset().mockResolvedValue({ sent: true })
+  h.notify.mockReset()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -214,6 +217,59 @@ describe('free registration', () => {
   it('refuses a paid event', async () => {
     h.tables.ticket_products[0].kind = 'single'
     expect(await actions.registerFree(input)).toEqual({ ok: false, code: 'not_ticketed' })
+  })
+
+  describe('share credit (2611-DEV-885)', () => {
+    const TOKEN = 'tokTOKtokTOKtok12345_-'
+    const linkCount = () => h.rpc.mock.calls.filter(([name]) => name === 'increment_share_link_click')
+    const slotKeys = () => h.rpc.mock.calls.map(([, args]) => (args as Row | undefined)?.p_key).filter(Boolean)
+    beforeEach(() => {
+      h.tables.event_share_links = [
+        { id: 'link-1', token: TOKEN, event_id: EV, revoked_at: null },
+        { id: 'link-2', token: 'otherOTHERother123456', event_id: EV, revoked_at: null },
+        { id: 'link-x', token: 'revokedREVOKED1234567', event_id: EV, revoked_at: iso(-60) },
+      ]
+    })
+
+    it('credits the link, counts the registration and tells the sharer', async () => {
+      answer(true, h.tables.ticket_admissions[0])
+      expect(await actions.registerFree({ ...input, shareToken: TOKEN })).toMatchObject({ ok: true, admissionId: A1 })
+      expect(h.tables.ticket_admissions[0].share_link_id).toBe('link-1')
+      expect(linkCount()).toEqual([['increment_share_link_click', { link_id: 'link-1' }]])
+      expect(h.notify).toHaveBeenCalledWith('link-1', 'Ann Lee')
+      // Its own throttle bucket, as on the guest form.
+      expect(slotKeys()).toContain('guest-reg:link:link-1')
+    })
+
+    it('keeps the first link that brought the person', async () => {
+      h.tables.ticket_admissions[0].share_link_id = 'link-2'
+      answer(false, h.tables.ticket_admissions[0])
+      await actions.registerFree({ ...input, shareToken: TOKEN })
+      expect(h.tables.ticket_admissions[0].share_link_id).toBe('link-2')
+      expect(linkCount()).toEqual([])
+      expect(h.notify).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a revoked link', 'revokedREVOKED1234567'],
+      ['an unknown token', 'nobodyNOBODYnobody123'],
+      ['a malformed token', 'not a token'],
+    ])('credits nobody for %s, and still registers', async (_label, token) => {
+      answer(true, h.tables.ticket_admissions[0])
+      expect(await actions.registerFree({ ...input, shareToken: token })).toMatchObject({ ok: true, admissionId: A1 })
+      expect(h.tables.ticket_admissions[0].share_link_id ?? null).toBeNull()
+      expect(linkCount()).toEqual([])
+      expect(slotKeys()).toContain(`guest-reg:event:${EV}`)
+    })
+
+    it('never fails the registration when crediting fails', async () => {
+      h.rpc.mockImplementation(async (name: string, args: unknown) => {
+        if (name === 'register_free_admission') return { data: { created: true, admission: h.tables.ticket_admissions[0] }, error: null }
+        if (name === 'increment_share_link_click') return { data: null, error: { code: 'XX000', message: 'boom' } }
+        return h.rateLimit(name, args)
+      })
+      expect(await actions.registerFree({ ...input, shareToken: TOKEN })).toMatchObject({ ok: true, admissionId: A1 })
+    })
   })
 })
 
@@ -339,6 +395,23 @@ describe('device', () => {
   ])('gives no link: %s', async (_label, over, code) => {
     h.tables.ticket_admissions = [admission(over)]
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: false, code })
+  })
+
+  it('records the first press of Join, once (2611-DEV-885)', async () => {
+    h.tables.ticket_admissions = [admission()]
+    expect(h.tables.ticket_admissions[0].join_clicked_at ?? null).toBeNull()
+    expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: true, url: LINK })
+    const first = h.tables.ticket_admissions[0].join_clicked_at
+    expect(first).toEqual(expect.any(String))
+    await new Promise((r) => setTimeout(r, 5))
+    await actions.joinAdmission({ admissionId: A1 })
+    expect(h.tables.ticket_admissions[0].join_clicked_at).toBe(first)
+  })
+
+  it('records no press when no link is given', async () => {
+    h.tables.ticket_admissions = [admission({ status: 'revoked' })]
+    await actions.joinAdmission({ admissionId: A1 })
+    expect(h.tables.ticket_admissions[0].join_clicked_at ?? null).toBeNull()
   })
 
   it('gives no link once cancelled or over', async () => {

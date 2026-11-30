@@ -141,9 +141,11 @@ test('register with a share link succeeds and sends the magic-link email', async
     .toBeGreaterThan(0)
 })
 
-// -- join via token → confirmed/attended + meeting URL shown -----------------
+// -- join via token: loading confirms, only the Join button stamps ------------
+// 2611-DEV-885 (ADR-022): mail scanners load the magic link too, so opening it
+// confirms the email arrived but is never "clicked join" or attendance.
 
-test('joining via the magic-link token confirms attendance and shows the meeting link', async ({ page }) => {
+test('opening the magic link confirms; only pressing Join stamps the click', async ({ page }) => {
   skipIfUnseeded()
   const { eventId, meetingUrl } = fx!
 
@@ -156,21 +158,36 @@ test('joining via the magic-link token confirms attendance and shows the meeting
   expect(reg?.token, 'registration from the prior test must exist').toBeTruthy()
 
   await page.goto(`/events/${eventId}/join?token=${reg!.token}`)
-
   await expect.soft(page.getByText("You're joining", { exact: false })).toBeVisible()
 
-  if (meetingUrl) {
-    await expect(page.locator(`a[href="${meetingUrl}"]`)).toBeVisible()
+  const readReg = async () => {
+    const { data } = await sb!
+      .from('guest_registrations')
+      .select('status, attended_at, join_clicked_at')
+      .eq('event_id', eventId)
+      .eq('email', GUEST_EMAIL)
+      .single()
+    return data
   }
 
-  const { data: confirmedReg } = await sb!
-    .from('guest_registrations')
-    .select('status, attended_at')
-    .eq('event_id', eventId)
-    .eq('email', GUEST_EMAIL)
-    .single()
-  expect(confirmedReg?.status).toBe('confirmed')
-  expect(confirmedReg?.attended_at).not.toBeNull()
+  const loaded = await readReg()
+  expect(loaded?.status).toBe('confirmed')
+  expect(loaded?.join_clicked_at).toBeNull()
+  expect(loaded?.attended_at).toBeNull()
+
+  if (!meetingUrl) return
+  // The meeting opens in a new tab; answer it locally rather than leave the suite.
+  await page.context().route(meetingUrl, (route) => route.fulfill({ status: 200, body: 'meeting' }))
+  const link = page.locator(`a[href="${meetingUrl}"]:visible`).first()
+  await expect(link).toBeVisible()
+  const popup = page.waitForEvent('popup')
+  await link.click()
+  await (await popup).close()
+
+  await expect.poll(async () => (await readReg())?.join_clicked_at ?? null, { timeout: 10_000 }).not.toBeNull()
+  const clicked = await readReg()
+  // The legacy column is written alongside, for screens that still read it.
+  expect(clicked?.attended_at).toBe(clicked?.join_clicked_at)
 })
 
 // -- revoked share link → blocked ---------------------------------------------

@@ -5,6 +5,7 @@ import { consumeCheckoutSlot } from '@/lib/rate-limit'
 import { getStripe, isStripeConfigured } from '@/lib/server/stripe/client'
 import { verifiedEmails } from '@/lib/server/tickets/passes'
 import { getSale, isDoorOpen, isRoomFull } from '@/lib/server/tickets/sales'
+import { resolveShareLink } from '@/lib/server/tickets/share'
 import { getBaseUrl } from '@/lib/utils/base-url'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 
@@ -22,6 +23,8 @@ const bodySchema = z
     // Tickets 2..quantity; ticket 1 is the buyer's. A null ticket is unnamed:
     // it goes to the buyer, who forwards it (2611-DEV-871).
     attendees: z.array(z.object(person).nullable()).max(MAX_TICKET_QUANTITY - 1).default([]),
+    // ADR-022: the share link the buyer arrived through. A bad token credits nobody.
+    share: z.string().max(200).nullish(),
   })
   .refine((b) => b.attendees.length === b.quantity - 1)
   // Online admission is one per email per event, so a repeated email would be a
@@ -80,6 +83,7 @@ export async function POST(req: Request) {
         buyer_name: input.name,
         buyer_email: input.email,
         buyer_profile_id: await buyerProfileId(supabase, input.email),
+        share_link_id: await resolveShareLink(supabase, sale.event.id, input.share),
         product_id: product.id,
         door_event_id: input.door ? sale.event.id : null,
         // No discount: the same price for every ticket.

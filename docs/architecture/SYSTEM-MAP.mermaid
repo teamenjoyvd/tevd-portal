@@ -26,7 +26,8 @@ flowchart TD
     SHAREREG --> SGR["ShareGuestRegisteredEmail\nto sharer's email"]
 
     ML --> JOIN["Guest clicks magic link\n/events/[eventId]/join"]
-    JOIN --> ATTEND["Mark guest_registrations.attended_at"]
+    JOIN --> CONFIRM["Load: status confirmed only\n(scanners load links too)"]
+    JOIN --> ATTEND["Join button: recordJoinClick()\njoin_clicked_at + legacy attended_at, once"]
     ATTEND -. if share_link_id .-> SHAREATT["notifySharerOfAttendance()"]
     SHAREATT --> SGA["ShareGuestAttendedEmail\nto sharer's email"]
 

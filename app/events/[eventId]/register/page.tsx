@@ -28,7 +28,7 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
   const lang = await getLangFromCookies()
 
   const flow = await getTicketFlow(supabase, eventId)
-  if (flow !== null) return <TicketRegister supabase={supabase} flow={flow} lang={lang} />
+  if (flow !== null) return <TicketRegister supabase={supabase} flow={flow} lang={lang} share={share ?? null} />
 
   const { data: event } = await supabase
     .from('calendar_events')

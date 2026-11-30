@@ -4,17 +4,18 @@ import { onlineWindow, windowOpens, type TicketFlow } from '@/lib/server/tickets
 import { findJoinable, heldAdmissions } from '@/lib/server/tickets/held'
 import { formatDateTime } from '@/lib/format'
 import { t } from '@/lib/i18n'
+import { shareQuery } from '@/lib/server/tickets/share'
 import { BuyShell } from '../../buy/components/BuyShell'
 import { TicketJoinCard } from '../../components/TicketJoinCard'
 import { CodeJoinForm, LostCodeForm } from './CodeJoinForm'
 
-type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; admissionId: string | undefined; lang: 'en' | 'bg' }
+type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; admissionId: string | undefined; lang: 'en' | 'bg'; share: string | null }
 
 const linkClass = 'block text-sm font-semibold underline'
 const text = { color: 'var(--text-primary)' }
 
 /** The join page of a ticketed event. */
-export async function TicketJoin({ supabase, flow, admissionId, lang }: Props) {
+export async function TicketJoin({ supabase, flow, admissionId, lang, share }: Props) {
   const { event } = flow
   const opens = onlineWindow(event)
   const [held, linked] = await Promise.all([
@@ -37,7 +38,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang }: Props) {
           )}
           {places.map((p) => <TicketJoinCard key={p.id} admissionId={p.id} name={p.name} lang={lang} held={heldIds.includes(p.id)} />)}
           {flow.kind === 'free' && (
-            <Link href={`/events/${event.id}/register`} className={linkClass} style={text}>{t('tickets.register.submit', lang)}</Link>
+            <Link href={`/events/${event.id}/register${shareQuery(share)}`} className={linkClass} style={text}>{t('tickets.register.submit', lang)}</Link>
           )}
           {flow.kind === 'closed' && <p className="text-sm" style={text}>{t('tickets.code.notOpen', lang)}</p>}
           {flow.kind === 'code' && (
@@ -58,7 +59,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang }: Props) {
             </div>
           )}
           {flow.selling && (
-            <Link href={`/events/${event.id}/buy`} className={linkClass} style={text}>{t('tickets.code.buy', lang)}</Link>
+            <Link href={`/events/${event.id}/buy${shareQuery(share)}`} className={linkClass} style={text}>{t('tickets.code.buy', lang)}</Link>
           )}
         </div>
       )}
