@@ -5,6 +5,7 @@ import { todayInSofia, toSofiaLocalInput } from '@/lib/format'
 import { getTicketFlow, type TicketFlow } from './flow'
 import type { TicketPass } from './passes'
 import { SALES_GRACE_MS } from './sales'
+import { isOut, type Exit, type Stage } from '@/lib/journey'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 const USED = ['pending_zoom', 'active']
@@ -146,7 +147,8 @@ export async function describePass(supabase: ServiceClient, eventId: string, pas
   }
 }
 
-export type DoorMatch = { passId: string; holder: string; email: string }
+/** `stage` / `exit`: where this pass's person is for this event (2611-DEV-905); null when not registered for it yet. */
+export type DoorMatch = { passId: string; holder: string; email: string; stage: Stage | null; exit: Exit | null }
 export const MAX_MATCHES = 20
 
 /** Passes valid for this event whose holder's name or email contains the text. */
@@ -170,7 +172,23 @@ export async function searchPasses(supabase: ServiceClient, eventId: string, tex
   const found = new Map<string, DoorMatch>()
   for (const { data, error } of await Promise.all([find('holder_name'), find('holder_email')])) {
     if (error) throw error
-    for (const p of data) found.set(p.id, { passId: p.id, holder: p.holder_name, email: p.holder_email })
+    for (const p of data) found.set(p.id, { passId: p.id, holder: p.holder_name, email: p.holder_email, stage: null, exit: null })
   }
-  return [...found.values()].slice(0, MAX_MATCHES)
+  const matches = [...found.values()].slice(0, MAX_MATCHES)
+  if (matches.length === 0) return matches
+  return withStages(supabase, eventId, matches)
+}
+
+/** One journey read for the whole list. A place still in play wins over one that ended. */
+async function withStages(supabase: ServiceClient, eventId: string, matches: DoorMatch[]): Promise<DoorMatch[]> {
+  const { data, error } = await supabase.rpc('journey_rows', { p_event_id: eventId })
+  if (error) throw error
+  const best = new Map<string, { stage: Stage; exit: Exit | null }>()
+  for (const r of data ?? []) {
+    if (r.pass_id === null) continue
+    const row = { stage: r.stage as Stage, exit: (r.exit ?? null) as Exit | null }
+    const seen = best.get(r.pass_id)
+    if (seen === undefined || (isOut(seen) && !isOut(row))) best.set(r.pass_id, row)
+  }
+  return matches.map((m) => ({ ...m, ...(best.get(m.passId) ?? {}) }))
 }

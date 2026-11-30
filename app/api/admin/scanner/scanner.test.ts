@@ -140,9 +140,22 @@ describe('lookup', () => {
 
 describe('search', () => {
   const search = async (text: string) => (await look({ event_id: EV, search: text })).matches
+  beforeEach(() => {
+    h.rpc.mockResolvedValue({ data: [], error: null })
+  })
   it('finds by part of the name or email', async () => {
-    expect(await search('lee')).toEqual([{ passId: PASS, holder: 'Ann Lee', email: 'ann@example.com' }])
+    expect(await search('lee')).toEqual([{ passId: PASS, holder: 'Ann Lee', email: 'ann@example.com', stage: null, exit: null }])
     expect(await search('NN@EX')).toHaveLength(1)
+  })
+  it('shows the stage for this event, preferring a place still in play (2611-DEV-905)', async () => {
+    h.rpc.mockResolvedValue({ data: [
+      { pass_id: PASS, stage: 'registered', exit: 'cancelled' },
+      { pass_id: PASS, stage: 'clicked', exit: null },
+      { pass_id: 'other', stage: 'participated', exit: null },
+      { pass_id: null, stage: 'registered', exit: null },
+    ], error: null })
+    expect(await search('lee')).toEqual([expect.objectContaining({ passId: PASS, stage: 'clicked', exit: null })])
+    expect(h.rpc).toHaveBeenCalledWith('journey_rows', { p_event_id: EV })
   })
   it('never returns passes of other events, void or expired ones', async () => {
     const pass = h.tables.ticket_passes[0]

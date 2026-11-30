@@ -18,7 +18,21 @@ export type RefundItem = {
   currency: string
   stripe_url: string
 }
-export type EventAttention = { failed: FailedItem[]; restored: RestoredItem[]; refunds: RefundItem[] }
+/**
+ * 2611-DEV-905: an upcoming or just-started event whose people are stuck before
+ * the meeting, or whose roles are not all filled. Links to the event hub.
+ */
+export type JourneyItem = { id: string; title: string; start_time: string; no_email: number; zoom_failed: number; unfilled_roles: number }
+export type EventAttention = { failed: FailedItem[]; restored: RestoredItem[]; refunds: RefundItem[]; journey: JourneyItem[] }
+
+/** From three hours before now (still worth fixing) to two weeks ahead. */
+export const JOURNEY_BACK_MS = 3 * 60 * 60_000
+export const JOURNEY_AHEAD_MS = 14 * 24 * 60 * 60_000
+/**
+ * Every event starts with the default roles (HOST, SPEAKER, PRODUCTS), so an
+ * open role is only worth a card when the event is close: within a day.
+ */
+export const ROLES_AHEAD_MS = 24 * 60 * 60_000
 
 /**
  * Longer than the Google grace (30 min) plus a job lease (10 min) and a run
@@ -28,12 +42,52 @@ export const OVERDUE_MS = 60 * 60_000
 
 /** The admin calendar's Needs attention list. Each item leaves once resolved. */
 export async function listEventAttention(supabase: ServiceClient, now = new Date()): Promise<EventAttention> {
-  const [failed, restored, refunds] = await Promise.all([
+  const [failed, restored, refunds, journey] = await Promise.all([
     failedFinalisations(supabase, now),
     restoredAfterFinalisation(supabase),
     refundsOwed(supabase),
+    journeyProblems(supabase, now),
   ])
-  return { failed, restored, refunds }
+  return { failed, restored, refunds, journey }
+}
+
+async function journeyProblems(supabase: ServiceClient, now: Date): Promise<JourneyItem[]> {
+  const { data: events, error } = await supabase
+    .from('calendar_events')
+    .select('id, title, start_time')
+    .is('cancelled_at', null)
+    .gte('start_time', new Date(now.getTime() - JOURNEY_BACK_MS).toISOString())
+    .lte('start_time', new Date(now.getTime() + JOURNEY_AHEAD_MS).toISOString())
+    .order('start_time')
+  if (error) throw error
+  if (!events || events.length === 0) return []
+  const ids = events.map((e) => e.id)
+
+  const [slots, approved, rows] = await Promise.all([
+    supabase.from('event_role_slots').select('event_id, role_label').in('event_id', ids),
+    supabase.from('event_role_requests').select('event_id, role_label').in('event_id', ids).eq('status', 'approved'),
+    Promise.all(ids.map((id) => supabase.rpc('journey_rows', { p_event_id: id }))),
+  ])
+  if (slots.error) throw slots.error
+  if (approved.error) throw approved.error
+
+  const filled = new Set((approved.data ?? []).map((r) => `${r.event_id}|${r.role_label}`))
+  return events.flatMap((e, i) => {
+    const { data: people, error: rowError } = rows[i]
+    if (rowError) throw rowError
+    const exits = (people ?? []).map((r) => r.exit)
+    const item: JourneyItem = {
+      id: e.id,
+      title: e.title,
+      start_time: e.start_time,
+      no_email: exits.filter((x) => x === 'no_email').length,
+      zoom_failed: exits.filter((x) => x === 'zoom_failed').length,
+      unfilled_roles: Date.parse(e.start_time) - now.getTime() > ROLES_AHEAD_MS
+        ? 0
+        : (slots.data ?? []).filter((s) => s.event_id === e.id && !filled.has(`${e.id}|${s.role_label}`)).length,
+    }
+    return item.no_email + item.zoom_failed + item.unfilled_roles > 0 ? [item] : []
+  })
 }
 
 async function failedFinalisations(supabase: ServiceClient, now: Date): Promise<FailedItem[]> {

@@ -206,6 +206,9 @@ export const adminContent = {
   'admin.calendar.badge.cancelled': { en: 'Cancelled', bg: 'Отменено' },
   // 2611-DEV-829: Needs attention.
   'admin.calendar.attention.title': { en: 'Needs attention', bg: 'Нуждае се от внимание' },
+  'admin.calendar.attention.noEmail': { en: 'No email received:', bg: 'Без получен имейл:' },
+  'admin.calendar.attention.zoomFailed': { en: 'Zoom failed:', bg: 'Неуспешен Zoom:' },
+  'admin.calendar.attention.unfilledRoles': { en: 'Roles open:', bg: 'Свободни роли:' },
   'admin.calendar.attention.failed': {
     en: 'Cancelled, but not everyone could be told',
     bg: 'Отменено, но не всички бяха уведомени',

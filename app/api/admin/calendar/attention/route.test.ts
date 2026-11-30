@@ -21,6 +21,8 @@ function table(name: string) {
     not: (c: string, _op: string, v: unknown) => (filters.push((r) => (r[c] ?? null) !== v), q),
     in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
     gt: (c: string, v: number) => (filters.push((r) => Number(r[c]) > v), q),
+    gte: (c: string, v: string) => (filters.push((r) => String(r[c]) >= v), q),
+    lte: (c: string, v: string) => (filters.push((r) => String(r[c]) <= v), q),
     update: (p: Row) => ((patch = p), q),
     maybeSingle: () => ((single = true), q),
     single: () => ((single = true), q),
@@ -38,7 +40,9 @@ function table(name: string) {
 }
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_admin' }) }))
-vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: table }) }))
+let journey: Record<string, { exit: string | null }[]> = {}
+const rpc = vi.fn(async (_name: string, args: { p_event_id: string }) => ({ data: journey[args.p_event_id] ?? [], error: null }))
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: table, rpc }) }))
 vi.mock('@/lib/supabase/guards', () => ({
   getCallerContext: async () =>
     role === 'admin'
@@ -65,7 +69,10 @@ beforeEach(() => {
     ticket_products: [],
     ticket_passes: [],
     ticket_orders: [],
+    event_role_slots: [],
+    event_role_requests: [],
   }
+  journey = {}
 })
 
 describe('Needs attention', () => {
@@ -74,7 +81,7 @@ describe('Needs attention', () => {
       { id: E1, title: 'Fresh', start_time: ago(-60), cancelled_at: ago(5), cancel_finalised_at: null },
       { id: E2, title: 'Done', start_time: ago(-60), cancelled_at: ago(120), cancel_finalised_at: ago(100) },
     ]
-    expect(await list()).toEqual({ failed: [], restored: [], refunds: [] })
+    expect(await list()).toEqual({ failed: [], restored: [], refunds: [], journey: [] })
   })
 
   it('lists a finalisation that gave up on an address, with why, and Retry starts it over', async () => {
@@ -144,5 +151,43 @@ describe('Needs attention', () => {
     role = 'member'
     expect((await GET()).status).toBe(403)
     expect((await post(E1, 'retry')).status).toBe(403)
+  })
+
+  it('lists upcoming events with bounced emails, Zoom failures or open roles, and nothing else (2611-DEV-905)', async () => {
+    db.calendar_events = [
+      { id: E1, title: 'Tuesday', start_time: ago(-120), cancelled_at: null },
+      { id: E2, title: 'Fine', start_time: ago(-120), cancelled_at: null },
+      { id: E3, title: 'Long gone', start_time: ago(60 * 24), cancelled_at: null },
+    ]
+    journey = {
+      [E1]: [{ exit: 'no_email' }, { exit: 'no_email' }, { exit: 'zoom_failed' }, { exit: null }, { exit: 'cancelled' }],
+      [E2]: [{ exit: null }],
+      [E3]: [{ exit: 'no_email' }],
+    }
+    db.event_role_slots = [
+      { event_id: E1, role_label: 'Host' }, { event_id: E1, role_label: 'Speaker' },
+      { event_id: E2, role_label: 'Host' },
+    ]
+    db.event_role_requests = [
+      { event_id: E1, role_label: 'Host', status: 'approved' },
+      { event_id: E1, role_label: 'Speaker', status: 'pending' },
+      { event_id: E2, role_label: 'Host', status: 'approved' },
+    ]
+    expect((await list()).journey).toEqual([
+      { id: E1, title: 'Tuesday', start_time: db.calendar_events[0].start_time, no_email: 2, zoom_failed: 1, unfilled_roles: 1 },
+    ])
+  })
+
+  it('flags an open role only within a day of the start; every event has default roles', async () => {
+    db.calendar_events = [
+      { id: E1, title: 'Tomorrow', start_time: ago(-60 * 20), cancelled_at: null },
+      { id: E2, title: 'Next week', start_time: ago(-60 * 24 * 3), cancelled_at: null },
+    ]
+    journey = { [E1]: [], [E2]: [] }
+    db.event_role_slots = [{ event_id: E1, role_label: 'HOST' }, { event_id: E2, role_label: 'HOST' }]
+    db.event_role_requests = []
+    expect((await list()).journey).toEqual([
+      { id: E1, title: 'Tomorrow', start_time: db.calendar_events[0].start_time, no_email: 0, zoom_failed: 0, unfilled_roles: 1 },
+    ])
   })
 })
