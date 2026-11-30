@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockSend = vi.fn()
 vi.mock('@/lib/email/send', () => ({ sendTransactionalEmail: (p: unknown) => mockSend(p) }))
+const mockCredit = vi.fn()
+const mockArrived = vi.fn()
+vi.mock('@/lib/server/tickets/sharer', () => ({
+  creditOrderShare: (_db: unknown, orderId: string) => mockCredit(orderId),
+  notifyArrived: (_db: unknown, rows: unknown) => mockArrived(rows),
+}))
 
 const { fulfillOrder } = await import('./fulfill')
 const { handleStripeEvent } = await import('./stripe-events')
@@ -93,6 +99,13 @@ describe('fulfillOrder', () => {
     expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled'])
     expect(tables.ticket_passes).toHaveLength(1)
     expect(mockSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('credits the share link once, on the first fulfilment (2611-DEV-893)', async () => {
+    mockCredit.mockReset()
+    await Promise.all([fulfillOrder(deps(), 'cs_1'), fulfillOrder(deps(), 'cs_1')])
+    await fulfillOrder(deps(), 'cs_1')
+    expect(mockCredit).toHaveBeenCalledTimes(1)
   })
 
   it.each([

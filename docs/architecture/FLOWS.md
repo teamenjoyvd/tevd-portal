@@ -149,10 +149,10 @@ stateDiagram-v2
 
 | Stage | Target source | Today |
 |---|---|---|
-| Link sent | `event_share_links` (per link) | Same. `click_count` counts every open of the link, including repeats and scanners |
+| Link sent | `event_share_links` (per link) | Same. Despite its name, `click_count` counts registrations through the link (guest form, free ticket, paid order), not opens |
 | Registered | the admission | `guest_registrations` or `ticket_admissions`, depending on the event; `event_journey` reads both (2611-DEV-896) |
 | Email received | `notification_delivery_log.delivered_at` from the Resend webhook | Unknown: only sent or failed is logged |
-| Clicked join | `join_clicked_at`, set by the Join button | Guests: `attended_at`, stamped when the join page *loads*. Tickets: the device claim on Join (a POST), already a real click |
+| Clicked join | `join_clicked_at`, set by the Join button | Built (#885): guests' Join button and the ticket `joinAdmission` stamp it once; loading the page writes nothing |
 | In the meeting | `attended_online_at` (Zoom webhook) or `checked_in_at` (door) | Ticket admissions only; never shown on the invites page |
 | Participated | `participated_minutes` from Zoom's participants report (job), or a check-in | Not recorded; "attended" stands in for it |
 
@@ -160,6 +160,7 @@ stateDiagram-v2
 - The stage is computed in one place, `event_journey(event, viewer)`. The UI never computes a stage, and no page load writes one. **Built (2611-DEV-896):** the calendar Registrations tab, My invites, its CSV and PDF read it. The Registrations tab shows each stage or exit, filters by online, in person and needs attention, and gives admins Try Zoom again, Change email and Revoke on ticket rows (2611-DEV-899). My invites shows a funnel per link and, before the event, who needs a nudge; its filter, CSV and PDF use the stages (2611-DEV-900). Only the dashboard tile still counts the old statuses. The admin event hub, `/admin/calendar/[id]` (2611-DEV-902), shows the same rows with counts against capacity, search and each person's journey; the popup, the admin calendar drawer and /admin/tickets sessions link to it, mapped by `legacyStatus` in `lib/journey.ts`: cancelled (exit cancelled or revoked), attended (in the meeting or participated), pending (any other exit), confirmed (the rest). `attended_at` on those screens is now the first time in the meeting.
 - "No email received" = bounced, or no delivery 10 minutes after the send. Participated = at least 15 minutes in total, or half the event when it is shorter than 30 minutes.
 - Visibility is unchanged: admin sees all; core sees its inclusive downline; a member sees their own rows and their share-link guests. Member emails are shown to admins only.
+- The sharer is told at real stages only: registered (guest form, free ticket, or the first fulfilment of a paid order through the link) and arrived (first Zoom join, a door redemption or a door purchase; for a non-Zoom guest event, the Join press). A ticket's link is its own `share_link_id`, else its order's (#893).
 - Online without Zoom (a plain meeting URL): the admission is active at once and tracking ends at "Clicked join". Screens say so instead of showing an empty stage.
 - Moving the writers: each entry point (guest register, member Attend, role approval, cancel) moves to admissions in its own PR, while the read model unions both tables. The backfill comes last: old `attended_at` → `join_clicked_at`, and old magic-link tokens keep resolving until the event ends.
 
@@ -266,7 +267,7 @@ sequenceDiagram
 1. **Free:** register → `register_free_admission` → Zoom. The registering device is claimed; the email carries the portal join link.
 2. **Code:** code → holder and extra people → `redeem_pass_entries` → Zoom. The redeeming device is claimed for the holder only; each extra person gets the portal join link by email.
 3. **Join** (always a POST): the first device is claimed (random token in the `tkt_<admissionId>` cookie, its SHA-256 in `device_token_hash`). Another device needs a one-time code emailed to the admission's address, which moves the claim. The Zoom link reaches a browser only here, and is never emailed.
-4. **Jobs, every minute:** `tickets-heal-zoom` finishes `pending_zoom` rows and emails their portal link; `tickets-retry-email` re-sends unsent pass emails; `tickets-release-left` deletes the Zoom registration of people gone for 10 minutes; it is **not scheduled** until proven against live Zoom (back to `pending_zoom`; Join registers again, while an attempt remains).
+4. **Jobs, every minute:** `tickets-heal-zoom` finishes `pending_zoom` rows and emails their portal link; `tickets-retry-email` re-sends unsent pass emails; `tickets-release-left` deletes the Zoom registration of people gone for 10 minutes; it is **not scheduled** until proven against live Zoom (back to `pending_zoom`; Join registers again, while an attempt remains). **Every 15 minutes:** `journey-finalize` settles each finished session's minutes per admission from Zoom's participants report, or from the webhook span when the report is refused (ADR-022).
 5. **Admin recovery** (`/admin/tickets`, `lib/server/tickets/admin.ts`): one admin-only POST per action under `/api/admin/tickets`, audited in `ticket_audit`. Revoke frees the entry first, then cancels in Zoom; a failed cancel keeps `zoom_ref` and shows under "needs attention". Rename and retry take a counted Zoom attempt. Overlapping attempts that get the same `zoom_ref` are one registration: the later one cancels nothing.
 
 ---

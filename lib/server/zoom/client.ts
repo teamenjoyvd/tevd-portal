@@ -197,3 +197,59 @@ export async function deleteRegistrant(eventRef: string, sessionRef: string, id:
     if (!gone) throw err
   }
 }
+
+// ── After a session (ADR-022 step 1b) ───────────────────────────────────────
+
+/** Zoom wants a UUID that starts with "/" or holds "//" encoded twice. */
+function uuidPath(uuid: string): string {
+  const once = encodeURIComponent(uuid)
+  return uuid.startsWith('/') || uuid.includes('//') ? encodeURIComponent(once) : once
+}
+
+const instancesSchema = z.object({
+  webinars: z.array(z.object({ uuid: z.string().min(1), start_time: z.string() })).default([]),
+})
+export type ZoomPastInstance = z.infer<typeof instancesSchema>['webinars'][number]
+
+/** The webinar's sessions that have taken place, each with its own UUID. */
+export async function listPastInstances(eventRef: string): Promise<ZoomPastInstance[]> {
+  assertEventAllowed(eventRef)
+  return (await parse(await call('GET', `/past_webinars/${eventRef}/instances`), instancesSchema)).webinars
+}
+
+const reportSchema = z.object({
+  participants: z
+    .array(
+      z.object({
+        registrant_id: z.string().optional(),
+        user_email: z.string().optional(),
+        // Seconds in this one join; a person who rejoins has several rows.
+        duration: z.number().nonnegative().default(0),
+      }),
+    )
+    .default([]),
+  next_page_token: z.string().optional(),
+})
+export type ZoomReportRow = z.infer<typeof reportSchema>['participants'][number]
+
+const MAX_REPORT_PAGES = 20
+
+/**
+ * Zoom's participants report for one past session: one row per join. Needs the
+ * report scope (report:read:list_webinar_participants:admin); without it Zoom
+ * answers with a permanent error, which the caller treats as "no report".
+ */
+export async function listParticipantReport(eventRef: string, instanceUuid: string): Promise<ZoomReportRow[]> {
+  assertEventAllowed(eventRef)
+  const rows: ZoomReportRow[] = []
+  let pageToken = ''
+  for (let page = 0; page < MAX_REPORT_PAGES; page++) {
+    const query = new URLSearchParams({ page_size: '300' })
+    if (pageToken !== '') query.set('next_page_token', pageToken)
+    const body = await parse(await call('GET', `/report/webinars/${uuidPath(instanceUuid)}/participants?${query}`), reportSchema)
+    rows.push(...body.participants)
+    pageToken = body.next_page_token ?? ''
+    if (pageToken === '') break
+  }
+  return rows
+}
