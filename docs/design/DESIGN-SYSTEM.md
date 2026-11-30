@@ -314,6 +314,18 @@ not Tailwind `dark:` classes (see Usage rules below for why):
 `permanently_failed` share `--status-alert`, `cancelled` and `revoked` share
 `--status-neutral`, distinguished by label text only.
 
+### Role slot cells (/roles)
+
+The /roles board's cells have their own tokens (2611-DEV-875), because two of
+them must never read like the status pills: a request is not an alert, and a
+held role is not a pending one.
+
+| Token | Light | Dark | Used for | Contrast (light / dark) |
+|---|---|---|---|---|
+| `--role-requested-bg` / `-fg` | `rgba(214,160,40,.22)` / `#6e4f00` | `rgba(222,180,80,.18)` / `#e8c66f` | the viewer's pending request: amber, not red | 6.2 / 6.0 |
+| `--role-mine-bg` / `-fg` | `#3f6b4a` / `#FAF8F3` | `#9fd6ae` / `#1A1F18` | a role the viewer holds: solid, unlike every tint | 5.8 / 10.1 |
+| `--role-gap-bg` / `--role-gap-line` | `rgba(45,51,42,.035)` / `rgba(26,31,24,.55)` | `rgba(250,248,243,.04)` / `rgba(250,248,243,.38)` | an open slot: a dashed hole, text is `--text-primary` | outline 3.8 / 3.3 (3:1 bar) |
+
 ## Animation
 
 ### Skeleton Shimmer
