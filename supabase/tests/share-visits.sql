@@ -11,8 +11,9 @@ END $$;
 SELECT pg_temp.ok('anon cannot use the private schema', NOT has_schema_privilege('anon', 'private', 'USAGE'));
 SELECT pg_temp.ok('authenticated cannot use the private schema', NOT has_schema_privilege('authenticated', 'private', 'USAGE'));
 SELECT pg_temp.ok('authenticated cannot read visit_salt', NOT has_table_privilege('authenticated', 'private.visit_salt', 'SELECT'));
-SELECT pg_temp.ok('anon cannot read share_link_visits', NOT has_table_privilege('anon', 'public.share_link_visits', 'SELECT'));
-SELECT pg_temp.ok('anon cannot record a visit', NOT has_function_privilege('anon', 'public.record_share_link_visit(text, text, text, uuid)', 'EXECUTE'));
+-- Grants on public tables and functions come back on Supabase after a REVOKE
+-- (docs/ai/GOTCHAS.md), so anon is tested by what it gets, not by privileges:
+-- RLS and the function's own guard are the gates.
 
 INSERT INTO profiles (clerk_id, first_name, last_name, role, abo_number) VALUES
   ('sv-owner', 'Own', 'Er', 'member', '9210001'),
@@ -32,15 +33,21 @@ CREATE FUNCTION pg_temp.visits() RETURNS bigint LANGUAGE sql AS $$
 CREATE FUNCTION pg_temp.opens() RETURNS bigint LANGUAGE sql AS $$
   SELECT coalesce(sum(opens), 0) FROM share_link_visits v JOIN event_share_links l ON l.id = v.link_id WHERE l.token = 'sv-link' $$;
 
--- Guard: only the service role records.
-SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
-DO $$
+-- Guard: only the service role records, even with EXECUTE granted.
+GRANT EXECUTE ON FUNCTION public.record_share_link_visit(text, text, text, uuid) TO anon, authenticated;
+CREATE FUNCTION pg_temp.refused(p_role text) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM record_share_link_visit('sv-link', '1.2.3.4', 'ua', NULL);
-  RAISE EXCEPTION 'FAIL: non-service role was let through';
+  PERFORM set_config('request.jwt.claims', json_build_object('role', p_role)::text, true);
+  EXECUTE format('SET LOCAL ROLE %I', p_role);
+  PERFORM public.record_share_link_visit('sv-link', '1.2.3.4', 'ua', NULL);
+  RESET ROLE;
+  RETURN false;
 EXCEPTION WHEN insufficient_privilege THEN
-  RAISE NOTICE 'ok non-service role is refused';
+  RETURN true;
 END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.refused(text) TO anon, authenticated;
+SELECT pg_temp.ok('anon is refused', pg_temp.refused('anon'));
+SELECT pg_temp.ok('authenticated is refused', pg_temp.refused('authenticated'));
 
 SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
 -- A salt from an earlier day is deleted on the next anonymous open.
@@ -86,6 +93,22 @@ BEGIN
   RETURN n;
 END $$;
 SELECT pg_temp.ok('another member sees no visits', pg_temp.seen_as('sv-other') = 0);
+GRANT SELECT ON public.share_link_visits TO anon;
+CREATE FUNCTION pg_temp.anon_rows() RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"role":"anon"}', true);
+  BEGIN
+    SET LOCAL ROLE anon;
+    SELECT count(*) INTO n FROM public.share_link_visits;
+  EXCEPTION WHEN OTHERS THEN n := 0;
+  END;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  RETURN n;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.anon_rows() TO anon;
+SELECT pg_temp.ok('anon reads no visits even with a grant', pg_temp.anon_rows() = 0);
 SELECT pg_temp.ok('the read policy is admins or the link owner',
   (SELECT pg_get_expr(polqual, polrelid) FROM pg_policy
    WHERE polrelid = 'public.share_link_visits'::regclass AND polname = 'share_link_visits_select')
