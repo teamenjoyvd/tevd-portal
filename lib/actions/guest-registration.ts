@@ -7,7 +7,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { sendTransactionalEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { GuestEventMagicLinkEmail } from '@/lib/email/templates/GuestEventMagicLinkEmail'
-import { notifySharerOfRegistration, notifySharerOfCancellation } from '@/lib/notifications/share-events'
+import { notifySharerOfRegistration, notifySharerOfCancellation, notifySharerOfAttendance } from '@/lib/notifications/share-events'
+import { auth } from '@clerk/nextjs/server'
 import { getBaseUrl } from '@/lib/utils/base-url'
 import { consumeEmailCap, consumeRegistrationSlot } from '@/lib/rate-limit'
 import { countAttendeesForCapacity, isCapacityViolation } from '@/lib/server/event-capacity'
@@ -427,4 +428,66 @@ export async function cancelGuestRegistration(
   }
 
   return { success: true }
+}
+
+// -- Join click (2611-DEV-885, ADR-022 stage 4) --------------------------------
+
+const joinClickSchema = z.object({
+  eventId: z.string().uuid(),
+  // A guest carries the magic-link token; a member is identified by Clerk.
+  token:   z.string().min(1).max(200).optional(),
+})
+
+/**
+ * Records the first press of the Join button. Loading the join page writes
+ * nothing to attendance, because mail scanners and link previews load it too.
+ * Stamps `join_clicked_at` and, for screens that still read it, the legacy
+ * `attended_at`, once. Never throws: the button opens the meeting regardless.
+ */
+export async function recordJoinClick(input: { eventId: string; token?: string }): Promise<{ ok: boolean }> {
+  const parsed = joinClickSchema.safeParse(input)
+  if (!parsed.success) return { ok: false }
+  const { eventId, token } = parsed.data
+
+  try {
+    const supabase = createServiceClient()
+    let query = supabase
+      .from('guest_registrations')
+      .select('id, name, share_link_id, expires_at, calendar_events(cancelled_at)')
+      .eq('event_id', eventId)
+      .is('cancelled_at', null)
+
+    if (token !== undefined) {
+      query = query.eq('token', token)
+    } else {
+      const { userId } = await auth()
+      if (!userId) return { ok: false }
+      const { data: profile, error } = await supabase.from('profiles').select('id').eq('clerk_id', userId).maybeSingle()
+      if (error) throw error
+      if (!profile) return { ok: false }
+      query = query.eq('profile_id', profile.id)
+    }
+
+    const { data: reg, error } = await query.maybeSingle()
+    if (error) throw error
+    if (!reg) return { ok: false }
+    if (reg.expires_at !== null && new Date(reg.expires_at) < new Date()) return { ok: false }
+    if ((reg.calendar_events as unknown as { cancelled_at: string | null } | null)?.cancelled_at) return { ok: false }
+
+    const now = new Date().toISOString()
+    const { data: stamped, error: stampError } = await supabase
+      .from('guest_registrations')
+      .update({ join_clicked_at: now, attended_at: now, status: 'confirmed' })
+      .eq('id', reg.id)
+      .is('join_clicked_at', null)
+      .select('id')
+    if (stampError) throw stampError
+
+    // Only the first press notifies, so a second click or a retry never mails twice.
+    if (reg.share_link_id && stamped.length > 0) notifySharerOfAttendance(reg.share_link_id, reg.name)
+    return { ok: true }
+  } catch (err) {
+    console.error('[guest-registration] recordJoinClick', err instanceof Error ? err.name : 'error')
+    return { ok: false }
+  }
 }

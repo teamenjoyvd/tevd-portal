@@ -184,13 +184,13 @@ export type Database = {
       }
       calendar_events: {
         Row: {
+          access_roles: Database["public"]["Enums"]["user_role"][]
+          allow_guest_registration: boolean
+          available_roles: string[]
           cancel_finalise_at: string | null
           cancel_finalised_at: string | null
           cancelled_at: string | null
           cancelled_source: string | null
-          access_roles: Database["public"]["Enums"]["user_role"][]
-          allow_guest_registration: boolean
-          available_roles: string[]
           category: Database["public"]["Enums"]["event_category"]
           created_at: string
           created_by: string | null
@@ -216,13 +216,13 @@ export type Database = {
           zoom_session_ref: string | null
         }
         Insert: {
+          access_roles?: Database["public"]["Enums"]["user_role"][]
+          allow_guest_registration?: boolean
+          available_roles?: string[]
           cancel_finalise_at?: string | null
           cancel_finalised_at?: string | null
           cancelled_at?: string | null
           cancelled_source?: string | null
-          access_roles?: Database["public"]["Enums"]["user_role"][]
-          allow_guest_registration?: boolean
-          available_roles?: string[]
           category?: Database["public"]["Enums"]["event_category"]
           created_at?: string
           created_by?: string | null
@@ -248,13 +248,13 @@ export type Database = {
           zoom_session_ref?: string | null
         }
         Update: {
+          access_roles?: Database["public"]["Enums"]["user_role"][]
+          allow_guest_registration?: boolean
+          available_roles?: string[]
           cancel_finalise_at?: string | null
           cancel_finalised_at?: string | null
           cancelled_at?: string | null
           cancelled_source?: string | null
-          access_roles?: Database["public"]["Enums"]["user_role"][]
-          allow_guest_registration?: boolean
-          available_roles?: string[]
           category?: Database["public"]["Enums"]["event_category"]
           created_at?: string
           created_by?: string | null
@@ -505,6 +505,7 @@ export type Database = {
           event_id: string
           expires_at: string | null
           id: string
+          join_clicked_at: string | null
           lang: string
           name: string
           profile_id: string | null
@@ -520,6 +521,7 @@ export type Database = {
           event_id: string
           expires_at?: string | null
           id?: string
+          join_clicked_at?: string | null
           lang?: string
           name: string
           profile_id?: string | null
@@ -535,6 +537,7 @@ export type Database = {
           event_id?: string
           expires_at?: string | null
           id?: string
+          join_clicked_at?: string | null
           lang?: string
           name?: string
           profile_id?: string | null
@@ -1913,8 +1916,10 @@ export type Database = {
           device_token_hash: string | null
           event_id: string
           id: string
+          join_clicked_at: string | null
           mode: string
           pass_id: string
+          share_link_id: string | null
           status: string
           zoom_attempted_at: string | null
           zoom_attempts: number
@@ -1934,8 +1939,10 @@ export type Database = {
           device_token_hash?: string | null
           event_id: string
           id?: string
+          join_clicked_at?: string | null
           mode: string
           pass_id: string
+          share_link_id?: string | null
           status: string
           zoom_attempted_at?: string | null
           zoom_attempts?: number
@@ -1955,8 +1962,10 @@ export type Database = {
           device_token_hash?: string | null
           event_id?: string
           id?: string
+          join_clicked_at?: string | null
           mode?: string
           pass_id?: string
+          share_link_id?: string | null
           status?: string
           zoom_attempted_at?: string | null
           zoom_attempts?: number
@@ -1991,6 +2000,13 @@ export type Database = {
             columns: ["pass_id"]
             isOneToOne: false
             referencedRelation: "ticket_passes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ticket_admissions_share_link_id_fkey"
+            columns: ["share_link_id"]
+            isOneToOne: false
+            referencedRelation: "event_share_links"
             referencedColumns: ["id"]
           },
         ]
@@ -2096,6 +2112,7 @@ export type Database = {
           id: string
           product_id: string
           quantity: number
+          share_link_id: string | null
           status: string
           stripe_checkout_session_id: string | null
           total_cents: number
@@ -2112,6 +2129,7 @@ export type Database = {
           id?: string
           product_id: string
           quantity?: number
+          share_link_id?: string | null
           status?: string
           stripe_checkout_session_id?: string | null
           total_cents: number
@@ -2128,6 +2146,7 @@ export type Database = {
           id?: string
           product_id?: string
           quantity?: number
+          share_link_id?: string | null
           status?: string
           stripe_checkout_session_id?: string | null
           total_cents?: number
@@ -2159,6 +2178,13 @@ export type Database = {
             columns: ["product_id"]
             isOneToOne: false
             referencedRelation: "ticket_products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ticket_orders_share_link_id_fkey"
+            columns: ["share_link_id"]
+            isOneToOne: false
+            referencedRelation: "event_share_links"
             referencedColumns: ["id"]
           },
         ]
@@ -2686,19 +2712,6 @@ export type Database = {
       }
     }
     Functions: {
-      cancel_event: {
-        Args: { p_event_id: string; p_source: string }
-        Returns: string
-      }
-      event_attachments: {
-        Args: { p_event_id: string }
-        Returns: {
-          guests: number
-          role_holders: number
-          ticket_rows: number
-        }[]
-      }
-      restore_event: { Args: { p_event_id: string }; Returns: string }
       abo_to_ltree_label: { Args: { abo: string }; Returns: string }
       admin_delete_event_with_registrations: {
         Args: { p_event_id: string }
@@ -2718,8 +2731,10 @@ export type Database = {
           device_token_hash: string | null
           event_id: string
           id: string
+          join_clicked_at: string | null
           mode: string
           pass_id: string
+          share_link_id: string | null
           status: string
           zoom_attempted_at: string | null
           zoom_attempts: number
@@ -2756,6 +2771,10 @@ export type Database = {
         Args: { p_beneficiary: string; p_payer: string }
         Returns: boolean
       }
+      cancel_event: {
+        Args: { p_event_id: string; p_source: string }
+        Returns: string
+      }
       cancel_ticketed_session: {
         Args: { p_actor: string | null; p_event_id: string }
         Returns: {
@@ -2770,8 +2789,10 @@ export type Database = {
           device_token_hash: string | null
           event_id: string
           id: string
+          join_clicked_at: string | null
           mode: string
           pass_id: string
+          share_link_id: string | null
           status: string
           zoom_attempted_at: string | null
           zoom_attempts: number
@@ -2871,6 +2892,14 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      event_attachments: {
+        Args: { p_event_id: string }
+        Returns: {
+          guests: number
+          role_holders: number
+          ticket_rows: number
+        }[]
       }
       fn_schedule_guest_reminders_record: {
         Args: {
@@ -3077,8 +3106,10 @@ export type Database = {
           device_token_hash: string | null
           event_id: string
           id: string
+          join_clicked_at: string | null
           mode: string
           pass_id: string
+          share_link_id: string | null
           status: string
           zoom_attempted_at: string | null
           zoom_attempts: number
@@ -3112,6 +3143,7 @@ export type Database = {
         Returns: undefined
       }
       release_los_submissions: { Args: { p_ids: string[] }; Returns: number }
+      restore_event: { Args: { p_event_id: string }; Returns: string }
       rollback_los_import: { Args: { p_import_id: string }; Returns: Json }
       run_los_digest: { Args: never; Returns: undefined }
       submit_payment_group: {
@@ -3141,8 +3173,10 @@ export type Database = {
           device_token_hash: string | null
           event_id: string
           id: string
+          join_clicked_at: string | null
           mode: string
           pass_id: string
+          share_link_id: string | null
           status: string
           zoom_attempted_at: string | null
           zoom_attempts: number
