@@ -1,34 +1,32 @@
 import { auth } from '@clerk/nextjs/server'
-import { createServiceClient } from '@/lib/supabase/service'
+import { parseNotificationUpdate } from '@/lib/notifications/feed-query'
+import { resolveCaller, serverError, unauthorized } from '../caller'
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const { userId } = await auth()
-  if (!userId) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!userId) return unauthorized()
 
-  const supabase = createServiceClient()
-  const { data: profile } = await supabase
-    .from('profiles').select('id').eq('clerk_id', userId).single()
-  if (!profile) return Response.json({ error: 'Profile not found' }, { status: 404 })
+  if (!UUID.test(id)) return Response.json({ error: 'Not found' }, { status: 404 })
 
-  const body = await req.json().catch(() => ({}))
-  const update: Record<string, unknown> = {}
+  const update = parseNotificationUpdate(await req.json().catch(() => null))
+  if (!update) return Response.json({ error: 'No valid fields to update' }, { status: 400 })
 
-  if ('is_read' in body) update.is_read = body.is_read
-  if ('deleted_at' in body) update.deleted_at = body.deleted_at
+  const caller = await resolveCaller(userId)
+  if (!caller.ok) return caller.response
 
-  if (Object.keys(update).length === 0) {
-    return Response.json({ error: 'No valid fields to update' }, { status: 400 })
-  }
-
-  const { data, error } = await supabase
+  const { data, error } = await caller.supabase
     .from('member_notifications')
     .update(update)
     .eq('id', id)
-    .eq('profile_id', profile.id)
-    .select()
-    .single()
+    .eq('profile_id', caller.profileId)
+    .is('deleted_at', null)
+    .select('id, profile_id, type, title, message, action_url, is_read, created_at, deleted_at')
+    .maybeSingle()
 
-  if (error) return Response.json({ error: error.message }, { status: 500 })
+  if (error) return serverError('update', error, 'Could not update the notification')
+  if (!data) return Response.json({ error: 'Not found' }, { status: 404 })
   return Response.json(data)
 }

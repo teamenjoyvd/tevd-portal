@@ -18,6 +18,8 @@ const capCalls: { recipient: string; template?: string; max: number }[] = []
 const mockConsumeEmailCap = vi.fn(() => Promise.resolve(true))
 const mockGetUser = vi.fn()
 const mockGetEmailConfig = vi.fn()
+/** The sharer's own preference gate (2611-DEV-881). */
+const mockIsEmailAllowedFor = vi.fn<(id: string, template: string) => Promise<boolean>>(() => Promise.resolve(true))
 
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => mockCreateServiceClient(),
@@ -27,6 +29,7 @@ vi.mock('@/lib/supabase/service', () => ({
 // through sendNotificationEmail.
 vi.mock('@/lib/email/send', () => ({
   getEmailConfig: () => mockGetEmailConfig(),
+  isEmailAllowedFor: (id: string, template: string) => mockIsEmailAllowedFor(id, template),
   sendNotificationEmail: vi.fn((opts: { to: string; template: string }) => {
     sentEmails.push({ to: opts.to, template: opts.template })
     return Promise.resolve()
@@ -62,6 +65,7 @@ beforeEach(() => {
   // clearAllMocks wipes calls, not implementations — restate both defaults so
   // one test's override cannot leak into the next.
   mockConsumeEmailCap.mockImplementation(() => Promise.resolve(true))
+  mockIsEmailAllowedFor.mockImplementation(() => Promise.resolve(true))
   mockGetUser.mockImplementation(() =>
     Promise.resolve({ primaryEmailAddress: { emailAddress: 'clerk@example.com' } }),
   )
@@ -73,6 +77,7 @@ beforeEach(() => {
 type ShareLinkRow = {
   lang: string
   profile: {
+    id?: string
     first_name: string
     last_name: string
     contact_email: string | null
@@ -84,6 +89,7 @@ type ShareLinkRow = {
 const validRow: ShareLinkRow = {
   lang: 'en',
   profile: {
+    id: 'profile-ivan',
     first_name: 'Ivan',
     last_name: 'Petrov',
     contact_email: 'sharer@example.com',
@@ -348,5 +354,32 @@ describe('daily email cap', () => {
       { recipient: 'sharer@example.com', template: 'share_guest_registered', max: 10 },
       { recipient: 'sharer@example.com', template: 'share_guest_cancelled', max: 10 },
     ])
+  })
+})
+
+// -- The sharer's own notification preferences (2611-DEV-881) -------------------
+
+describe('sharer preferences', () => {
+  it('checks the sharer by profile id and template', async () => {
+    mockCreateServiceClient.mockReturnValue(buildClient({ data: validRow }))
+    const { notifySharerOfAttendance } = await import('@/lib/notifications/share-events')
+
+    notifySharerOfAttendance('link-1', 'Jane Guest')
+    await flush()
+
+    expect(mockIsEmailAllowedFor).toHaveBeenCalledWith('profile-ivan', 'share_guest_attended')
+    expect(sentEmails).toHaveLength(1)
+  })
+
+  it('sends nothing and spends no cap slot when the sharer opted out', async () => {
+    mockIsEmailAllowedFor.mockImplementation(() => Promise.resolve(false))
+    mockCreateServiceClient.mockReturnValue(buildClient({ data: validRow }))
+    const { notifySharerOfRegistration } = await import('@/lib/notifications/share-events')
+
+    notifySharerOfRegistration('link-1', 'Jane Guest')
+    await flush()
+
+    expect(sentEmails).toHaveLength(0)
+    expect(capCalls).toHaveLength(0)
   })
 })

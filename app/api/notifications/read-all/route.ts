@@ -1,21 +1,21 @@
 import { auth } from '@clerk/nextjs/server'
-import { createServiceClient } from '@/lib/supabase/service'
+import { resolveCaller, serverError, unauthorized } from '../caller'
 
+/** POST /api/notifications/read-all — marks every unread notification of the caller read. */
 export async function POST() {
   const { userId } = await auth()
-  if (!userId) return Response.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!userId) return unauthorized()
 
-  const supabase = createServiceClient()
-  const { data: profile } = await supabase
-    .from('profiles').select('id').eq('clerk_id', userId).single()
-  if (!profile) return Response.json({ error: 'Profile not found' }, { status: 404 })
+  const caller = await resolveCaller(userId)
+  if (!caller.ok) return caller.response
 
-  const { error } = await supabase
+  const { error } = await caller.supabase
     .from('member_notifications')
     .update({ is_read: true })
-    .eq('profile_id', profile.id)
+    .eq('profile_id', caller.profileId)
     .eq('is_read', false)
+    .is('deleted_at', null)
 
-  if (error) return Response.json({ error: error.message }, { status: 500 })
+  if (error) return serverError('read all', error, 'Could not mark notifications read')
   return Response.json({ success: true })
 }

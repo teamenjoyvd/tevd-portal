@@ -389,6 +389,7 @@ Tree structure drives targeted notification delivery:
 - `notify_role_request` — notifies admins + Core ancestors of the requester
 - `notify_calendar_event_created` (Core-created) — fans down to all descendants + fans up to Core ancestors
 - `run_los_digest` — pg_cron, 06:00 UTC daily, aggregates LOS activity into a single digest notification per member
+- Every insert into `member_notifications` passes `trg_member_notifications_respect_preferences`, which drops it if the recipient switched that type off (ADR-021). Members manage this from the settings button on `/notifications`.
 
 ### Invariants
 - Every `tree_nodes` row has a `path` that is a valid ltree label chain matching the ancestor chain up to root.

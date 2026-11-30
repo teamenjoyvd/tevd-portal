@@ -49,6 +49,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         html,
         template: 'trip_registration_status',
         meta: { registration_id: data.id, trip_id: data.trip_id, profile_id: data.profile_id },
+        recipientProfileId: data.profile_id,
       }).catch(console.error)
     }).catch(console.error)
   }
