@@ -8,7 +8,7 @@ import { formatCurrency, formatDate, formatDateTime, fromSofiaLocalInput } from 
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { TranslationKey } from '@/lib/i18n'
 import type { AdminAdmission, AdminAdmissions, AdminAttention, AdminOrder, AdminPass, AdminSession } from '@/lib/server/tickets/admin-views'
-import { INPUT_CLASS, INPUT_STYLE, SMALL_BUTTON, SMALL_STYLE, TicketAction, TICKETS_KEY } from './TicketAction'
+import { INPUT_CLASS, INPUT_STYLE, SMALL_BUTTON, SMALL_STYLE, TicketAction, TICKETS_KEY } from '@/components/tickets/TicketAction'
 
 /** Same limit as the server's ADMIN_ZOOM_ATTEMPTS. */
 const MAX_ATTEMPTS = 3

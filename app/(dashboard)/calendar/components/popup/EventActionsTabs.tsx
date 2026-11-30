@@ -131,7 +131,7 @@ export default function EventActionsTabs({
 
       {activeTab === 'registrations' && (
         <div role="tabpanel" id="event-tabpanel-registrations" aria-labelledby="event-tab-registrations">
-          <RegistrationsTab eventId={eventId} t={t} />
+          <RegistrationsTab eventId={eventId} t={t} isAdmin={role === 'admin'} />
         </div>
       )}
     </>

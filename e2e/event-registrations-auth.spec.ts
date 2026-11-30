@@ -306,6 +306,11 @@ test.describe('registrations tab at 390px @auth', () => {
     // for the trivial reason that no email renders anywhere.
     await expect(rowOf(dialog, CORE_DOWNLINE_GUEST).getByText(/@example\.com/)).toBeVisible()
 
+    // ADR-022: each row shows the stage event_journey computed. A seeded guest
+    // with no email logged and no Join pressed is only Registered.
+    await expect(rowOf(dialog, CORE_DOWNLINE_GUEST)).toHaveAttribute('data-stage', 'registered')
+    await expect(rowOf(dialog, CORE_DOWNLINE_GUEST).getByTestId('registration-stage')).toHaveText(/registered|регистриран/i)
+
     // html { overflow-x: hidden } clips visually without shrinking scrollWidth,
     // so this still detects a real 390px overflow.
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)

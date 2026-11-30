@@ -62,8 +62,17 @@ export function resultKey(r: Result): TranslationKey {
   return 'admin.tickets.done'
 }
 
-/** A button, its form or confirmation, and what came of it. */
-export function TicketAction({ spec, disabled = false, hint }: { spec: TicketActionSpec; disabled?: boolean; hint?: string }) {
+/**
+ * A button, its form or confirmation, and what came of it. Used by
+ * /admin/tickets and the calendar popup's Registrations tab (ADR-022), so it
+ * lives here; `invalidate` names the query to reload on closing.
+ */
+export function TicketAction({ spec, disabled = false, hint, invalidate = [TICKETS_KEY] }: {
+  spec: TicketActionSpec
+  disabled?: boolean
+  hint?: string
+  invalidate?: readonly unknown[]
+}) {
   const { t } = useLanguage()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
@@ -80,7 +89,7 @@ export function TicketAction({ spec, disabled = false, hint }: { spec: TicketAct
     if (run.isPending) return
     setOpen(false)
     setValue('')
-    if (run.isSuccess || run.isError) qc.invalidateQueries({ queryKey: [TICKETS_KEY] })
+    if (run.isSuccess || run.isError) qc.invalidateQueries({ queryKey: invalidate })
     run.reset()
   }
   const ready = spec.input === undefined || value.trim() !== ''

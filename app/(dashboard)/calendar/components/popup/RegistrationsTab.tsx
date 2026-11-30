@@ -1,30 +1,48 @@
 'use client'
 
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/apiClient'
 import type { TranslationKey } from '@/lib/i18n'
-import { REGISTRATION_STATUS_STYLES } from './styles'
+import { TicketAction } from '@/components/tickets/TicketAction'
+import { JOURNEY_STYLES } from './styles'
 import type { EventRegistration } from './types'
-
-type StatusKey = keyof typeof REGISTRATION_STATUS_STYLES
-
-function isStatusKey(value: string): value is StatusKey {
-  return value in REGISTRATION_STATUS_STYLES
-}
 
 type Props = {
   eventId: string
   t: (key: TranslationKey) => string
+  isAdmin?: boolean
+}
+
+type Filter = 'all' | 'online' | 'in_person' | 'attention'
+const FILTERS: Filter[] = ['all', 'online', 'in_person', 'attention']
+
+/** Stuck before the meeting: what an admin or sharer should look at. */
+const ATTENTION = new Set(['zoom_pending', 'zoom_failed', 'no_email'])
+
+function matches(r: EventRegistration, f: Filter): boolean {
+  if (f === 'online') return r.mode === 'online'
+  if (f === 'in_person') return r.mode === 'in_person'
+  if (f === 'attention') return r.exit !== null && ATTENTION.has(r.exit)
+  return true
+}
+
+/** The exit replaces the stage on the pill: it is what needs saying. */
+function pill(r: EventRegistration): keyof typeof JOURNEY_STYLES {
+  return r.exit ?? r.stage
 }
 
 /**
- * The Registrations roster (2608-DEV-709). Every viewer hits the same route;
- * the tiering (admin all / core subtree / member own) is decided server-side
- * by event_journey (ADR-022), so this component never filters.
+ * The Registrations roster (2608-DEV-709, ADR-022). Every viewer hits the same
+ * route; the tiering (admin all / core subtree / member own) and each person's
+ * stage are decided server-side by event_journey, so this component never
+ * filters by who is asking or derives a stage.
  */
-export default function RegistrationsTab({ eventId, t }: Props) {
+export default function RegistrationsTab({ eventId, t, isAdmin = false }: Props) {
+  const queryKey = ['event-registrations', eventId] as const
+  const [filter, setFilter] = useState<Filter>('all')
   const { data, isLoading, isError } = useQuery<{ registrations: EventRegistration[] }>({
-    queryKey: ['event-registrations', eventId],
+    queryKey,
     queryFn: () => apiClient(`/api/events/${eventId}/registrations`),
   })
 
@@ -59,19 +77,56 @@ export default function RegistrationsTab({ eventId, t }: Props) {
     )
   }
 
+  const counts = Object.fromEntries(FILTERS.map(f => [f, registrations.filter(r => matches(r, f)).length])) as Record<Filter, number>
+  // Online / In person only on an event that has both; attention only when someone needs it.
+  const bothModes = counts.online > 0 && counts.in_person > 0
+  const visible = (f: Filter) =>
+    f === 'all' || f === filter || (f === 'attention' ? counts.attention > 0 : bothModes)
+  const shown = registrations.filter(r => matches(r, filter))
+
   return (
     <div className="px-4 py-3 space-y-2">
-      {registrations.map(r => {
-        const statusKey = isStatusKey(r.status) ? r.status : 'pending'
-        const registrationStyle = REGISTRATION_STATUS_STYLES[statusKey]
+      <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t('cal.tab.registrations')}>
+        {FILTERS.filter(visible).map(f => (
+          <button
+            key={f}
+            type="button"
+            aria-pressed={filter === f}
+            data-testid={`registration-filter-${f}`}
+            onClick={() => setFilter(f)}
+            className={`flex-shrink-0 rounded-xl px-3 text-xs font-semibold border ${filter === f ? 'text-on-accent' : ''}`}
+            style={{
+              minHeight: 36,
+              borderColor: filter === f ? 'var(--brand-forest)' : 'var(--border-default)',
+              backgroundColor: filter === f ? 'var(--brand-forest)' : 'var(--bg-card)',
+              ...(filter === f ? {} : { color: f === 'attention' ? 'var(--status-alert-fg)' : 'var(--text-primary)' }),
+            }}
+          >
+            {t(`cal.reg.filter.${f}` as TranslationKey)} {counts[f]}
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 && (
+        <p className="text-xs text-center py-4" style={{ color: 'var(--text-secondary)' }}>{t('cal.reg.filter.none')}</p>
+      )}
+
+      {shown.map(r => {
+        const key = pill(r)
+        const style = JOURNEY_STYLES[key]
+        const label = t((r.exit !== null ? `cal.reg.exit.${r.exit}` : `cal.reg.stage.${r.stage}`) as TranslationKey)
+        const ticket = isAdmin && r.source === 'admission'
+        const path = (action: string) => `admissions/${r.id}/${action}`
 
         return (
           <div
-            key={r.id}
+            key={`${r.source}-${r.id}`}
             // Test hooks, same convention as PaymentsLedgerClient.tsx:209/289:
             // a registrant may ALSO appear as another row's sharer, so a bare
             // text locator is ambiguous by design of this list.
             data-testid="registration-row"
+            data-stage={r.stage}
+            data-exit={r.exit ?? ''}
             className="rounded-container p-2.5"
             style={{ backgroundColor: 'var(--bg-card-raised)', border: '1px solid var(--border-default)' }}
           >
@@ -88,8 +143,7 @@ export default function RegistrationsTab({ eventId, t }: Props) {
                     </span>
                   )}
                 </div>
-                {/* Member rows carry no email at all (the DB CHECK forces it
-                    NULL), so this is an absence, not a masking decision. */}
+                {/* event_journey returns a member's email to admins only. */}
                 {r.email !== null && r.email !== '' && (
                   <p className="text-[10px] truncate" style={{ color: 'var(--text-secondary)' }}>{r.email}</p>
                 )}
@@ -103,13 +157,36 @@ export default function RegistrationsTab({ eventId, t }: Props) {
                   )
                 )}
               </div>
-              <span
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-control flex-shrink-0"
-                style={{ backgroundColor: registrationStyle.bg, color: registrationStyle.color }}
-              >
-                {t(`cal.reg.status.${statusKey}` as `cal.reg.status.${StatusKey}`)}
-              </span>
+              <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                <span
+                  data-testid="registration-stage"
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded-control"
+                  style={{ backgroundColor: style.bg, color: style.color }}
+                >
+                  {label}
+                </span>
+                {r.mode !== null && (
+                  <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                    {t(`cal.reg.mode.${r.mode}` as TranslationKey)}
+                  </span>
+                )}
+              </div>
             </div>
+
+            {ticket && r.exit !== 'cancelled' && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {(r.exit === 'zoom_pending' || r.exit === 'zoom_failed') && (
+                  <TicketAction invalidate={queryKey} spec={{ path: path('retry'), label: 'admin.tickets.retry' }} />
+                )}
+                {r.pass_id !== null && (r.exit === 'no_email' || r.exit === 'zoom_failed') && (
+                  <TicketAction invalidate={queryKey} spec={{
+                    path: `passes/${r.pass_id}/email`, label: 'admin.tickets.email',
+                    input: { label: 'admin.tickets.email.label', type: 'email', body: (v) => ({ email: v.trim() }) },
+                  }} />
+                )}
+                <TicketAction invalidate={queryKey} spec={{ path: path('revoke'), label: 'admin.tickets.revoke', confirm: t('admin.tickets.revoke.confirm') }} />
+              </div>
+            )}
           </div>
         )
       })}
