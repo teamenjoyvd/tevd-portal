@@ -21,6 +21,8 @@ export const JOURNEY_STYLES: Record<Stage | Exit, { bg: string; color: string }>
   no_email:       { bg: 'var(--status-alert-bg)',   color: 'var(--status-alert-fg)'   },
   // Delivery tracking is down, so nobody knows (2612-DEV-923): not an alert.
   email_unknown:  { bg: 'var(--status-neutral-bg)', color: 'var(--status-neutral-fg)' },
+  // Asked for a place on a full event (2612-DEV-926): an admin acts on it.
+  waitlisted:     { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' },
 }
 
 export function journeyLabelKey(stage: Stage, exit: Exit | null): TranslationKey {

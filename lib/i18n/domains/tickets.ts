@@ -273,6 +273,7 @@ export const tickets = {
   'admin.tickets.revoke.confirm': { en: 'The entry is returned. Someone already in the webinar must also be removed in Zoom.', bg: 'Влизането се връща. Ако човекът вече е в уебинара, премахнете го и в Zoom.' },
   'admin.tickets.rename': { en: 'Change name', bg: 'Смени името' },
   'admin.tickets.rename.label': { en: 'New name', bg: 'Ново име' },
+  'admin.tickets.admit': { en: 'Let in', bg: 'Допусни' },
   'admin.tickets.retry': { en: 'Try Zoom again', bg: 'Опитай Zoom отново' },
   'admin.tickets.cancelZoom': { en: 'Remove from Zoom again', bg: 'Премахни от Zoom отново' },
   'admin.tickets.stillInZoom': { en: 'Still registered in Zoom', bg: 'Още е записан в Zoom' },

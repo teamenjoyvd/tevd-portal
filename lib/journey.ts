@@ -7,7 +7,8 @@
 export const STAGES = ['registered', 'email_received', 'clicked', 'in_meeting', 'participated'] as const
 export type Stage = (typeof STAGES)[number]
 
-export const EXITS = ['cancelled', 'revoked', 'zoom_failed', 'zoom_pending', 'no_email', 'email_unknown'] as const
+/** waitlisted (2612-DEV-926): asked for a place on a full event; no place until an admin lets them in. */
+export const EXITS = ['cancelled', 'revoked', 'zoom_failed', 'zoom_pending', 'no_email', 'email_unknown', 'waitlisted'] as const
 export type Exit = (typeof EXITS)[number]
 
 /** One person on one event: a ticket admission or a legacy guest registration. */
@@ -64,13 +65,14 @@ export function isOut(row: Pick<JourneyRow, 'exit'>): boolean {
  * at least. Stages are cumulative, so the bars never grow downwards.
  */
 export function funnel(rows: Pick<JourneyRow, 'stage' | 'exit'>[]): { stage: Stage; n: number }[] {
-  const live = rows.filter((r) => !isOut(r))
+  // Someone still waiting for a place has not registered yet.
+  const live = rows.filter((r) => !isOut(r) && r.exit !== 'waitlisted')
   return STAGES.map((stage, i) => ({ stage, n: live.filter((r) => STAGES.indexOf(r.stage) >= i).length }))
 }
 
 /** Stuck before the meeting: someone the sharer could help along. */
 export function needsNudge(row: Pick<JourneyRow, 'stage' | 'exit'>): boolean {
-  if (isOut(row)) return false
+  if (isOut(row) || row.exit === 'waitlisted') return false
   return row.stage === 'registered' || row.stage === 'email_received' || row.stage === 'clicked'
 }
 

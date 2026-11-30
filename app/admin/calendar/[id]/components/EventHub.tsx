@@ -252,6 +252,9 @@ function PersonJourney({ r, queryKey }: { r: EventRegistration; queryKey: readon
         </ol>
         {ticket && (
           <div className="flex flex-wrap gap-2">
+            {r.exit === 'waitlisted' && (
+              <TicketAction invalidate={queryKey} spec={{ path: path('admit'), label: 'admin.tickets.admit' }} />
+            )}
             {(r.exit === 'zoom_pending' || r.exit === 'zoom_failed') && (
               <TicketAction invalidate={queryKey} spec={{ path: path('retry'), label: 'admin.tickets.retry' }} />
             )}
