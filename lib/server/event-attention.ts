@@ -28,6 +28,11 @@ export type EventAttention = { failed: FailedItem[]; restored: RestoredItem[]; r
 /** From three hours before now (still worth fixing) to two weeks ahead. */
 export const JOURNEY_BACK_MS = 3 * 60 * 60_000
 export const JOURNEY_AHEAD_MS = 14 * 24 * 60 * 60_000
+/**
+ * Every event starts with the default roles (HOST, SPEAKER, PRODUCTS), so an
+ * open role is only worth a card when the event is close: within a day.
+ */
+export const ROLES_AHEAD_MS = 24 * 60 * 60_000
 
 /**
  * Longer than the Google grace (30 min) plus a job lease (10 min) and a run
@@ -77,7 +82,9 @@ async function journeyProblems(supabase: ServiceClient, now: Date): Promise<Jour
       start_time: e.start_time,
       no_email: exits.filter((x) => x === 'no_email').length,
       zoom_failed: exits.filter((x) => x === 'zoom_failed').length,
-      unfilled_roles: (slots.data ?? []).filter((s) => s.event_id === e.id && !filled.has(`${e.id}|${s.role_label}`)).length,
+      unfilled_roles: Date.parse(e.start_time) - now.getTime() > ROLES_AHEAD_MS
+        ? 0
+        : (slots.data ?? []).filter((s) => s.event_id === e.id && !filled.has(`${e.id}|${s.role_label}`)).length,
     }
     return item.no_email + item.zoom_failed + item.unfilled_roles > 0 ? [item] : []
   })
