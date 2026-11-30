@@ -1,6 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import Link from 'next/link'
 import { apiClient } from '@/lib/apiClient'
 import { formatCurrency, formatDateTime } from '@/lib/format'
 import { useLanguage } from '@/lib/hooks/useLanguage'
@@ -28,7 +29,7 @@ export function NeedsAttention() {
     },
   })
 
-  if (!data || data.failed.length + data.restored.length + data.refunds.length === 0) return null
+  if (!data || data.failed.length + data.restored.length + data.refunds.length + data.journey.length === 0) return null
 
   const card = 'rounded-2xl border p-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4'
   const cardStyle = { borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }
@@ -71,6 +72,25 @@ export function NeedsAttention() {
             onClick={() => act.mutate({ id: item.id, action: 'handled' })}>
             {t('admin.calendar.attention.handled')}
           </button>
+        </div>
+      ))}
+
+      {data.journey.map((item) => (
+        <div key={`journey-${item.id}`} data-testid="attention-journey" className={card} style={cardStyle}>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)' }}>{item.title}</p>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{formatDateTime(item.start_time)}</p>
+            <p className="text-xs" style={{ color: 'var(--status-alert-fg)' }}>
+              {[
+                item.no_email > 0 && `${t('admin.calendar.attention.noEmail')} ${item.no_email}`,
+                item.zoom_failed > 0 && `${t('admin.calendar.attention.zoomFailed')} ${item.zoom_failed}`,
+                item.unfilled_roles > 0 && `${t('admin.calendar.attention.unfilledRoles')} ${item.unfilled_roles}`,
+              ].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          <Link href={`/admin/calendar/${item.id}`} className={button} style={buttonStyle}>
+            {t('admin.hub.open')}
+          </Link>
         </div>
       ))}
 

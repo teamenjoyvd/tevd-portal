@@ -10,6 +10,7 @@ import { formatDate, formatTime } from '@/lib/format'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { TranslationKey } from '@/lib/i18n'
 import type { DoorEntry, DoorEvent, DoorMatch, DoorPass } from '@/lib/server/tickets/door'
+import { StagePill } from '@/components/journey/StagePill'
 import { PhotoScanner } from './PhotoScanner'
 
 const CameraScanner = dynamic(() => import('./CameraScanner'), { ssr: false })
@@ -244,7 +245,10 @@ function SearchPanel({ eventId, onFind }: { eventId: string; onFind: (l: Lookup)
       {search.data?.matches.map((m) => (
         <button key={m.passId} type="button" onClick={() => onFind({ via: 'search', key: { pass_id: m.passId } })}
           className="block w-full text-left border rounded-xl px-4 py-3 text-sm break-words" style={{ ...INPUT_STYLE, minHeight: 44 }}>
-          {m.holder} · {m.email}
+          <span className="flex items-center justify-between gap-2">
+            <span className="min-w-0 break-words">{m.holder} · {m.email}</span>
+            {m.stage !== null && <StagePill stage={m.stage} exit={m.exit} className="flex-shrink-0" />}
+          </span>
         </button>
       ))}
     </div>
