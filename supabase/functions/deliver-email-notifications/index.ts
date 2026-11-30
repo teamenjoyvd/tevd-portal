@@ -84,7 +84,7 @@ Deno.serve(async (req: Request) => {
 
         const { data: event, error: eventErr } = await sb
           .from('calendar_events')
-          .select('id, source, series_key, title, start_time, meeting_url, cancelled_at')
+          .select('id, source, series_key, allow_guest_registration, title, start_time, meeting_url, cancelled_at')
           .eq('id', eventId)
           .single()
 

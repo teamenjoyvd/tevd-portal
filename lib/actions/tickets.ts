@@ -10,7 +10,7 @@ import { createZoomPort } from '@/lib/server/zoom/port'
 import { ticketErrorCode } from '@/lib/server/tickets/errors'
 import { claimFirstDevice, createDeviceCode, holdsDevice, moveDevice } from '@/lib/server/tickets/device'
 import { deviceCookieName } from '@/lib/server/tickets/held'
-import { getTicketFlow, onlineWindow } from '@/lib/server/tickets/flow'
+import { getTicketFlow, onlineWindow, type AttendMode } from '@/lib/server/tickets/flow'
 import { emailJoinLink, mayEmail, sendDeviceCodeEmail, sendJoinLinkEmail } from '@/lib/server/tickets/link-email'
 import { AdminActionError, correctAdmissionEmail, revokeAdmission } from '@/lib/server/tickets/admin'
 import { findPass, verifiedEmails, withFreshCodes, type TicketPass } from '@/lib/server/tickets/passes'
@@ -54,10 +54,29 @@ async function rememberDevice(row: { id: string; event_id: string }, endTime: st
 
 // ── Free registration ───────────────────────────────────────────────────────
 
-export type RegisterResult = { ok: true; admissionId: string | null; ready: boolean } | Fail
+export type RegisterResult = { ok: true; admissionId: string | null; ready: boolean; mode: AttendMode } | Fail
+export type RegisterInput = { eventId: string; name: string; email: string; shareToken?: string | null; mode?: AttendMode | null }
 
-export async function registerFree(input: { eventId: string; name: string; email: string; shareToken?: string | null }): Promise<RegisterResult> {
-  const parsed = person.extend({ eventId: uuid, shareToken: z.string().max(200).nullish() }).safeParse(input)
+const registerInput = person.extend({
+  eventId: uuid,
+  shareToken: z.string().max(200).nullish(),
+  mode: z.enum(['online', 'in_person']).nullish(),
+})
+
+export async function registerFree(input: RegisterInput): Promise<RegisterResult> {
+  return registerOrRequest(input, 'register')
+}
+
+export type RequestResult = { ok: true; created: boolean } | Fail
+
+/** 2612-DEV-926: a full event takes a request for a place; an admin lets people in. */
+export async function requestPlace(input: RegisterInput): Promise<RequestResult> {
+  const r = await registerOrRequest(input, 'request')
+  return r.ok ? { ok: true, created: r.admissionId !== null } : r
+}
+
+async function registerOrRequest(input: RegisterInput, kind: 'register' | 'request'): Promise<RegisterResult> {
+  const parsed = registerInput.safeParse(input)
   if (!parsed.success) return fail('invalid_input')
   const { eventId, shareToken } = parsed.data
   let { name, email } = parsed.data
@@ -79,6 +98,8 @@ export async function registerFree(input: { eventId: string; name: string; email
     const flow = await getTicketFlow(supabase, eventId)
     if (flow === null || flow.kind !== 'free') return fail('not_ticketed')
     if (flow.event.cancelled) return fail('cancelled')
+    const mode = parsed.data.mode ?? flow.event.modes[0]
+    if (!flow.event.modes.includes(mode)) return fail('invalid_input')
 
     // A member registers as themself, whatever the request says.
     let profileId: string | null = null
@@ -99,34 +120,50 @@ export async function registerFree(input: { eventId: string; name: string; email
     }
 
     const { data, error } = await withFreshCodes(({ unlockCode, qrToken }) =>
-      supabase.rpc('register_free_admission', {
-        p_event_id: eventId,
-        p_name: name,
-        p_email: email,
-        // Generated types drop SQL nullability; NULL is valid here.
-        p_profile_id: profileId as string,
-        p_mode: 'online',
-        p_admitted_via: 'registration',
-        p_actor: null as unknown as string,
-        p_unlock_code: unlockCode,
-        p_qr_token: qrToken,
-      }),
+      kind === 'request'
+        ? supabase.rpc('request_free_place', {
+            p_event_id: eventId,
+            p_name: name,
+            p_email: email,
+            p_profile_id: profileId as string,
+            p_mode: mode,
+            p_unlock_code: unlockCode,
+            p_qr_token: qrToken,
+          })
+        : supabase.rpc('register_free_admission', {
+            p_event_id: eventId,
+            p_name: name,
+            p_email: email,
+            // Generated types drop SQL nullability; NULL is valid here.
+            p_profile_id: profileId as string,
+            p_mode: mode,
+            p_admitted_via: 'registration',
+            p_actor: null as unknown as string,
+            p_unlock_code: unlockCode,
+            p_qr_token: qrToken,
+          }),
     )
     if (error) return fail(ticketErrorCode(error) ?? 'failed')
     const { created, admission } = data as unknown as { created: boolean; admission: TicketAdmission }
     if (shareLinkId !== null) await creditShare(supabase, admission.id, shareLinkId, created, name)
 
+    // A request waits for an admin; nothing to send yet.
+    if (kind === 'request' || admission.status === 'waitlisted') {
+      return { ok: true, admissionId: created ? admission.id : null, ready: false, mode }
+    }
+
     // Someone who only typed the address gets nothing on screen: the link goes to its inbox.
     if (!created) {
       await emailJoinLink(admission)
-      return { ok: true, admissionId: null, ready: false }
+      return { ok: true, admissionId: null, ready: false, mode: admission.mode as AttendMode }
     }
-    const active = await registerQuietly(supabase, admission)
+    // No Zoom behind it (a meeting URL, or in person): active at once (2612-DEV-926).
+    const active = admission.status === 'active' ? admission : await registerQuietly(supabase, admission)
     const token = await claimFirstDevice(supabase, admission.id)
     if (token !== null) await rememberDevice(admission, flow.event.end_time, token)
     // A pending row gets its email from the healing job.
     if (active !== null) after(() => emailJoinLink(active))
-    return { ok: true, admissionId: admission.id, ready: active !== null }
+    return { ok: true, admissionId: admission.id, ready: active !== null, mode }
   } catch (err) {
     console.error('[tickets] registerFree', err instanceof Error ? err.name : 'error')
     return fail('failed')

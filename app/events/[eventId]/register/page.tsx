@@ -127,7 +127,7 @@ async function RegisterContent({ eventId, share }: { eventId: string; share: str
     if (isAttending) {
       const { data: gated } = await supabase
         .from('calendar_events')
-        .select('id, source, series_key, meeting_url')
+        .select('id, source, series_key, allow_guest_registration, meeting_url')
         .eq('id', eventId)
         .single()
       meetingUrl = gated === null ? null : await sharedMeetingUrl(supabase, gated)
