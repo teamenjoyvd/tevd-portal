@@ -94,7 +94,9 @@ export async function POST(req: Request) {
     })
     if (!result.ok) return Response.json({ error: 'Cannot link this webinar', code: result.code }, { status: 409 })
     // 2612-DEV-917: it leaves Needs attention now, not at the next discovery run.
-    await markImported(supabase, body.data.zoom_id)
+    // The link already worked, so a failure here only waits for that run.
+    await markImported(supabase, body.data.zoom_id).catch((err) =>
+      console.error('[POST /api/admin/zoom/series] mark imported', err instanceof Error ? err.name : 'error'))
     return Response.json(result)
   } catch (err) {
     if (err instanceof ZoomError) {

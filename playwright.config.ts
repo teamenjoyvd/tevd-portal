@@ -30,7 +30,7 @@ const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 // Vercel Preview with no Clerk secrets, so clerk.signIn() fails outright).
 // Named once so a new authenticated spec can't be added to one list and
 // silently omitted from the other two.
-const AUTHENTICATED_SPECS = /(admin-auth|admin-mobile-auth|admin-tickets-auth|los-submission-auth|profile-bento-auth|payments-on-behalf|payments-guest|member-attend-auth|member-share-register-auth|event-registrations-auth|member-role-cancel-auth|event-cancelled-auth|admin-cancel-event-auth|roles-board-auth|notifications-auth)\.spec\.ts/
+const AUTHENTICATED_SPECS = /(admin-auth|admin-mobile-auth|admin-tickets-auth|los-submission-auth|profile-bento-auth|payments-on-behalf|payments-guest|member-attend-auth|member-share-register-auth|event-registrations-auth|member-role-cancel-auth|event-cancelled-auth|admin-cancel-event-auth|admin-zoom-discovery-auth|roles-board-auth|notifications-auth)\.spec\.ts/
 
 // Own project, run on its own server: after the other authenticated specs, Next
 // 16.2.10's dev runtime fails to render ticketed event pages ("Object prototype
