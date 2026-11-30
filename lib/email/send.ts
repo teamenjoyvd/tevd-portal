@@ -58,6 +58,10 @@ export type SendEmailPayload = {
    * Ignored by sendTransactionalEmail.
    */
   recipientProfileId?: string
+  /** The ticket admission this email is for. Lets Resend's delivery events reach the person (ADR-022). */
+  admissionId?: string
+  /** The legacy guest registration this email is for (ADR-022; goes with guest_registrations). */
+  registrationId?: string
   /** Base64 content. With a contentId the HTML can show it as `cid:<contentId>`. */
   attachments?: { filename: string; content: string; contentId?: string }[]
 }
@@ -107,6 +111,8 @@ async function _dispatch(
       status,
       resend_id: resendId,
       error:     errorMsg,
+      admission_id:    payload.admissionId ?? null,
+      registration_id: payload.registrationId ?? null,
       created_at: new Date().toISOString(),
     })
   } catch {
