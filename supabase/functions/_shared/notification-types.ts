@@ -2,6 +2,8 @@ export interface NotificationQueueItem {
   id: string;
   profile_id: string | null;
   registration_id: string | null;
+  /** 2611-DEV-907: an event reminder for a ticket admission. */
+  admission_id: string | null;
   event_id: string | null;
   type: 'event_reminder_1h' | 'event_reminder_15m' | 'doc_expiry';
   channel: 'email' | 'in_app';

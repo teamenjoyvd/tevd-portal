@@ -1245,6 +1245,7 @@ export type Database = {
       }
       notification_queue: {
         Row: {
+          admission_id: string | null
           attempts: number
           channel: Database["public"]["Enums"]["notification_channel"]
           claimed_at: string | null
@@ -1264,6 +1265,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          admission_id?: string | null
           attempts?: number
           channel: Database["public"]["Enums"]["notification_channel"]
           claimed_at?: string | null
@@ -1283,6 +1285,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          admission_id?: string | null
           attempts?: number
           channel?: Database["public"]["Enums"]["notification_channel"]
           claimed_at?: string | null
@@ -2990,6 +2993,10 @@ export type Database = {
       in_person_seats_taken: {
         Args: { p_event_id: string; p_exclude_registration: string | null }
         Returns: number
+      }
+      fn_schedule_admission_reminders_record: {
+        Args: { p_admission_id: string; p_event_title: string; p_start_time: string }
+        Returns: undefined
       }
       journey_rows: {
         Args: { p_event_id: string }

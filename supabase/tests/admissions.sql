@@ -104,3 +104,43 @@ SELECT pg_temp.ok('a cancelled place shows as cancelled with its time',
 SELECT pg_temp.ok('and frees its seat', in_person_seats_taken((SELECT room FROM ev), NULL) = 1);
 SELECT pg_temp.ok('admitted_via accepts role and still refuses nonsense',
   pg_temp.state($q$UPDATE ticket_admissions SET admitted_via = 'teleport' WHERE admitted_via = 'role'$q$) = '23514');
+
+-- 2611-DEV-907: reminders for admissions. The events above start in 2 days.
+SELECT pg_temp.ok('a booked place gets both reminders, addressed to the attendee',
+  count(*) = 2 AND bool_and(payload->>'email' = 'cid@example.com'))
+  FROM notification_queue WHERE admission_id = ((SELECT r FROM r3)->'admission'->>'id')::uuid;
+SELECT pg_temp.ok('a role holder gets them too',
+  count(*) = 2) FROM notification_queue WHERE admission_id = ((SELECT r FROM r2)->'admission'->>'id')::uuid;
+SELECT pg_temp.ok('a cancelled place has none left',
+  count(*) = 0) FROM notification_queue WHERE admission_id = ((SELECT r FROM r1)->'admission'->>'id')::uuid;
+
+-- A door admission gets none; one booked 30 minutes before the start gets only the 15-minute one.
+CREATE TEMP TABLE soon AS SELECT pg_temp.event('portal') AS id;
+UPDATE calendar_events SET start_time = now() + interval '30 minutes', end_time = now() + interval '90 minutes'
+  WHERE id = (SELECT id FROM soon);
+CREATE TEMP TABLE r4 AS SELECT pg_temp.reg((SELECT id FROM soon), 'Fay', 'in_person') AS r;
+SELECT pg_temp.ok('booked 30 minutes before: only the 15-minute reminder',
+  array_agg(type::text) = ARRAY['event_reminder_15m'])
+  FROM notification_queue WHERE admission_id = ((SELECT r FROM r4)->'admission'->>'id')::uuid;
+INSERT INTO ticket_products (kind, event_id, price_cents, entries) SELECT 'single', id, 1000, 1 FROM soon;
+INSERT INTO ticket_passes (product_id, holder_name, holder_email, entries_total, expires_at, unlock_code, qr_token)
+  SELECT p.id, 'Door', 'door@example.com', 1, now() + interval '1 day', 'ad-door', 'ad-door'
+  FROM ticket_products p WHERE p.event_id = (SELECT id FROM soon) AND p.kind = 'single';
+SELECT ticket_admit((SELECT id FROM ticket_passes WHERE unlock_code = 'ad-door'), (SELECT id FROM soon),
+  '[{"name":"Door"}]', 'in_person', 'qr', NULL, now());
+SELECT pg_temp.ok('a door admission gets no reminder',
+  NOT EXISTS (SELECT 1 FROM notification_queue q JOIN ticket_admissions a ON a.id = q.admission_id
+              WHERE a.attendee_name = 'Door'));
+
+-- Moving the event moves the reminders; turning reminders off and on brings them back.
+UPDATE calendar_events SET start_time = start_time + interval '1 day', end_time = end_time + interval '1 day'
+  WHERE id = (SELECT meet FROM ev);
+SELECT pg_temp.ok('moving the event moves the admission reminders',
+  bool_and(q.send_at > now() + interval '2 days 23 hours' - interval '1 hour'))
+  FROM notification_queue q WHERE admission_id = ((SELECT r FROM r3)->'admission'->>'id')::uuid;
+UPDATE calendar_events SET reminders_enabled = false WHERE id = (SELECT meet FROM ev);
+SELECT pg_temp.ok('turning reminders off clears them',
+  NOT EXISTS (SELECT 1 FROM notification_queue WHERE admission_id = ((SELECT r FROM r3)->'admission'->>'id')::uuid));
+UPDATE calendar_events SET reminders_enabled = true WHERE id = (SELECT meet FROM ev);
+SELECT pg_temp.ok('turning them back on re-queues the admission',
+  count(*) = 2) FROM notification_queue WHERE admission_id = ((SELECT r FROM r3)->'admission'->>'id')::uuid;
