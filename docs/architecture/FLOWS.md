@@ -149,10 +149,10 @@ stateDiagram-v2
 
 | Stage | Target source | Today |
 |---|---|---|
-| Link sent | `event_share_links` (per link) | Same. `click_count` counts every open of the link, including repeats and scanners |
+| Link sent | `event_share_links` (per link) | Same. Despite its name, `click_count` counts registrations through the link (guest form, free ticket, paid order), not opens |
 | Registered | the admission | `guest_registrations` or `ticket_admissions`, depending on the event; the invites page reads only the first |
 | Email received | `notification_delivery_log.delivered_at` from the Resend webhook | Unknown: only sent or failed is logged |
-| Clicked join | `join_clicked_at`, set by the Join button | Guests: `attended_at`, stamped when the join page *loads*. Tickets: the device claim on Join (a POST), already a real click |
+| Clicked join | `join_clicked_at`, set by the Join button | Built (#885): guests' Join button and the ticket `joinAdmission` stamp it once; loading the page writes nothing |
 | In the meeting | `attended_online_at` (Zoom webhook) or `checked_in_at` (door) | Ticket admissions only; never shown on the invites page |
 | Participated | `participated_minutes` from Zoom's participants report (job), or a check-in | Not recorded; "attended" stands in for it |
 
@@ -160,6 +160,7 @@ stateDiagram-v2
 - The stage is computed in one place, `event_journey(event, viewer)`. The UI never computes a stage, and no page load writes one.
 - "No email received" = bounced, or no delivery 10 minutes after the send. Participated = at least 15 minutes in total, or half the event when it is shorter than 30 minutes.
 - Visibility is unchanged: admin sees all; core sees its inclusive downline; a member sees their own rows and their share-link guests. Member emails are shown to admins only.
+- The sharer is told at real stages only: registered (guest form, free ticket, or the first fulfilment of a paid order through the link) and arrived (first Zoom join, a door redemption or a door purchase; for a non-Zoom guest event, the Join press). A ticket's link is its own `share_link_id`, else its order's (#893).
 - Online without Zoom (a plain meeting URL): the admission is active at once and tracking ends at "Clicked join". Screens say so instead of showing an empty stage.
 - Moving the writers: each entry point (guest register, member Attend, role approval, cancel) moves to admissions in its own PR, while the read model unions both tables. The backfill comes last: old `attended_at` → `join_clicked_at`, and old magic-link tokens keep resolving until the event ends.
 

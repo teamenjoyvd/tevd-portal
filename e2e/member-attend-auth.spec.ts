@@ -197,7 +197,7 @@ test.describe('member one-tap attend @auth', () => {
 // -- D4: token-free member join + attendance stamp (2608-DEV-707) --------------
 
 test.describe('member token-free join @auth', () => {
-  test('/events/[id]/join with no token stamps attended_at exactly once', async ({ page }) => {
+  test('/events/[id]/join with no token stamps nothing on load, and the Join press once', async ({ page }) => {
     skipIfUnseeded()
 
     // Seeded directly rather than through the popup: this test is about the
@@ -207,36 +207,48 @@ test.describe('member token-free join @auth', () => {
     // gotoProtected cannot be used for the navigation below: /events/(.*) is in
     // PUBLIC_ROUTE_PATTERNS, so proxy.ts never redirects it and "did I land on
     // the path" proves nothing. Without a server-side session the page still
-    // renders — as InvalidState reason="missing" (join/page.tsx:166), the same
-    // screen the anonymous test below asserts on. So the wait happens before
-    // the navigation, on the session itself (2608-DEV-734).
+    // renders — as InvalidState reason="missing", the same screen the anonymous
+    // test below asserts on. So the wait happens before the navigation, on the
+    // session itself (2608-DEV-734).
     await signInAndWaitForSession(page, MEMBER_EMAIL)
+
+    const readReg = async () => {
+      const { data } = await sb!
+        .from('guest_registrations')
+        .select('attended_at, join_clicked_at, status')
+        .eq('event_id', eventId!)
+        .eq('profile_id', memberProfileId!)
+        .single()
+      return data
+    }
 
     // No ?token= — the member is resolved through Clerk instead.
     await page.goto(`/events/${eventId}/join`)
     await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator(`a[href="${MEETING_URL}"]`).first()).toBeVisible()
+    const link = page.locator(`a[href="${MEETING_URL}"]:visible`).first()
+    await expect(link).toBeVisible()
 
-    const { data: firstVisit } = await sb!
-      .from('guest_registrations')
-      .select('attended_at, status')
-      .eq('event_id', eventId!)
-      .eq('profile_id', memberProfileId!)
-      .single()
-    expect(firstVisit?.attended_at).not.toBeNull()
-    expect(firstVisit?.status).toBe('confirmed')
+    // 2611-DEV-885 (ADR-022): loading the page is not attendance.
+    const loaded = await readReg()
+    expect(loaded?.join_clicked_at).toBeNull()
+    expect(loaded?.attended_at).toBeNull()
 
-    // Idempotent: a reload (or a mail-client prefetch) must not re-stamp.
+    await page.context().route(MEETING_URL, (route) => route.fulfill({ status: 200, body: 'meeting' }))
+    const firstPopup = page.waitForEvent('popup')
+    await link.click()
+    await (await firstPopup).close()
+    await expect.poll(async () => (await readReg())?.join_clicked_at ?? null, { timeout: 10_000 }).not.toBeNull()
+    const first = await readReg()
+    expect(first?.attended_at).toBe(first?.join_clicked_at)
+    expect(first?.status).toBe('confirmed')
+
+    // A second press keeps the first time.
+    const secondPopup = page.waitForEvent('popup')
+    await link.click()
+    await (await secondPopup).close()
     await page.reload()
     await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
-
-    const { data: secondVisit } = await sb!
-      .from('guest_registrations')
-      .select('attended_at')
-      .eq('event_id', eventId!)
-      .eq('profile_id', memberProfileId!)
-      .single()
-    expect(secondVisit?.attended_at).toBe(firstVisit?.attended_at)
+    expect((await readReg())?.join_clicked_at).toBe(first?.join_clicked_at)
   })
 
   test('anonymous visitor with no token still gets the invalid-link screen', async ({ page }) => {

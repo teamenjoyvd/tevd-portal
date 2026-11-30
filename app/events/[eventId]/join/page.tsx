@@ -6,14 +6,14 @@ import { getTicketFlow } from '@/lib/server/tickets/flow'
 import { TicketJoin } from './components/TicketJoin'
 import { JoinActions } from './components/JoinActions'
 import { CancelActions } from './components/CancelActions'
+import { GuestJoinLink } from './components/GuestJoinLink'
 import { ResendLinkForm } from '../components/ResendLinkForm'
 import { t } from '@/lib/i18n'
-import { notifySharerOfAttendance } from '@/lib/notifications/share-events'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
 
 type Props = {
   params:       Promise<{ eventId: string }>
-  searchParams: Promise<{ token?: string; a?: string }>
+  searchParams: Promise<{ token?: string; a?: string; share?: string }>
 }
 
 // -- Sub-components (module-scoped -- never defined inside render fn) ----------
@@ -105,14 +105,14 @@ type JoinedEvent = {
 
 export default async function GuestJoinPage({ params, searchParams }: Props) {
   const { eventId } = await params
-  const { token, a } = await searchParams
+  const { token, a, share } = await searchParams
 
   const lang = await getLangFromCookies()
 
   const supabase = createServiceClient()
 
   const flow = await getTicketFlow(supabase, eventId)
-  if (flow !== null) return <TicketJoin supabase={supabase} flow={flow} admissionId={a} lang={lang} />
+  if (flow !== null) return <TicketJoin supabase={supabase} flow={flow} admissionId={a} lang={lang} share={share ?? null} />
 
   // Resolved by whichever branch below owns this request: the guest magic
   // link, or the token-free member URL.
@@ -125,7 +125,7 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
   if (token !== undefined) {
     const { data: reg } = await supabase
       .from('guest_registrations')
-      .select('id, name, event_id, expires_at, share_link_id, cancelled_at, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
+      .select('id, name, event_id, expires_at, cancelled_at, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
       .eq('token', token)
       .single()
 
@@ -144,28 +144,16 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
       return <InvalidState eventId={eventId} reason="eventCancelled" lang={lang} />
     }
 
-    // Stamp attendance + confirm status — idempotent, only writes when not already set
-    const { data: stamped, error: stampError } = await supabase
+    // Opening the magic link proves the email arrived, so the row is confirmed.
+    // It is NOT attendance: mail scanners and link previews load this page too.
+    // "Clicked join" is recorded by the Join button (recordJoinClick, ADR-022).
+    // A failed write is logged and never fatal (2608-DEV-707 review).
+    const { error: confirmError } = await supabase
       .from('guest_registrations')
-      .update({ attended_at: new Date().toISOString(), status: 'confirmed' })
+      .update({ status: 'confirmed' })
       .eq('id', reg.id)
-      .is('attended_at', null)
-      .select('id')
-
-    // A failed stamp is logged, never swallowed and never fatal: the guest's
-    // registration is already valid and verified above, so denying them the
-    // meeting link over an attendance-tracking write is the worse failure
-    // (2608-DEV-707 review). `stamped` is undefined on error, which already
-    // gates the notify below.
-    if (stampError) console.error('Failed to stamp guest attendance:', stampError)
-
-    // Notify sharer — fire-and-forget, must not block render. Gated on the
-    // update having actually stamped a row: this page is a GET, so a refresh,
-    // a revisit or a mail-client link prefetch re-renders it, and an ungated
-    // call mails the sharer once per view (2608-DEV-704).
-    if (reg.share_link_id && stamped && stamped.length > 0) {
-      notifySharerOfAttendance(reg.share_link_id, reg.name)
-    }
+      .eq('status', 'pending')
+    if (confirmError) console.error('Failed to confirm guest registration:', confirmError)
 
     registrantName = reg.name
     // Narrow joined relation -- PostgREST returns object for to-one FK
@@ -191,7 +179,7 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
 
     const { data: reg } = await supabase
       .from('guest_registrations')
-      .select('id, name, share_link_id, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
+      .select('id, name, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
       .eq('event_id', eventId)
       .eq('profile_id', profile.id)
       .is('cancelled_at', null)
@@ -205,20 +193,8 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
     }
 
     // No expiry check: member rows carry expires_at NULL by construction
-    // (2608-DEV-705) — there is nothing to expire.
-    const { data: stamped, error: stampError } = await supabase
-      .from('guest_registrations')
-      .update({ attended_at: new Date().toISOString(), status: 'confirmed' })
-      .eq('id', reg.id)
-      .is('attended_at', null)
-      .select('id')
-
-    // Same rule as the guest branch above: logged, non-fatal.
-    if (stampError) console.error('Failed to stamp member attendance:', stampError)
-
-    if (reg.share_link_id && stamped && stamped.length > 0) {
-      notifySharerOfAttendance(reg.share_link_id, reg.name)
-    }
+    // (2608-DEV-705). Nothing is stamped on load; the Join button records the
+    // click (recordJoinClick, ADR-022).
 
     registrantName = reg.name
     event = reg.calendar_events as unknown as JoinedEvent
@@ -257,15 +233,15 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
               {t('event.join.hiClick', lang).replace('{name}', registrantName)}
             </p>
             {meetingUrl ? (
-              <a
+              <GuestJoinLink
+                eventId={eventId}
+                token={token}
                 href={meetingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="flex items-center justify-center w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent hover:opacity-80 transition-opacity"
                 style={{ backgroundColor: 'var(--brand-forest)', minHeight: 44 }}
               >
                 {t('event.join.joinMeeting', lang)}
-              </a>
+              </GuestJoinLink>
             ) : (
               <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
                 {t('event.join.noMeetingLink', lang)}
@@ -299,15 +275,15 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
             {t('event.join.hiTap', lang).replace('{name}', registrantName)}
           </p>
           {meetingUrl ? (
-            <a
+            <GuestJoinLink
+              eventId={eventId}
+              token={token}
               href={meetingUrl}
-              target="_blank"
-              rel="noopener noreferrer"
               className="flex items-center justify-center w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent active:opacity-70"
               style={{ backgroundColor: 'var(--brand-forest)', minHeight: 44 }}
             >
               {t('event.join.joinMeeting', lang)}
-            </a>
+            </GuestJoinLink>
           ) : (
             <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
               {t('event.join.noMeetingLink', lang)}

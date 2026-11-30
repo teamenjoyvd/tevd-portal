@@ -20,6 +20,8 @@ type Props = {
   initialName: string
   initialEmail: string
   publishableKey: string
+  /** The `?share=` token the buyer arrived with; the server decides whether it credits anyone. */
+  share: string | null
 }
 
 const ERROR_KEYS: Record<string, TranslationKey> = {
@@ -34,7 +36,7 @@ const INPUT_STYLE = { borderColor: 'var(--border-default)', color: 'var(--text-p
 
 let stripePromise: Promise<Stripe | null> | null = null
 
-export function BuyForm({ eventId, door, lang, onlineOver, products, initialName, initialEmail, publishableKey }: Props) {
+export function BuyForm({ eventId, door, lang, onlineOver, products, initialName, initialEmail, publishableKey, share }: Props) {
   const t = (key: TranslationKey) => translate(key, lang)
   const [productId, setProductId] = useState(products[0].id)
   const [name, setName] = useState(initialName)
@@ -67,7 +69,7 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          event_id: eventId, product_id: product.id, name, email, door, lang, quantity: count,
+          event_id: eventId, product_id: product.id, name, email, door, lang, quantity: count, share,
           attendees: others.map((a) => (named(a) ? { name: a.name.trim(), email: a.email.trim() } : null)),
         }),
       })

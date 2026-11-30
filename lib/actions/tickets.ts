@@ -15,6 +15,8 @@ import { emailJoinLink, mayEmail, sendDeviceCodeEmail } from '@/lib/server/ticke
 import { findPass, verifiedEmails, withFreshCodes, type TicketPass } from '@/lib/server/tickets/passes'
 import { sendPassCopy } from '@/lib/server/tickets/pass-email'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
+import { resolveShareLink } from '@/lib/server/tickets/share'
+import { notifySharerOfRegistration } from '@/lib/notifications/share-events'
 import { healPendingAdmissions, redeem, registerWithZoom, type TicketAdmission } from '@/lib/server/tickets/redeem'
 
 // Each exported function is a public endpoint: every argument is untrusted.
@@ -27,6 +29,8 @@ const fail = (code: TicketError): Fail => ({ ok: false, code })
 
 /** Everyone joining one evening shares an event, so this bounds abuse, not a full house. */
 const REGISTRATIONS_PER_HOUR = 300
+/** Matches the guest form's per-link throttle (lib/actions/guest-registration.ts). */
+const REGISTRATIONS_PER_LINK_PER_HOUR = 30
 
 const uuid = z.uuid()
 const person = z.object({ name: z.string().trim().min(2).max(200), email: z.email().max(320) })
@@ -50,16 +54,25 @@ async function rememberDevice(row: { id: string; event_id: string }, endTime: st
 
 export type RegisterResult = { ok: true; admissionId: string | null; ready: boolean } | Fail
 
-export async function registerFree(input: { eventId: string; name: string; email: string }): Promise<RegisterResult> {
-  const parsed = person.extend({ eventId: uuid }).safeParse(input)
+export async function registerFree(input: { eventId: string; name: string; email: string; shareToken?: string | null }): Promise<RegisterResult> {
+  const parsed = person.extend({ eventId: uuid, shareToken: z.string().max(200).nullish() }).safeParse(input)
   if (!parsed.success) return fail('invalid_input')
-  const { eventId } = parsed.data
+  const { eventId, shareToken } = parsed.data
   let { name, email } = parsed.data
 
-  if (!(await consumeRegistrationSlot({ shareLinkId: null, eventId, windowMs: 60 * 60 * 1000, max: REGISTRATIONS_PER_HOUR }))) {
-    return fail('rate_limited')
-  }
   const supabase = createServiceClient()
+  let shareLinkId: string | null
+  try {
+    shareLinkId = await resolveShareLink(supabase, eventId, shareToken)
+  } catch (err) {
+    console.error('[tickets] registerFree share', err instanceof Error ? err.name : 'error')
+    return fail('failed')
+  }
+  // One share link gets its own, smaller budget, the same as the guest form's.
+  const slot = shareLinkId === null
+    ? { shareLinkId: null, eventId, windowMs: 60 * 60 * 1000, max: REGISTRATIONS_PER_HOUR }
+    : { shareLinkId, eventId, windowMs: 60 * 60 * 1000, max: REGISTRATIONS_PER_LINK_PER_HOUR }
+  if (!(await consumeRegistrationSlot(slot))) return fail('rate_limited')
   try {
     const flow = await getTicketFlow(supabase, eventId)
     if (flow === null || flow.kind !== 'free') return fail('not_ticketed')
@@ -99,6 +112,7 @@ export async function registerFree(input: { eventId: string; name: string; email
     )
     if (error) return fail(ticketErrorCode(error) ?? 'failed')
     const { created, admission } = data as unknown as { created: boolean; admission: TicketAdmission }
+    if (shareLinkId !== null) await creditShare(supabase, admission.id, shareLinkId, created, name)
 
     // Someone who only typed the address gets nothing on screen: the link goes to its inbox.
     if (!created) {
@@ -114,6 +128,29 @@ export async function registerFree(input: { eventId: string; name: string; email
   } catch (err) {
     console.error('[tickets] registerFree', err instanceof Error ? err.name : 'error')
     return fail('failed')
+  }
+}
+
+/**
+ * First touch wins: a link credits an admission only if none has yet. A share
+ * that credits nobody must never fail the registration, so errors are logged.
+ */
+async function creditShare(supabase: ReturnType<typeof createServiceClient>, admissionId: string, shareLinkId: string, created: boolean, name: string) {
+  try {
+    const { data, error } = await supabase
+      .from('ticket_admissions')
+      .update({ share_link_id: shareLinkId })
+      .eq('id', admissionId)
+      .is('share_link_id', null)
+      .select('id')
+    if (error) throw error
+    if (!created || data.length === 0) return
+    // click_count counts registrations through the link, as on the guest path.
+    const { error: countError } = await supabase.rpc('increment_share_link_click', { link_id: shareLinkId })
+    if (countError) throw countError
+    notifySharerOfRegistration(shareLinkId, name)
+  } catch (err) {
+    console.error('[tickets] share credit', err instanceof Error ? err.name : 'error')
   }
 }
 
@@ -267,11 +304,22 @@ export async function joinAdmission(input: { admissionId: string }): Promise<{ o
     }
     const active = row.status === 'active' ? row : await registerQuietly(supabase, row)
     if (active === null || active.zoom_join_link === null) return fail('not_ready')
+    await stampJoinClick(supabase, row.id)
     return { ok: true, url: active.zoom_join_link }
   } catch (err) {
     console.error('[tickets] joinAdmission', err instanceof Error ? err.name : 'error')
     return fail('failed')
   }
+}
+
+/** ADR-022 stage 4: the first press of Join. A failed stamp never blocks the meeting. */
+async function stampJoinClick(supabase: ReturnType<typeof createServiceClient>, admissionId: string) {
+  const { error } = await supabase
+    .from('ticket_admissions')
+    .update({ join_clicked_at: new Date().toISOString() })
+    .eq('id', admissionId)
+    .is('join_clicked_at', null)
+  if (error) console.error('[tickets] join click', error.code ?? 'error')
 }
 
 async function sendCode(supabase: ReturnType<typeof createServiceClient>, row: TicketAdmission): Promise<{ ok: true } | Fail> {

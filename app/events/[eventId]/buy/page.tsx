@@ -9,13 +9,13 @@ import { getLangFromCookies } from '@/lib/utils/lang-cookie'
 import { BuyForm } from './components/BuyForm'
 import { BuyShell } from './components/BuyShell'
 
-type Props = { params: Promise<{ eventId: string }>; searchParams: Promise<{ door?: string }> }
+type Props = { params: Promise<{ eventId: string }>; searchParams: Promise<{ door?: string; share?: string }> }
 
 const UUID = /^[0-9a-f-]{36}$/i
 
 export default async function BuyPage({ params, searchParams }: Props) {
   const { eventId } = await params
-  const { door: doorParam } = await searchParams
+  const { door: doorParam, share } = await searchParams
   if (!UUID.test(eventId)) notFound()
 
   const supabase = createServiceClient()
@@ -53,6 +53,7 @@ export default async function BuyPage({ params, searchParams }: Props) {
           initialName={[user?.firstName, user?.lastName].filter(Boolean).join(' ')}
           initialEmail={user?.primaryEmailAddress?.emailAddress ?? ''}
           publishableKey={publishableKey}
+          share={share ?? null}
         />
       )}
     </BuyShell>
