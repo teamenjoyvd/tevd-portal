@@ -1,4 +1,4 @@
--- 2612-DEV-915. Views in public run with the caller's rights.
+-- 2612-DEV-915, 918. Views in public run with the caller's rights; tables have RLS on.
 -- Run by scripts/test-ticket-sql.mjs inside BEGIN ... ROLLBACK.
 -- Every check raises on failure, so psql ON_ERROR_STOP is the test result.
 
@@ -19,6 +19,16 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind = 'v'
   AND NOT coalesce('security_invoker=true' = ANY (c.reloptions)
                OR 'security_invoker=on' = ANY (c.reloptions), false);
+
+-- 2612-DEV-918: every table in public has row-level security on. A table
+-- with it off is open to the anonymous API whenever a grant exists.
+SELECT pg_temp.ok(
+  'every table in public has RLS on (offenders: '
+    || coalesce(string_agg(c.relname, ', '), 'none') || ')',
+  count(*) = 0)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity;
 
 -- Seed one history row so an empty result proves something.
 INSERT INTO profiles (clerk_id, first_name, last_name, role, abo_number)
