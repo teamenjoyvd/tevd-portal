@@ -67,6 +67,11 @@ const adm = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/admiss
 const admPassed = (adm.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`admissions SQL (${admPassed} checks)`, adm.code === 0 && admPassed > 0, adm.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-915: views in public run with the caller's rights, same harness.
+const views = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/views.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const viewsPassed = (views.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`view security SQL (${viewsPassed} checks)`, views.code === 0 && viewsPassed > 0, views.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {
