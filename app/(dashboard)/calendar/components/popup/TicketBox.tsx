@@ -9,6 +9,7 @@
  * (`onAttend`), which then opens the join page for an online place.
  */
 import Link from 'next/link'
+import AddToCalendarMenu from '@/components/AddToCalendarMenu'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -25,12 +26,14 @@ type Props = {
   onAttend?: () => void
   onCancelAttend?: () => void
   attendPending?: boolean
+  /** For Add to calendar once the viewer has a place; the entry carries the portal's join page. */
+  calendar?: { title: string; startTime: string; endTime: string }
 }
 
 const PILL = 'inline-flex min-h-9 items-center rounded-full px-4 text-xs font-semibold transition-opacity hover:opacity-80 disabled:opacity-40'
 const PILL_STYLE = { backgroundColor: 'var(--brand-forest)', color: 'var(--brand-parchment)' }
 
-export function TicketBox({ eventId, ticket, t, onAttend, onCancelAttend, attendPending = false }: Props) {
+export function TicketBox({ eventId, ticket, t, onAttend, onCancelAttend, attendPending = false, calendar }: Props) {
   const base = `/events/${eventId}`
   let note: string | null = null
   let action: { href: string; label: string } | null = null
@@ -76,6 +79,15 @@ export function TicketBox({ eventId, ticket, t, onAttend, onCancelAttend, attend
       </div>
       {ticket.admitted && ticket.admitted_mode === 'in_person' && (
         <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{t('tickets.popup.inPerson')}</p>
+      )}
+      {ticket.admitted && calendar !== undefined && calendar.startTime !== '' && calendar.endTime !== '' && (
+        <AddToCalendarMenu
+          title={calendar.title}
+          startTime={calendar.startTime}
+          endTime={calendar.endTime}
+          // Never the meeting itself: the portal page, where Join is a press (ADR-022).
+          meetingUrl={ticket.admitted_mode === 'online' && typeof window !== 'undefined' ? `${window.location.origin}${base}/join` : null}
+        />
       )}
       {canCancel && (
         <AlertDialog>

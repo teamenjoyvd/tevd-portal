@@ -238,6 +238,7 @@ export default function EventPopupShell({
                 {event.ticketed && !cancelled && event.ticket && (
                   <div className={showMeta ? 'mt-3' : ''}>
                     <TicketBox eventId={event.id} ticket={event.ticket} t={t}
+                      calendar={{ title: event.title, startTime: event.start_time, endTime: event.end_time }}
                       {...(!isGuest && !isEventEnded ? { onAttend, onCancelAttend, attendPending } : {})} />
                   </div>
                 )}
