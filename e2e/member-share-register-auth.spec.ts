@@ -4,9 +4,10 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 
 /**
- * D1 second half (issue 2608-DEV-708, part of epic #702): a signed-in member
- * opening someone else's `?share=` link on /events/[id]/register gets the
- * one-tap panel with the inviter credited — never the guest name+email form.
+ * A signed-in member opening a `?share=` link on /events/[id]/register
+ * (2608-DEV-708; a ticket admission since 2612-DEV-926): the form is filled
+ * from their account and locked, registering credits the inviter, never
+ * themself, and a full event takes a request for a place.
  *
  * Runs under the 'authenticated' project (see playwright.config.ts), same
  * reason as member-attend-auth.spec.ts: mobile-390/desktop run in
@@ -107,13 +108,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (!sb) return
   if (eventId) {
-    // Order matters: guest_registrations no longer cascades from the event —
-    // the FK is ON DELETE RESTRICT since 2608-DEV-764, so the event delete
-    // below fails unless every registration for it is gone first. Deleted by
-    // event_id alone, not by profile_id: a row this spec did not expect (a
-    // half-finished run, a second registrant) would otherwise pin the event
-    // and leak it into every later run.
-    await sb.from('guest_registrations').delete().eq('event_id', eventId)
+    await clearPlaces()
+    await sb.from('ticket_products').delete().eq('event_id', eventId)
     await sb.from('event_share_links').delete().eq('event_id', eventId)
     await sb.from('calendar_events').delete().eq('id', eventId)
   }
@@ -126,173 +122,142 @@ function skipIfUnseeded() {
   )
 }
 
-/**
- * Hard-delete this member's row for the event. A soft cancel leaves the row in
- * place, and `guest_registrations_event_profile_uniq` (event_id, profile_id)
- * would then make the next test's attend an adopt-in-place of the previous
- * one's share_link_id instead of a fresh attribution.
- */
-async function clearRegistration() {
-  await sb!.from('guest_registrations').delete().eq('event_id', eventId!).eq('profile_id', memberProfileId!)
+/** Every place on the event, and its pass: each test starts unregistered. */
+async function clearPlaces() {
+  const { data: rows, error } = await sb!.from('ticket_admissions').select('id, pass_id').eq('event_id', eventId!)
+  if (error) throw new Error(`Failed to list places: ${error.message}`)
+  if (rows.length === 0) return
+  // Revoking writes an audit row, which pins the place (ON DELETE RESTRICT).
+  const { error: auditError } = await sb!.from('ticket_audit').delete().in('admission_id', rows.map((r) => r.id))
+  if (auditError) throw new Error(`Failed to clear audit rows: ${auditError.message}`)
+  const { error: delError } = await sb!.from('ticket_admissions').delete().eq('event_id', eventId!)
+  if (delError) throw new Error(`Failed to clear places: ${delError.message}`)
+  await sb!.from('ticket_audit').delete().in('pass_id', rows.map((r) => r.pass_id))
+  const { error: passError } = await sb!.from('ticket_passes').delete().in('id', rows.map((r) => r.pass_id))
+  if (passError) throw new Error(`Failed to clear passes: ${passError.message}`)
 }
 
-async function registrationRow() {
-  const { data } = await sb!
-    .from('guest_registrations')
-    .select('share_link_id, profile_id, status, cancelled_at')
+async function memberPlace() {
+  const { data, error } = await sb!
+    .from('ticket_admissions')
+    .select('status, share_link_id, mode, ticket_passes!inner(holder_profile_id)')
     .eq('event_id', eventId!)
-    .eq('profile_id', memberProfileId!)
-    .single()
-  return data
+    .eq('ticket_passes.holder_profile_id', memberProfileId!)
+    .order('created_at')
+  if (error) throw new Error(`Failed to read the member's place: ${error.message}`)
+  return data[0] ?? null
 }
 
 /**
- * `/events/:id/register` is PUBLIC (`/events/(.*)` in PUBLIC_ROUTE_PATTERNS),
- * so gotoProtected cannot help: proxy.ts never redirects it, and without a
- * server-side session the page still renders — as the anonymous guest form
- * (name/email inputs) instead of MemberAttendPanel. expectMemberPanel would
- * then fail on "signed in as", naming the panel rather than the missing
- * session. So the wait goes on the session itself, before the navigation
- * (2608-DEV-734, e2e/auth-helpers.ts).
+ * `/events/:id/register` is PUBLIC, so gotoProtected cannot help: without a
+ * server-side session the page still renders, as the anonymous form. So the
+ * wait goes on the session itself, before the navigation (2608-DEV-734).
  */
 async function signInAsMember(page: Page) {
   await signInAndWaitForSession(page, MEMBER_EMAIL)
 }
 
-// The page renders BOTH layout blocks at once (one hidden per breakpoint via
-// CSS, not unmounted — page.tsx desktop/mobile), so every panel query matches
-// twice. Scope to the visible tree or strict mode fails the locator outright.
 function visible(page: Page, locator: Locator): Locator {
   return locator.and(page.locator(':visible'))
 }
 
-function attendButton(page: Page): Locator {
-  return visible(page, page.getByRole('button', { name: /attend this event/i }))
-}
+const submit = (page: Page) => visible(page, page.getByRole('button', { name: /^register$/i }))
 
-function attendingBadge(page: Page): Locator {
-  return visible(page, page.getByText(/you're attending this event/i))
-}
-
-/** The panel and the guest form are mutually exclusive — assert both halves. */
-async function expectMemberPanel(page: Page) {
-  // visible(), not .first(): .first() is DOM order, and the desktop block is
-  // rendered before the mobile one, so at 390px .first() locks onto the
-  // CSS-hidden desktop copy and waits out the timeout.
-  await expect(visible(page, page.getByText(/signed in as/i))).toBeVisible({ timeout: 15_000 })
-  await expect(page.locator('input#name')).toHaveCount(0)
-  await expect(page.locator('input#email')).toHaveCount(0)
+/** A member's form is their account: the address is theirs and locked. */
+async function expectMemberForm(page: Page) {
+  const email = page.locator('input#ticket-email')
+  // The verified Clerk sign-in address; the test instance may add a +alias.
+  const [user, domain] = MEMBER_EMAIL.toLowerCase().split('@')
+  await expect(email).toHaveValue(new RegExp(`^${user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\+[^@]+)?@${domain.replace(/\./g, '\\.')}$`), { timeout: 15_000 })
+  await expect(email).toHaveAttribute('readonly', '')
 }
 
 test.describe('recognised member on the share/register page @auth', () => {
-  test("member on an inviter's link attends one-tap and credits the inviter", async ({ page }) => {
+  test("member on an inviter's link registers and credits the inviter", async ({ page }) => {
     skipIfUnseeded()
-    await clearRegistration()
+    await clearPlaces()
 
     await signInAsMember(page)
     await page.goto(`/events/${eventId}/register?share=${INVITER_TOKEN}`)
-
-    await expectMemberPanel(page)
-    // String, not a RegExp: inviterName comes from an arbitrary profiles row, and
-    // a metacharacter in it would change the pattern (or throw). getByText's
-    // default `exact: false` is already a case-insensitive substring match.
-    await expect(visible(page, page.getByText(`Invited by ${inviterName}`, { exact: false }))).toBeVisible()
-
-    // D3: the meeting link is not in the payload of someone with no active row.
-    // toHaveCount(0) over the WHOLE page, not the visible subtree — a link
-    // hidden in the other breakpoint's block would still be a leak.
+    await expectMemberForm(page)
+    // The meeting itself never reaches the page (ADR-022).
     await expect(page.locator(`a[href="${MEETING_URL}"]`)).toHaveCount(0)
 
-    await attendButton(page).click()
+    await submit(page).click()
+    await expect(visible(page, page.getByText(/you are registered/i))).toBeVisible({ timeout: 15_000 })
+    await expect(visible(page, page.getByRole('button', { name: /join the meeting/i }))).toBeVisible()
+    await expect(page.locator(`a[href="${MEETING_URL}"]`)).toHaveCount(0)
 
-    // The attending state renders from the server after router.refresh().
-    await expect(attendingBadge(page)).toBeVisible({ timeout: 15_000 })
-
-    // ...and only then does the server put meeting_url in the payload.
-    await expect(visible(page, page.locator(`a[href="${MEETING_URL}"]`))).toBeVisible()
-    await expect(visible(page, page.getByRole('button', { name: /add to calendar/i }))).toBeVisible()
-
-    const row = await registrationRow()
-    expect(row?.share_link_id).toBe(inviterLinkId)
-    expect(row?.profile_id).toBe(memberProfileId)
-    expect(row?.cancelled_at).toBeNull()
+    const place = await memberPlace()
+    expect(place).toMatchObject({ status: 'active', mode: 'online', share_link_id: inviterLinkId })
   })
 
-  test('member on their OWN link attends with share_link_id left null', async ({ page }) => {
+  test('member on their OWN link registers with share_link_id left null', async ({ page }) => {
     skipIfUnseeded()
-    await clearRegistration()
+    await clearPlaces()
 
     await signInAsMember(page)
     await page.goto(`/events/${eventId}/register?share=${OWN_TOKEN}`)
+    await expectMemberForm(page)
+    await submit(page).click()
+    await expect(visible(page, page.getByText(/you are registered/i))).toBeVisible({ timeout: 15_000 })
 
-    await expectMemberPanel(page)
-    await attendButton(page).click()
-    await expect(attendingBadge(page)).toBeVisible({ timeout: 15_000 })
-
-    // Self-attribution guard: lib/server/member-registration.ts:181.
-    const row = await registrationRow()
-    expect(row?.share_link_id).toBeNull()
+    // Self-attribution guard: lib/server/tickets/free-registration.ts.
+    expect((await memberPlace())?.share_link_id).toBeNull()
     expect(ownLinkId).not.toBeNull()
   })
 
-  test('a full event does not block a member who already has an active row', async ({ page }) => {
+  test('a full event takes a request for a place instead', async ({ page }) => {
     skipIfUnseeded()
-    await clearRegistration()
-
-    await signInAsMember(page)
-    await page.goto(`/events/${eventId}/register?share=${INVITER_TOKEN}`)
-    await attendButton(page).click()
-    await expect(attendingBadge(page)).toBeVisible({ timeout: 15_000 })
+    await clearPlaces()
 
     try {
-      // Capacity 1 with exactly this member's row active -> the page's
-      // eventFull count is met. They are re-opening their own link, not
-      // consuming a new seat, so the capacity block must not appear.
-      const { error } = await sb!.from('calendar_events').update({ guest_capacity: 1 }).eq('id', eventId!)
-      if (error) throw new Error(`Failed to cap the event: ${error.message}`)
+      const { error } = await sb!.from('calendar_events').update({ online_capacity: 0 }).eq('id', eventId!)
+      if (error) throw new Error(`Failed to fill the event: ${error.message}`)
 
-      await page.reload()
-      await expect(attendingBadge(page)).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByText(/reached its guest capacity/i)).toHaveCount(0)
+      await signInAsMember(page)
+      await page.goto(`/events/${eventId}/register?share=${INVITER_TOKEN}`)
+      await expectMemberForm(page)
+      await submit(page).click()
+
+      await expect(visible(page, page.getByText(/no places left/i))).toBeVisible({ timeout: 15_000 })
+      await visible(page, page.getByRole('button', { name: /request a place/i })).click()
+      await expect(visible(page, page.getByText(/your request is in/i))).toBeVisible({ timeout: 15_000 })
+      expect(await memberPlace()).toMatchObject({ status: 'waitlisted', share_link_id: inviterLinkId })
     } finally {
-      // Restored even on failure — the other tests in this file share the event
-      // and would otherwise inherit a capacity that blocks them.
-      await sb!.from('calendar_events').update({ guest_capacity: null }).eq('id', eventId!)
+      // Restored even on failure: the other tests share the event.
+      await sb!.from('calendar_events').update({ online_capacity: null }).eq('id', eventId!)
     }
   })
 
-  test('logged-out visitor on the same URL still gets the guest form', async ({ page }) => {
+  test('logged-out visitor on the same URL gets an open form', async ({ page }) => {
     skipIfUnseeded()
 
     await page.goto(`/events/${eventId}/register?share=${INVITER_TOKEN}`)
-
-    await expect(page.locator('input#name').first()).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator('input#email').first()).toBeVisible()
-    await expect(page.getByText(/signed in as/i)).toHaveCount(0)
+    await expect(page.locator('input#ticket-name')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('input#ticket-email')).toHaveValue('')
+    await expect(page.locator('input#ticket-email')).not.toHaveAttribute('readonly', '')
   })
 })
 
-// -- 390px: the mobile block of the page renders the same panel ----------------
+// -- 390px ---------------------------------------------------------------------
 
-test.describe('member share/register panel at 390px @auth', () => {
+test.describe('member register form at 390px @auth', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('one-tap panel renders in the mobile layout', async ({ page }) => {
+  test('the form fits the mobile layout and its button stays tappable', async ({ page }) => {
     skipIfUnseeded()
-    await clearRegistration()
+    await clearPlaces()
 
     await signInAsMember(page)
     await page.goto(`/events/${eventId}/register?share=${INVITER_TOKEN}`)
+    await expectMemberForm(page)
 
-    await expectMemberPanel(page)
-
-    const button = attendButton(page)
-    await expect(button).toBeVisible()
-
-    const box = await button.boundingBox()
-    expect(box, 'attend button has no layout box at 390px').not.toBeNull()
-    // 390px hard constraint: the CTA must fit the viewport and stay tappable.
+    const box = await submit(page).boundingBox()
+    expect(box, 'register button has no layout box at 390px').not.toBeNull()
     expect(box!.width).toBeLessThanOrEqual(390)
     expect(box!.height).toBeGreaterThanOrEqual(44)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
   })
 })
