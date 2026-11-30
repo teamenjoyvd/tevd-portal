@@ -80,21 +80,33 @@ async function resolveActiveRecipients(eventId: string): Promise<{ eventTitle: s
     .is('cancelled_at', null)
     .or(`expires_at.is.null,expires_at.gt.${now}`)
 
-  return {
-    eventTitle: event.title,
-    // Member rows have email NULL — their address lives on profiles, and
-    // delivering to them is 2608-DEV-707's job, not this helper's. Drop them
-    // here rather than handing `null` to sendTransactionalEmail.
-    recipients: (regs ?? []).flatMap(r =>
-      r.email === null
-        ? []
-        : [{
-            email: r.email,
-            name:  r.name,
-            lang:  (r.lang === 'bg' ? 'bg' : 'en') as Lang,
-          }],
-    ),
+  // 2611-DEV-907: a place booked as a ticket admission is a registration too.
+  // Guests only (no holder profile), like the member rule above.
+  const { data: places } = await supabase
+    .from('ticket_admissions')
+    .select('attendee_email, attendee_name, ticket_passes!inner(holder_email, holder_profile_id)')
+    .eq('event_id', eventId)
+    .is('cancelled_at', null)
+    .neq('status', 'revoked')
+
+  const seen = new Set<string>()
+  const recipients: Recipient[] = []
+  const push = (email: string | null, name: string, lang: Lang) => {
+    if (!email) return
+    const key = email.trim().toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    recipients.push({ email, name, lang })
   }
+  // Member rows have email NULL — their address lives on profiles, and
+  // delivering to them is 2608-DEV-707's job, not this helper's.
+  for (const r of regs ?? []) push(r.email, r.name, r.lang === 'bg' ? 'bg' : 'en')
+  for (const a of places ?? []) {
+    if (a.ticket_passes.holder_profile_id !== null) continue
+    push(a.attendee_email ?? a.ticket_passes.holder_email, a.attendee_name, 'bg')
+  }
+
+  return { eventTitle: event.title, recipients }
 }
 
 /** Fire-and-forget: notify all active guest registrants that tracked event fields changed. */

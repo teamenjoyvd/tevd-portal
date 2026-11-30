@@ -71,9 +71,11 @@ describe('diffEventFields', () => {
 
 // -- notifyGuestsOfEventUpdate --------------------------------------------------
 
-function buildClient(opts: { title?: string; regs?: { email: string | null; name: string; lang: string }[] }) {
+type Place = { attendee_email: string | null; attendee_name: string; ticket_passes: { holder_email: string; holder_profile_id: string | null } }
+function buildClient(opts: { title?: string; regs?: { email: string | null; name: string; lang: string }[]; places?: Place[] }) {
   const event = { title: opts.title ?? 'Trip Kickoff' }
   const regs = opts.regs ?? [{ email: 'jane@example.com', name: 'Jane Guest', lang: 'en' }]
+  const places = opts.places ?? []
   return {
     from: (table: string) => {
       if (table === 'calendar_events') {
@@ -93,6 +95,9 @@ function buildClient(opts: { title?: string; regs?: { email: string | null; name
             }),
           }),
         }
+      }
+      if (table === 'ticket_admissions') {
+        return { select: () => ({ eq: () => ({ is: () => ({ neq: () => Promise.resolve({ data: places, error: null }) }) }) }) }
       }
       throw new Error(`unexpected table ${table}`)
     },
@@ -142,6 +147,23 @@ describe('notifyGuestsOfEventUpdate', () => {
     await vi.waitFor(() => expect(sentEmails).toHaveLength(1))
 
     expect(sentEmails.map(e => e.to)).toEqual(['guest@example.com'])
+  })
+
+  it('also sends to guests holding a booked place, once per address, never to members (2611-DEV-907)', async () => {
+    mockCreateServiceClient.mockReturnValue(buildClient({
+      regs: [{ email: 'Both@example.com', name: 'Both', lang: 'en' }],
+      places: [
+        { attendee_email: null, attendee_name: 'Pat', ticket_passes: { holder_email: 'pat@example.com', holder_profile_id: null } },
+        { attendee_email: 'both@example.com', attendee_name: 'Both', ticket_passes: { holder_email: 'both@example.com', holder_profile_id: null } },
+        { attendee_email: 'mem@example.com', attendee_name: 'Mem', ticket_passes: { holder_email: 'mem@example.com', holder_profile_id: 'm1' } },
+      ],
+    }))
+    const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
+
+    notifyGuestsOfEventUpdate('event-1', [{ field: 'start_time', oldValue: 'old', newValue: 'new' }])
+    await vi.waitFor(() => expect(sentEmails).toHaveLength(2))
+
+    expect(sentEmails.map(e => e.to).sort()).toEqual(['Both@example.com', 'pat@example.com'])
   })
 
   it('skips a recipient over the daily email cap', async () => {
