@@ -29,6 +29,8 @@
 | ADR-018 | Scheduled jobs as secret-guarded routes | 2026-11-24 | Active |
 | ADR-019 | Stripe Checkout for event tickets | 2026-11-24 | Amended 2026-11-29 |
 | ADR-020 | A linked webinar is priced at €5 on link | 2026-11-29 | Active |
+| ADR-021 | Member notification preferences are enforced where rows are written | 2026-11-30 | Active |
+| ADR-022 | One registration model and the invite journey | 2026-11-30 | Accepted, not yet built |
 
 ---
 
@@ -965,3 +967,96 @@ An existing product is never changed. A price an admin set, a product they switc
 - A new `notification_type` must be added to `NOTIFICATION_TYPES` and a category in the registry; `registry.test.ts` fails until it is.
 - The doc-expiry email key is checked in the `enqueue-document-expiry` edge function, which deploys separately from the app.
 
+
+---
+
+## ADR-022 — One Registration Model and the Invite Journey
+
+**Date:** 2026-11-30
+**Status:** Accepted, not yet built. Epic #883 builds it one PR at a time; each PR amends this ADR if it has to deviate.
+
+### Context
+An event has two ways to register, chosen by how it is set up:
+- **Ticketed** (a Zoom link, or a ticket product): `ticket_admissions`, with personal Zoom links and join and leave data (ADR-017, ADR-019).
+- **Everything else** (free events, member Attend, approved role holders, share-link guests): `guest_registrations`.
+
+The two never meet:
+- The calendar's Registrations tab, My invites and the invites PDF read only `guest_registrations`, so Zoom registrants never appear in them.
+- The ticket path drops share-link credit: `TicketRegister` never receives `?share=`.
+- Every feature that touches registrations (reminders, cancellation notices, capacity, Google sync) is written twice or works for one side only.
+
+The invite journey the invites page is meant to show is not recorded:
+- "Attended" is stamped when the join page loads (`app/events/[eventId]/join/page.tsx`). That is a GET, so a mail scanner or link preview counts as attendance, and "clicked" and "took part" are one signal.
+- Only sent or failed is known about an email. There is no delivery or bounce data, because nothing receives Resend's events.
+- `guest_registration_status` holds only `pending` and `confirmed`. Attended and cancelled are worked out in two copies of the same code (`lib/invites.ts`, `lib/server/event-shares.ts`).
+- The Zoom webhook keeps only the first join and the last leave, so time in the session is unknown.
+
+The owner wants one experience whether an event is free or paid.
+
+### Decision
+**1. One registration model.**
+- Every registration is a ticket admission (`ticket_admissions`, through a pass).
+- A free event registers through a €0 `free_registration` product, created inside the locked registration transaction when the event has none (the way ADR-020 creates the €5 product on link).
+- Member Attend, role approval, share-link guests and walk-ins all write admissions.
+- An online event with a plain meeting URL and no linked webinar gets an admission that is active at once, with that URL as its join link and no Zoom registrant.
+- `guest_registrations` becomes read-only after a backfill, then is dropped.
+
+**2. One journey, with six stages and the same names everywhere** (calendar popup, admin event hub, My invites, PDF):
+
+| # | Stage | Recorded by |
+|---|---|---|
+| 1 | Link sent | `event_share_links` (per link: who opens a link is not known until they register) |
+| 2 | Registered | the admission |
+| 3 | Email received | Resend `email.delivered` on the registration email's log row |
+| 4 | Clicked join | `join_clicked_at`, set by the Join button (a POST) |
+| 5 | In the meeting | Zoom `participant_joined`, or door check-in (`checked_in_at`) |
+| 6 | Participated | online: total minutes from Zoom's post-event participants report reach the threshold; in person: a check-in |
+
+- **Side exits:** cancelled (by the person, an admin, or event cancellation), link revoked, email bounced, Zoom registration failed. An exit keeps the last stage reached, so a funnel never loses history.
+- **"No email received"** = a bounce, or no delivery 10 minutes after sending.
+- **Participated** = at least 15 minutes in total, or half the event when it is shorter than 30 minutes.
+
+**3. Only deliberate actions and first-hand sources write a stage.**
+- Loading a page writes nothing.
+- Email truth comes from Resend's webhook (`delivered`, `bounced`, `complained`), matched by `resend_id` to `notification_delivery_log`. Opens are ignored, because mail apps open messages by themselves. Resend link tracking stays off, so join URLs are never rewritten.
+- The live "in the meeting" state comes from the Zoom webhook. The final participation figure comes from the participants report, read by a scheduled job after the session (ADR-018), so a missed or repeated webhook cannot change it.
+
+**4. One read model.**
+- One SECURITY DEFINER function, `event_journey(event, viewer)`, returns one row per person with every timestamp and the computed stage and exit. The stage rule lives only here.
+- It keeps today's tiering: admin sees everyone; core sees its inclusive downline (through `ticket_passes.holder_profile_id`, or the member who shared the link); a member sees their own rows and their guests.
+- Member email addresses are shown to admins only, keeping the rule `guest_registrations` enforces today with a CHECK.
+
+**5. Order of work.**
+1. Signals.
+2. The read model, reading both tables during the move.
+3. Screens built on it.
+4. Writers moved to admissions one entry point at a time.
+5. Backfill and freeze.
+
+The screens never change while the data underneath moves, and if the move stalls the unified experience already exists.
+
+### Alternatives considered
+- **Keep two tables, unify the screens only.** Faster, but every later feature (reminders, refunds, capacity, a new stage) would still be built twice, and the two derivations already drift. Rejected by the owner.
+- **Email open and click tracking from Resend.** Opens fire without the person; tracked clicks rewrite links and fire on scanners. Neither is evidence a person acted.
+- **A table of every Zoom join and leave.** It would duplicate what the participants report gives after the session. The live state needs only the existing `attended_online_at` and `zoom_left_at`.
+
+### Consequences
+**Benefits:**
+- Free and paid events register, email, join and report the same way.
+- Door check-in and personal Zoom links work for every event, not only ticketed ones.
+- A stage is a fact with a timestamp, never a guess from a page view.
+
+**Risks:**
+- The move touches reminders, cancellations, role approval, capacity and Google sync, which run on live member data.
+- A free registration now creates a pass, which brings a code and a QR the person did not need before.
+- Admissions store member email addresses that `guest_registrations` never held.
+- Magic links already sent (`/join?token=…`) point at rows that stop being written.
+- Zoom's participants report needs a report scope the app has not been shown to hold (ADR-017 question 12). Join and leave webhooks are themselves untested against a live session (question 11).
+
+**Mitigations:**
+- One writer per PR, each with its e2e specs. During the move, reminders and notifications read both tables. The backfill comes last and maps the old `attended_at` to `join_clicked_at`, never to participation.
+- The free pass is never shown as a ticket to buy. Its email is the same join email every attendee gets.
+- `event_journey` hides member emails from non-admins.
+- Backfilled admissions carry the old token, so links already sent keep working until the event ends.
+- The report job is built and proven on DEV before it is scheduled, the same rule as `tickets-release-left`. Without the scope, "participated" falls back to "joined" and the hub says so.
+- Both new webhook endpoints (Resend, Zoom) are configured per environment, and their secrets are set in the matching Vercel scope (#787).
