@@ -263,7 +263,8 @@ export async function revokeAdmission(deps: SessionDeps, id: string) {
   const row = await admissionById(deps.supabase, id)
   const { data, error } = await deps.supabase
     .from('ticket_admissions')
-    .update({ status: 'revoked', zoom_join_link: null, device_token_hash: null })
+    // 2611-DEV-906: when and by whom; an attendee ending their own place has no actor.
+    .update({ status: 'revoked', zoom_join_link: null, device_token_hash: null, cancelled_at: new Date().toISOString(), cancelled_by: deps.adminId })
     .eq('id', id)
     .in('status', ['pending_zoom', 'active'])
     .select()

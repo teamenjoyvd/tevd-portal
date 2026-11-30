@@ -40,6 +40,7 @@ function svc(): SupabaseClient | null {
 let sb: SupabaseClient | null = null
 let eventId: string | null = null
 let memberProfileId: string | null = null
+let eventStart: Date | null = null
 
 test.beforeAll(async () => {
   sb = svc()
@@ -56,15 +57,16 @@ test.beforeAll(async () => {
   memberProfileId = profile.id
 
   const now = Date.now()
-  // +6h, comfortably outside the 60-minute cutoff (ROLE_CUTOFF_MS). At +30m the
-  // role buttons would render locked and every assertion below would fail for
-  // the wrong reason.
+  // +3h: more than an hour before the 60-minute cutoff (ROLE_CUTOFF_MS), so the
+  // popup shows the plain cutoff hint, not the countdown, and the role buttons
+  // are open. Late on a month's last day this lands in next month (Sofia);
+  // openEventPopup steps the month view forward then.
   const { data: event, error: insertError } = await sb
     .from('calendar_events')
     .insert({
       title: EVENT_TITLE,
-      start_time: new Date(now + 6 * 3600_000).toISOString(),
-      end_time: new Date(now + 7 * 3600_000).toISOString(),
+      start_time: new Date(now + 3 * 3600_000).toISOString(),
+      end_time: new Date(now + 4 * 3600_000).toISOString(),
       week_number: 1,
       allow_guest_registration: true,
       // The slot-sync trigger (20260512000600) materialises event_role_slots
@@ -78,6 +80,7 @@ test.beforeAll(async () => {
     throw new Error(`Failed to seed event for member-role-cancel-auth: ${insertError?.message ?? 'no row returned'}`)
   }
   eventId = event.id
+  eventStart = new Date(now + 3 * 3600_000)
 })
 
 test.afterAll(async () => {
@@ -105,8 +108,15 @@ function visible(page: Page, locator: Locator): Locator {
   return locator.and(page.locator(':visible'))
 }
 
+/** Year-month in Sofia, the zone the month view is drawn in. */
+const sofiaMonth = (d: Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit' }).format(d)
+
 async function openEventPopup(page: Page) {
   await gotoProtected(page, '/calendar')
+  if (eventStart !== null && sofiaMonth(eventStart) !== sofiaMonth(new Date())) {
+    await visible(page, page.getByRole('button', { name: 'Next month' })).first().click()
+  }
   const eventButton = visible(page, page.locator('[role="row"] button', { hasText: EVENT_TITLE })).first()
   await expect(eventButton, `seeded event "${EVENT_TITLE}" not visible on the current month view`)
     .toBeVisible({ timeout: 15_000 })

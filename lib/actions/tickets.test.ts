@@ -531,6 +531,7 @@ describe('my place (2611-DEV-903)', () => {
   it('cancels the place and frees it in Zoom', async () => {
     expect(await actions.cancelMyPlace({ admissionId: A1 })).toEqual({ ok: true })
     expect(h.tables.ticket_admissions[0]).toMatchObject({ status: 'revoked', zoom_join_link: null, device_token_hash: null, zoom_ref: null })
+    expect(h.tables.ticket_admissions[0]).toMatchObject({ cancelled_at: expect.any(String), cancelled_by: null })
     expect(h.zoom.cancel).toHaveBeenCalledWith({ eventId: EV, ref: 'r1' })
     expect(await actions.cancelMyPlace({ admissionId: A1 })).toEqual({ ok: false, code: 'not_found' })
   })

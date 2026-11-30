@@ -1,0 +1,106 @@
+-- 2611-DEV-906. Admissions hold every registration: in person, role holders,
+-- any event source, online without Zoom, the free product, one seat count.
+-- Run by scripts/test-ticket-sql.mjs inside BEGIN ... ROLLBACK.
+-- Every check raises on failure, so psql ON_ERROR_STOP is the test result.
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+CREATE FUNCTION pg_temp.ok(p_label text, p_cond boolean) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_cond IS NOT TRUE THEN RAISE EXCEPTION 'FAIL: %', p_label; END IF;
+  RAISE NOTICE 'ok %', p_label;
+END $$;
+
+-- The SQLSTATE a statement raises, or NULL when it succeeds.
+CREATE FUNCTION pg_temp.state(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE p_sql;
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLSTATE;
+END $$;
+
+INSERT INTO profiles (clerk_id, first_name, last_name, role, abo_number) VALUES
+  ('ad-host', 'Ho', 'St', 'member', '9200001'),
+  ('ad-mem', 'Me', 'Mber', 'member', '9200002');
+CREATE FUNCTION pg_temp.pid(p text) RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM profiles WHERE clerk_id = p $$;
+
+-- A Google-synced in-person event with two guest seats, an online event with a
+-- plain meeting URL, and a Zoom event.
+CREATE FUNCTION pg_temp.event(p_source text, p_url text DEFAULT NULL, p_guest_cap integer DEFAULT NULL)
+RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO calendar_events (title, start_time, end_time, week_number, source, meeting_url, guest_capacity)
+  VALUES ('admissions test', now() + interval '2 days', now() + interval '2 days 1 hour', 1, p_source::calendar_event_source, p_url, p_guest_cap)
+  RETURNING id $$;
+CREATE TEMP TABLE ev AS SELECT
+  pg_temp.event('google', NULL, 2) AS room,
+  pg_temp.event('google', 'https://meet.example/abc') AS meet,
+  pg_temp.event('zoom') AS zoom;
+INSERT INTO ticket_products (kind, event_id, price_cents, entries) SELECT 'free_registration', zoom, 0, 1 FROM ev;
+
+CREATE FUNCTION pg_temp.reg(p_event uuid, p_name text, p_mode text, p_via text DEFAULT 'registration', p_profile uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql AS $$
+  SELECT register_free_admission(p_event, p_name, lower(p_name) || '@example.com', p_profile, p_mode, p_via, NULL,
+    gen_random_uuid()::text, gen_random_uuid()::text) $$;
+
+-- In person, on a Google event with no product yet.
+CREATE TEMP TABLE r1 AS SELECT pg_temp.reg((SELECT room FROM ev), 'Ann', 'in_person') AS r;
+SELECT pg_temp.ok('in-person registration on a non-ticketed event is created',
+  (r->>'created')::boolean AND r->'admission'->>'mode' = 'in_person' AND r->'admission'->>'status' = 'active') FROM r1;
+SELECT pg_temp.ok('a registration is not a check-in', r->'admission'->>'checked_in_at' IS NULL) FROM r1;
+SELECT pg_temp.ok('the free product was created for the event, once',
+  count(*) = 1) FROM ticket_products WHERE event_id = (SELECT room FROM ev) AND kind = 'free_registration' AND active;
+SELECT pg_temp.ok('the journey shows it as registered',
+  stage = 'registered' AND exit IS NULL) FROM journey_rows((SELECT room FROM ev)) WHERE name = 'Ann';
+
+-- One seat count across both tables: a legacy guest takes the second seat.
+INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
+  SELECT room, 'Legacy', 'legacy@example.com', 'ad-t1', now() + interval '3 days', 'confirmed' FROM ev;
+SELECT pg_temp.ok('a third in-person admission is refused: full counts both tables',
+  pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L)', (SELECT room FROM ev), 'Bob', 'in_person')) = 'TK008');
+SELECT pg_temp.ok('and a third legacy guest is refused too',
+  pg_temp.state(format($q$INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
+    VALUES (%L, 'Late', 'late@example.com', 'ad-t2', now() + interval '3 days', 'confirmed')$q$, (SELECT room FROM ev))) = 'P0718');
+
+-- Role holders take no seat, even on a full event.
+CREATE TEMP TABLE r2 AS SELECT pg_temp.reg((SELECT room FROM ev), 'Host', 'in_person', 'role', pg_temp.pid('ad-host')) AS r;
+SELECT pg_temp.ok('a role holder is admitted on a full event', (r->>'created')::boolean AND r->'admission'->>'admitted_via' = 'role') FROM r2;
+SELECT pg_temp.ok('the role holder takes no seat', in_person_seats_taken((SELECT room FROM ev), NULL) = 2);
+
+-- Registering twice returns the place already held.
+SELECT pg_temp.ok('the same profile registering again gets its place back',
+  NOT (pg_temp.reg((SELECT room FROM ev), 'Host again', 'in_person', 'role', pg_temp.pid('ad-host'))->>'created')::boolean);
+
+-- Online with no Zoom: active at once, with the meeting URL.
+CREATE TEMP TABLE r3 AS SELECT pg_temp.reg((SELECT meet FROM ev), 'Cid', 'online') AS r;
+SELECT pg_temp.ok('online without Zoom is active with the meeting URL',
+  r->'admission'->>'status' = 'active' AND r->'admission'->>'zoom_join_link' = 'https://meet.example/abc') FROM r3;
+
+-- A Zoom event still waits for Zoom.
+SELECT pg_temp.ok('online on a Zoom event waits for Zoom',
+  pg_temp.reg((SELECT zoom FROM ev), 'Dee', 'online')->'admission'->>'status' = 'pending_zoom');
+
+-- A deactivated product means registration is closed: no new one is made.
+UPDATE ticket_products SET active = false WHERE event_id = (SELECT meet FROM ev);
+SELECT pg_temp.ok('a deactivated free product closes registration',
+  pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L)', (SELECT meet FROM ev), 'Eve', 'online')) = 'TK004');
+SELECT pg_temp.ok('and no second product appears', count(*) = 1) FROM ticket_products WHERE event_id = (SELECT meet FROM ev);
+INSERT INTO ticket_products (kind, event_id, price_cents, entries)
+  SELECT 'single', pg_temp.event('portal'), 1500, 1;
+SELECT pg_temp.ok('a paid event never gets a free product',
+  pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L)',
+    (SELECT event_id FROM ticket_products WHERE kind = 'single' AND price_cents = 1500 ORDER BY created_at DESC LIMIT 1), 'Pay', 'online')) = 'TK004');
+
+-- The door stays ticketed-only, and a walk-in is still a check-in.
+SELECT pg_temp.ok('a walk-in on a non-ticketed event is refused',
+  pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L, %L)', (SELECT room FROM ev), 'Walk', 'in_person', 'walk_in')) = 'TK002');
+SELECT pg_temp.ok('a walk-in cannot be online',
+  pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L, %L)', (SELECT zoom FROM ev), 'Walk', 'online', 'walk_in')) = 'TK010');
+
+-- Cancellation is recorded and the journey shows it.
+UPDATE ticket_admissions SET status = 'revoked', cancelled_at = now()
+  WHERE id = ((SELECT r FROM r1)->'admission'->>'id')::uuid;
+SELECT pg_temp.ok('a cancelled place shows as cancelled with its time',
+  exit = 'cancelled' AND cancelled_at IS NOT NULL) FROM journey_rows((SELECT room FROM ev)) WHERE name = 'Ann';
+SELECT pg_temp.ok('and frees its seat', in_person_seats_taken((SELECT room FROM ev), NULL) = 1);
+SELECT pg_temp.ok('admitted_via accepts role and still refuses nonsense',
+  pg_temp.state($q$UPDATE ticket_admissions SET admitted_via = 'teleport' WHERE admitted_via = 'role'$q$) = '23514');

@@ -1937,6 +1937,8 @@ export type Database = {
           participated_minutes: number | null
           participation_source: string | null
           admitted_via: string
+          cancelled_at: string | null
+          cancelled_by: string | null
           attended_online_at: string | null
           attendee_email: string | null
           attendee_name: string
@@ -1962,6 +1964,8 @@ export type Database = {
           participated_minutes?: number | null
           participation_source?: string | null
           admitted_via: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
           attended_online_at?: string | null
           attendee_email?: string | null
           attendee_name: string
@@ -1987,6 +1991,8 @@ export type Database = {
           participated_minutes?: number | null
           participation_source?: string | null
           admitted_via?: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
           attended_online_at?: string | null
           attendee_email?: string | null
           attendee_name?: string
@@ -2756,6 +2762,8 @@ export type Database = {
         Args: { p_actor: string; p_email: string }
         Returns: {
           admitted_via: string
+          cancelled_at: string | null
+          cancelled_by: string | null
           attended_online_at: string | null
           participated_minutes: number | null
           participation_source: string | null
@@ -2816,6 +2824,8 @@ export type Database = {
         Args: { p_actor: string | null; p_event_id: string }
         Returns: {
           admitted_via: string
+          cancelled_at: string | null
+          cancelled_by: string | null
           attended_online_at: string | null
           participated_minutes: number | null
           participation_source: string | null
@@ -2989,6 +2999,10 @@ export type Database = {
           source: string
           stage: string
         }[]
+      }
+      in_person_seats_taken: {
+        Args: { p_event_id: string; p_exclude_registration: string | null }
+        Returns: number
       }
       journey_rows: {
         Args: { p_event_id: string }
@@ -3191,6 +3205,8 @@ export type Database = {
         }
         Returns: {
           admitted_via: string
+          cancelled_at: string | null
+          cancelled_by: string | null
           attended_online_at: string | null
           participated_minutes: number | null
           participation_source: string | null
@@ -3260,6 +3276,8 @@ export type Database = {
         }
         Returns: {
           admitted_via: string
+          cancelled_at: string | null
+          cancelled_by: string | null
           attended_online_at: string | null
           participated_minutes: number | null
           participation_source: string | null
