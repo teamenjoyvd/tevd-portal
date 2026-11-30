@@ -12,7 +12,7 @@ import { createRouteMatcher } from '@clerk/nextjs/server'
  *   /sign-in(.*)       auth
  *   /sign-up(.*)       auth
  *   /erc2026           ERC 2026 trip guide (public link, no login required)
- *   /api/webhooks/(.*) Clerk and Zoom webhooks
+ *   /api/webhooks/(.*) Clerk, Zoom, Stripe and Resend webhooks
  *   /api/internal/jobs/(.*) scheduled jobs (no user; x-sync-secret, ADR-018)
  *   /api/tickets/checkout ticket purchase by anyone (rate limited)
  *   /api/calendar      public calendar API

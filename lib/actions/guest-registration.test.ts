@@ -53,15 +53,23 @@ vi.mock('@/lib/rate-limit', () => ({
 
 type Row = Record<string, unknown> | null
 
+/** What an update or upsert reads back: the row id, or the write's error (2611-DEV-887). */
+function writeResult(error: { code: string } | null = null) {
+  return { select: () => ({ single: () => Promise.resolve({ data: error ? null : { id: 'reg-1' }, error }) }) }
+}
+
 function buildClient(existing: Row, eventOver: Record<string, unknown> = {}) {
+  // Both writes read back the row id, which the magic-link email's log row
+  // carries so Resend's delivery events reach the person (2611-DEV-887).
+  const written = writeResult()
   const updateSpy = vi.fn(() => ({
-    eq: () => ({ eq: () => Promise.resolve({ error: null }) }),
+    eq: () => ({ eq: () => written }),
   }))
   // Payload typed so tests can assert on the row actually written (e.g. the
   // freshly minted token), not only on call counts.
   const upsertSpy = vi.fn<
-    (row: Record<string, unknown>, opts?: Record<string, unknown>) => Promise<{ error: null }>
-  >(() => Promise.resolve({ error: null }))
+    (row: Record<string, unknown>, opts?: Record<string, unknown>) => typeof written
+  >(() => written)
 
   const event = {
     id: 'e',
@@ -141,6 +149,9 @@ describe('registerGuest — token reuse', () => {
     expect(updateSpy).toHaveBeenCalledTimes(1)
     expect(upsertSpy).not.toHaveBeenCalled()
     expect(capturedMagicLink).toContain('existing-token-abc')
+    // The email's log row names the registration (2611-DEV-887).
+    const sendModule = await import('@/lib/email/send')
+    expect(vi.mocked(sendModule.sendTransactionalEmail).mock.calls.at(-1)![0]).toMatchObject({ registrationId: 'reg-1' })
   })
 
   it('mints a fresh token when the prior link has expired', async () => {
@@ -534,8 +545,8 @@ function buildCapacityClient(opts: {
     profile_id: `role-holder-${i}`,
   }))
 
-  const upsertSpy = vi.fn(() => Promise.resolve({ error: opts.upsertError ?? null }))
-  const updateSpy = vi.fn(() => ({ eq: () => ({ eq: () => Promise.resolve({ error: null }) }) }))
+  const upsertSpy = vi.fn(() => writeResult(opts.upsertError ?? null))
+  const updateSpy = vi.fn(() => ({ eq: () => ({ eq: () => writeResult() }) }))
   const client = {
     from: (table: string) => {
       if (table === 'calendar_events') {
@@ -790,8 +801,8 @@ function buildAbuseClient(opts: { existing?: Row } = {}) {
     end_time: new Date(Date.now() + 24 * HOUR).toISOString(),
     guest_capacity: null,
   }
-  const upsertSpy = vi.fn(() => Promise.resolve({ error: null }))
-  const updateSpy = vi.fn(() => ({ eq: () => ({ eq: () => Promise.resolve({ error: null }) }) }))
+  const upsertSpy = vi.fn(() => writeResult())
+  const updateSpy = vi.fn(() => ({ eq: () => ({ eq: () => writeResult() }) }))
 
   const client = {
     from: (table: string) => {

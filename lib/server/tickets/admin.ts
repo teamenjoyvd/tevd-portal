@@ -426,5 +426,21 @@ export async function cancelSession(deps: SessionDeps, id: string) {
 export async function anonymisePerson(deps: AdminDeps, email: string) {
   const { data, error } = await deps.supabase.rpc('anonymise_ticket_holder', { p_email: email, p_actor: deps.adminId })
   if (error) throw error
+  await scrubDeliveryLog(deps, email)
   return { zoomFailed: await cancelAllInZoom(deps, data) }
+}
+
+/**
+ * The email log names the person too (address, payload, and since ADR-022 the
+ * delivery stamps). Keep the row for the audit count, drop who it was for.
+ * Matched case-insensitively, as the RPC matches passes.
+ */
+async function scrubDeliveryLog(deps: AdminDeps, email: string) {
+  const address = email.trim()
+  if (address === '') return
+  const { error } = await deps.supabase
+    .from('notification_delivery_log')
+    .update({ recipient: 'anonymised', payload: {}, admission_id: null, registration_id: null })
+    .ilike('recipient', address.replace(/[\\%_]/g, (c) => `\\${c}`))
+  if (error) throw error
 }

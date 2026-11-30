@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { doorStaff } from '@/lib/server/tickets/door'
+import { after } from 'next/server'
 import { redeem } from '@/lib/server/tickets/redeem'
+import { notifyArrived } from '@/lib/server/tickets/sharer'
 import { createZoomPort } from '@/lib/server/zoom/port'
 
 const bodySchema = z.object({
@@ -29,6 +31,8 @@ export async function POST(req: Request) {
         actorId: staff.staffId,
       },
     )
+    // Through the door is "in the meeting" for an in-person guest (ADR-022).
+    if (result.ok) after(() => notifyArrived(staff.supabase, result.admissions))
     return result.ok
       ? Response.json({ admitted: result.admissions.length })
       : Response.json({ error: 'Not admitted', code: result.code }, { status: 409 })
