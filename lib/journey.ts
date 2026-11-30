@@ -51,3 +51,23 @@ export function legacyStatus(row: Pick<JourneyRow, 'stage' | 'exit'>): LegacySta
   if (row.exit !== null) return 'pending'
   return 'confirmed'
 }
+
+/** Out of the journey: cancelled, or never confirmed before the link was revoked. */
+export function isOut(row: Pick<JourneyRow, 'exit'>): boolean {
+  return row.exit === 'cancelled' || row.exit === 'revoked'
+}
+
+/**
+ * The funnel: for each stage, how many people still in the journey reached it
+ * at least. Stages are cumulative, so the bars never grow downwards.
+ */
+export function funnel(rows: Pick<JourneyRow, 'stage' | 'exit'>[]): { stage: Stage; n: number }[] {
+  const live = rows.filter((r) => !isOut(r))
+  return STAGES.map((stage, i) => ({ stage, n: live.filter((r) => STAGES.indexOf(r.stage) >= i).length }))
+}
+
+/** Stuck before the meeting: someone the sharer could help along. */
+export function needsNudge(row: Pick<JourneyRow, 'stage' | 'exit'>): boolean {
+  if (isOut(row)) return false
+  return row.stage === 'registered' || row.stage === 'email_received' || row.stage === 'clicked'
+}

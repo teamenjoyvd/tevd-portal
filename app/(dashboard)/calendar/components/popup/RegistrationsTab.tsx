@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/apiClient'
 import type { TranslationKey } from '@/lib/i18n'
 import { TicketAction } from '@/components/tickets/TicketAction'
-import { JOURNEY_STYLES } from './styles'
+import { StagePill } from '@/components/journey/StagePill'
 import type { EventRegistration } from './types'
 
 type Props = {
@@ -27,10 +27,6 @@ function matches(r: EventRegistration, f: Filter): boolean {
   return true
 }
 
-/** The exit replaces the stage on the pill: it is what needs saying. */
-function pill(r: EventRegistration): keyof typeof JOURNEY_STYLES {
-  return r.exit ?? r.stage
-}
 
 /**
  * The Registrations roster (2608-DEV-709, ADR-022). Every viewer hits the same
@@ -112,9 +108,6 @@ export default function RegistrationsTab({ eventId, t, isAdmin = false }: Props)
       )}
 
       {shown.map(r => {
-        const key = pill(r)
-        const style = JOURNEY_STYLES[key]
-        const label = t((r.exit !== null ? `cal.reg.exit.${r.exit}` : `cal.reg.stage.${r.stage}`) as TranslationKey)
         const ticket = isAdmin && r.source === 'admission'
         const path = (action: string) => `admissions/${r.id}/${action}`
 
@@ -158,13 +151,7 @@ export default function RegistrationsTab({ eventId, t, isAdmin = false }: Props)
                 )}
               </div>
               <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                <span
-                  data-testid="registration-stage"
-                  className="text-[10px] font-semibold px-2 py-0.5 rounded-control"
-                  style={{ backgroundColor: style.bg, color: style.color }}
-                >
-                  {label}
-                </span>
+                <StagePill stage={r.stage} exit={r.exit} />
                 {r.mode !== null && (
                   <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
                     {t(`cal.reg.mode.${r.mode}` as TranslationKey)}
