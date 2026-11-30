@@ -26,6 +26,7 @@ import { EventForm, emptyForm, DEFAULT_AVAILABLE_ROLES, type EventFormState } fr
 import { useAdminCalendarMutations } from './useAdminCalendarMutations'
 import { Pill } from './Pill'
 import { NeedsAttention } from './NeedsAttention'
+import { CheckZoomButton } from './CheckZoomButton'
 import { EventPriceBox } from './EventPriceBox'
 import { LinkZoomSeriesForm, type ZoomSeriesOptions } from './LinkZoomSeriesForm'
 import { ZoomMatchBox } from './ZoomMatchBox'
@@ -226,7 +227,7 @@ export default function AdminCalendarClient() {
             {t('admin.calendar.pageDesc')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {syncStatusLabel && (
             <span
               className="text-xs hidden sm:inline"
@@ -260,6 +261,7 @@ export default function AdminCalendarClient() {
           >
             {t('admin.zoom.open')}
           </button>
+          <CheckZoomButton disabled={!zoom?.configured} zoomOptionsKey={['admin-zoom-series']} />
           <button onClick={openCreate}
             className="px-4 py-2 rounded-xl text-sm font-semibold text-on-accent hover:opacity-90 transition-opacity"
             style={{ backgroundColor: 'var(--brand-crimson)' }}>
@@ -325,7 +327,7 @@ export default function AdminCalendarClient() {
       </div>
 
       {/* ── Event list ──────────────────────────────────────────────────────────────────── */}
-      <NeedsAttention />
+      <NeedsAttention onImportZoom={(id) => { setZoomPreset(id); setZoomOpen(true) }} />
 
       {isLoading ? (
         <div className="space-y-2">

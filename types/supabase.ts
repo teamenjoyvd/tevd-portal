@@ -2728,6 +2728,39 @@ export type Database = {
         }
         Relationships: []
       }
+      zoom_webinar_discoveries: {
+        Row: {
+          first_seen_at: string
+          last_seen_at: string
+          reason: string | null
+          start_time: string | null
+          status: string
+          topic: string
+          webinar_id: string
+          webinar_type: number
+        }
+        Insert: {
+          first_seen_at?: string
+          last_seen_at?: string
+          reason?: string | null
+          start_time?: string | null
+          status?: string
+          topic: string
+          webinar_id: string
+          webinar_type: number
+        }
+        Update: {
+          first_seen_at?: string
+          last_seen_at?: string
+          reason?: string | null
+          start_time?: string | null
+          status?: string
+          topic?: string
+          webinar_id?: string
+          webinar_type?: number
+        }
+        Relationships: []
+      }
     }
     Views: {
       member_roles_history: {

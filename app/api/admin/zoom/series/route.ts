@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
 import { isZoomConfigured, listUpcomingWebinars, ZoomError } from '@/lib/server/zoom/client'
 import { importSeries } from '@/lib/server/zoom/sessions'
+import { markImported } from '@/lib/server/zoom/discovery'
 import { seriesOptions, type SeriesOption } from '@/lib/server/events/series'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
@@ -92,6 +93,10 @@ export async function POST(req: Request) {
       onlineCapacity: body.data.online_capacity,
     })
     if (!result.ok) return Response.json({ error: 'Cannot link this webinar', code: result.code }, { status: 409 })
+    // 2612-DEV-917: it leaves Needs attention now, not at the next discovery run.
+    // The link already worked, so a failure here only waits for that run.
+    await markImported(supabase, body.data.zoom_id).catch((err) =>
+      console.error('[POST /api/admin/zoom/series] mark imported', err instanceof Error ? err.name : 'error'))
     return Response.json(result)
   } catch (err) {
     if (err instanceof ZoomError) {
