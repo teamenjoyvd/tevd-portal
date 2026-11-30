@@ -40,6 +40,8 @@ export const tickets = {
   'admin.hub.step.bounced': { en: 'Email bounced', bg: 'Имейлът е върнат' },
   'admin.hub.step.notYet': { en: 'Not yet', bg: 'Още не' },
   'admin.hub.minutes': { en: 'minutes', bg: 'минути' },
+  'admin.hub.minutesReport': { en: 'Zoom report', bg: 'Отчет от Zoom' },
+  'admin.hub.minutesEstimated': { en: 'Estimated', bg: 'Приблизително' },
   'admin.zoom.open': { en: 'Link Zoom webinar', bg: 'Свържи Zoom уебинар' },
   'admin.zoom.discovery.new': { en: 'New Zoom webinar, not in the portal yet', bg: 'Нов Zoom уебинар, още не е в портала' },
   'admin.zoom.discovery.refused': { en: 'Zoom settings keep this webinar out of the portal', bg: 'Настройките в Zoom не допускат този уебинар в портала' },

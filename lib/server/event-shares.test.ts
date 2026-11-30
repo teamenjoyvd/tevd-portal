@@ -45,7 +45,7 @@ function row(over: Partial<JourneyRow> & { id: string; name: string }): JourneyR
     source: 'admission', pass_id: null, email: 'guest@example.com', profile_id: null, is_member: false,
     mode: 'online', admitted_via: 'registration', share_link_id: 'l1', sharer_profile_id: 'p1', sharer_name: 'Me',
     registered_at: '2026-08-01T10:00:00.000Z', email_sent_at: null, email_delivered_at: null, email_bounced_at: null,
-    join_clicked_at: null, in_meeting_at: null, left_at: null, participated_minutes: null, cancelled_at: null,
+    join_clicked_at: null, in_meeting_at: null, left_at: null, participated_minutes: null, participation_source: null, cancelled_at: null,
     stage: 'registered', exit: null,
     ...over,
   }

@@ -7,7 +7,7 @@
 export const STAGES = ['registered', 'email_received', 'clicked', 'in_meeting', 'participated'] as const
 export type Stage = (typeof STAGES)[number]
 
-export const EXITS = ['cancelled', 'revoked', 'zoom_failed', 'zoom_pending', 'no_email'] as const
+export const EXITS = ['cancelled', 'revoked', 'zoom_failed', 'zoom_pending', 'no_email', 'email_unknown'] as const
 export type Exit = (typeof EXITS)[number]
 
 /** One person on one event: a ticket admission or a legacy guest registration. */
@@ -33,6 +33,8 @@ export type JourneyRow = {
   in_meeting_at: string | null
   left_at: string | null
   participated_minutes: number | null
+  /** report = Zoom's participants report; webhook = estimated from first join to last leave (2612-DEV-923). */
+  participation_source: 'report' | 'webhook' | null
   cancelled_at: string | null
   stage: Stage
   exit: Exit | null

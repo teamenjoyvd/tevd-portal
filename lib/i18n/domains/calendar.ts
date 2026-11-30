@@ -72,6 +72,7 @@ export const calendar = {
   'cal.reg.exit.zoom_pending':    { en: 'Zoom pending',    bg: 'Чака Zoom' },
   'cal.reg.exit.zoom_failed':     { en: 'Zoom failed',     bg: 'Zoom не успя' },
   'cal.reg.exit.no_email':        { en: 'No email',        bg: 'Няма имейл' },
+  'cal.reg.exit.email_unknown':   { en: 'Email unknown',   bg: 'Имейл: неизвестно' },
   'cal.reg.mode.online':          { en: 'Zoom',            bg: 'Zoom' },
   'cal.reg.mode.in_person':       { en: 'In person',       bg: 'На място' },
   'cal.reg.filter.all':           { en: 'All',             bg: 'Всички' },

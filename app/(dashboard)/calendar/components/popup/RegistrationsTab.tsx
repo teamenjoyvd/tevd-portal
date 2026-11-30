@@ -171,7 +171,7 @@ export default function RegistrationsTab({ eventId, t, isAdmin = false }: Props)
                 {(r.exit === 'zoom_pending' || r.exit === 'zoom_failed') && (
                   <TicketAction invalidate={queryKey} spec={{ path: path('retry'), label: 'admin.tickets.retry' }} />
                 )}
-                {r.pass_id !== null && (r.exit === 'no_email' || r.exit === 'zoom_failed') && (
+                {r.pass_id !== null && (r.exit === 'no_email' || r.exit === 'email_unknown' || r.exit === 'zoom_failed') && (
                   <TicketAction invalidate={queryKey} spec={{
                     path: r.mode === 'online' ? path('email') : `passes/${r.pass_id}/email`, label: 'admin.tickets.email',
                     input: { label: 'admin.tickets.email.label', type: 'email', body: (v) => ({ email: v.trim() }) },

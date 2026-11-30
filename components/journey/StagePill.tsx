@@ -19,6 +19,8 @@ export const JOURNEY_STYLES: Record<Stage | Exit, { bg: string; color: string }>
   zoom_pending:   { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' },
   zoom_failed:    { bg: 'var(--status-alert-bg)',   color: 'var(--status-alert-fg)'   },
   no_email:       { bg: 'var(--status-alert-bg)',   color: 'var(--status-alert-fg)'   },
+  // Delivery tracking is down, so nobody knows (2612-DEV-923): not an alert.
+  email_unknown:  { bg: 'var(--status-neutral-bg)', color: 'var(--status-neutral-fg)' },
 }
 
 export function journeyLabelKey(stage: Stage, exit: Exit | null): TranslationKey {

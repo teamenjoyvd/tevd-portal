@@ -21,7 +21,8 @@ function table(name: string) {
     not: (c: string, _op: string, v: unknown) => (filters.push((r) => (r[c] ?? null) !== v), q),
     in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
     gt: (c: string, v: number) => (filters.push((r) => Number(r[c]) > v), q),
-    gte: (c: string, v: string) => (filters.push((r) => String(r[c]) >= v), q),
+    // NULL never passes a comparison, as in SQL.
+    gte: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) >= v), q),
     lte: (c: string, v: string) => (filters.push((r) => String(r[c]) <= v), q),
     // Only the Zoom list uses or(): "start_time.is.null,start_time.gte.<iso>".
     or: (expr: string) => {
@@ -47,7 +48,11 @@ function table(name: string) {
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_admin' }) }))
 let journey: Record<string, { exit: string | null }[]> = {}
-const rpc = vi.fn(async (_name: string, args: { p_event_id: string }) => ({ data: journey[args.p_event_id] ?? [], error: null }))
+let trackingOk = true
+const rpc = vi.fn(async (name: string, args?: { p_event_id: string }) =>
+  name === 'email_tracking_ok'
+    ? { data: trackingOk, error: null }
+    : { data: journey[args!.p_event_id] ?? [], error: null })
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: table, rpc }) }))
 vi.mock('@/lib/supabase/guards', () => ({
   getCallerContext: async () =>
@@ -78,8 +83,10 @@ beforeEach(() => {
     event_role_slots: [],
     event_role_requests: [],
     zoom_webinar_discoveries: [],
+    ticket_admissions: [],
   }
   journey = {}
+  trackingOk = true
 })
 
 describe('Needs attention', () => {
@@ -88,7 +95,7 @@ describe('Needs attention', () => {
       { id: E1, title: 'Fresh', start_time: ago(-60), cancelled_at: ago(5), cancel_finalised_at: null },
       { id: E2, title: 'Done', start_time: ago(-60), cancelled_at: ago(120), cancel_finalised_at: ago(100) },
     ]
-    expect(await list()).toEqual({ failed: [], restored: [], refunds: [], journey: [], zoom: [] })
+    expect(await list()).toEqual({ failed: [], restored: [], refunds: [], journey: [], zoom: [], estimated: [], email_tracking_ok: true })
   })
 
   it('lists a finalisation that gave up on an address, with why, and Retry starts it over', async () => {
@@ -212,5 +219,27 @@ describe('Needs attention: Zoom webinars (2612-DEV-917)', () => {
     const { zoom } = await list()
     expect(zoom.map((z: { webinar_id: string }) => z.webinar_id).sort()).toEqual(['111111111', '222222222', '666666666'])
     expect(zoom.find((z: { webinar_id: string }) => z.webinar_id === '222222222')).toMatchObject({ status: 'refused', reason: 'approval' })
+  })
+
+  // 2612-DEV-923
+  it('says when email delivery tracking is down', async () => {
+    trackingOk = false
+    expect((await list()).email_tracking_ok).toBe(false)
+  })
+
+  it('lists sessions settled this week whose minutes were estimated, not reported', async () => {
+    const start = ago(600)
+    db.calendar_events = [
+      { id: E1, title: 'Estimated', start_time: start, participation_settled_at: ago(60) },
+      { id: E2, title: 'Reported', start_time: ago(600), participation_settled_at: ago(60) },
+      { id: E3, title: 'Old', start_time: ago(20_000), participation_settled_at: ago(8 * 24 * 60) },
+    ]
+    db.ticket_admissions = [
+      { event_id: E1, participation_source: 'webhook' },
+      { event_id: E1, participation_source: 'report' },
+      { event_id: E2, participation_source: 'report' },
+      { event_id: E3, participation_source: 'webhook' },
+    ]
+    expect((await list()).estimated).toEqual([{ id: E1, title: 'Estimated', start_time: start }])
   })
 })

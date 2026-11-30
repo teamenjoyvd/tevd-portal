@@ -179,3 +179,43 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
   RAISE NOTICE 'ok journey_rows refuses a non-service role';
 END $$;
+
+-- 2612-DEV-923: "no email" only while delivery tracking works.
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+CREATE FUNCTION pg_temp.exit_of(p_name text) RETURNS text LANGUAGE sql AS $$
+  SELECT exit FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = p_name $$;
+SELECT pg_temp.ok('tracking works while a delivery event arrived in 24 h', email_tracking_ok());
+SELECT pg_temp.ok('so a silent email is no_email', pg_temp.exit_of('Silent') = 'no_email');
+
+-- Every event older than a day, and an email sent an hour ago through Resend.
+UPDATE notification_delivery_log SET delivered_at = delivered_at - interval '2 days' WHERE delivered_at IS NOT NULL;
+UPDATE notification_delivery_log SET bounced_at = bounced_at - interval '2 days' WHERE bounced_at IS NOT NULL;
+UPDATE notification_delivery_log SET resend_id = 're_jt_silent' WHERE admission_id = (SELECT silent FROM a);
+SELECT pg_temp.ok('no event in 24 h after a send: tracking is down', NOT email_tracking_ok());
+SELECT pg_temp.ok('then a silent email is email_unknown', pg_temp.exit_of('Silent') = 'email_unknown');
+SELECT pg_temp.ok('a bounce is still no_email', pg_temp.exit_of('Bounced') = 'no_email');
+SELECT pg_temp.ok('a fresh send is not judged yet', pg_temp.exit_of('Fresh') IS NULL);
+SELECT pg_temp.ok('event_journey carries email_unknown too',
+  (SELECT exit FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-admin')) WHERE name = 'Silent') = 'email_unknown');
+
+UPDATE notification_delivery_log SET created_at = now() - interval '2 days' WHERE resend_id IS NOT NULL;
+SELECT pg_temp.ok('nothing sent in 24 h: nothing to judge, tracking counts as working', email_tracking_ok());
+
+-- Where the minutes came from.
+UPDATE ticket_admissions SET participation_source = 'report' WHERE id = (SELECT stayed FROM a);
+UPDATE ticket_admissions SET participation_source = 'webhook' WHERE id = (SELECT brief FROM a);
+SELECT pg_temp.ok('journey rows say where minutes came from',
+  (SELECT participation_source FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = 'Stayed') = 'report'
+  AND (SELECT participation_source FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = 'Brief') = 'webhook');
+SELECT pg_temp.ok('event_journey passes the source through',
+  (SELECT participation_source FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-admin')) WHERE name = 'Brief') = 'webhook');
+
+SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+DO $$
+BEGIN
+  PERFORM email_tracking_ok();
+  RAISE EXCEPTION 'FAIL: email_tracking_ok let a non-service role through';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok email_tracking_ok refuses a non-service role';
+END $$;
