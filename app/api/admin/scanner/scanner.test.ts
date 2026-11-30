@@ -7,7 +7,11 @@ const h = vi.hoisted(() => ({
   userId: 'u1' as string | null,
   tables: {} as Record<string, Record<string, unknown>[]>,
   rpc: vi.fn(),
+  arrivals: vi.fn(),
+  afters: [] as (() => unknown)[],
 }))
+vi.mock('next/server', () => ({ after: (f: () => unknown) => h.afters.push(f) }))
+vi.mock('@/lib/server/tickets/sharer', () => ({ notifyArrived: (_db: unknown, rows: unknown) => h.arrivals(rows) }))
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: h.userId }) }))
 vi.mock('@/lib/server/zoom/port', () => ({ createZoomPort: () => ({}) }))
 vi.mock('@/lib/supabase/service', () => ({
@@ -162,6 +166,9 @@ describe('redeem', () => {
     expect(h.rpc).toHaveBeenCalledWith('redeem_pass_entries', {
       p_pass_id: PASS, p_event_id: EV, p_attendees: [{ name: 'Ann' }], p_mode: 'in_person', p_admitted_via: 'code', p_actor: 's1',
     })
+    // Through the door tells the sharer (2611-DEV-893).
+    for (const f of h.afters.splice(0)) await f()
+    expect(h.arrivals).toHaveBeenCalledWith([{ mode: 'in_person' }])
   })
   it('reports the reason the database gives', async () => {
     h.rpc.mockResolvedValue({ data: null, error: { code: 'TK007' } })

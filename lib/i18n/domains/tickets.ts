@@ -41,6 +41,8 @@ export const tickets = {
   'admin.hub.step.notYet': { en: 'Not yet', bg: 'Още не' },
   'admin.hub.minutes': { en: 'minutes', bg: 'минути' },
   'admin.zoom.open': { en: 'Link Zoom webinar', bg: 'Свържи Zoom уебинар' },
+  'admin.zoom.match.title': { en: 'Zoom webinar at the same time', bg: 'Zoom уебинар по същото време' },
+  'admin.zoom.match.link': { en: 'Link it', bg: 'Свържи го' },
   'admin.zoom.notConfigured': { en: 'Zoom is not set up in this environment.', bg: 'Zoom не е настроен в тази среда.' },
   'admin.zoom.intro': { en: 'Imports a webinar and its sessions. Zoom keeps the title, description and times up to date; nothing is changed in Zoom.', bg: 'Импортира уебинар и сесиите му. Заглавието, описанието и часовете идват от Zoom; в Zoom не се променя нищо.' },
   'admin.zoom.price': { en: 'Linked events go on sale at {{price}} straight away. To charge another price or make one free, edit the event.', bg: 'Свързаните събития се продават веднага по {{price}}. За друга цена или безплатно събитие редактирайте събитието.' },

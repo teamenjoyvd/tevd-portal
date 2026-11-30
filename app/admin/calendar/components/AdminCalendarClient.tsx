@@ -28,6 +28,8 @@ import { Pill } from './Pill'
 import { NeedsAttention } from './NeedsAttention'
 import { EventPriceBox } from './EventPriceBox'
 import { LinkZoomSeriesForm, type ZoomSeriesOptions } from './LinkZoomSeriesForm'
+import { ZoomMatchBox } from './ZoomMatchBox'
+import { suggestWebinar } from './zoom-match'
 
 // Tracked fields (kept in sync with lib/notifications/guest-event-changes.ts
 // TRACKED_FIELDS) whose change should surface the "N registered guests will
@@ -48,6 +50,8 @@ export default function AdminCalendarClient() {
   const { syncMutation, createMutation, updateMutation, deleteMutation, restoreMutation } = useAdminCalendarMutations()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [zoomOpen, setZoomOpen] = useState(false)
+  // A webinar picked from the drawer's suggestion; '' opens the form empty.
+  const [zoomPreset, setZoomPreset] = useState('')
   const { data: zoom } = useQuery<ZoomSeriesOptions>({
     queryKey: ['admin-zoom-series'],
     queryFn: () => apiClient<ZoomSeriesOptions>('/api/admin/zoom/series'),
@@ -426,6 +430,12 @@ export default function AdminCalendarClient() {
           </Link>
         )}
         {editing && <EventPriceBox eventId={editing.id} />}
+        {(() => {
+          const match = editing && !editing.zoom_event_ref ? suggestWebinar(zoom?.webinars ?? [], editing.start_time) : null
+          return match && (
+            <ZoomMatchBox webinar={match} onLink={() => { setZoomPreset(match.id); setZoomOpen(true) }} />
+          )
+        })()}
         <EventForm
           f={form}
           setF={setForm}
@@ -439,8 +449,9 @@ export default function AdminCalendarClient() {
         />
       </Drawer>
 
-      <Drawer open={zoomOpen} onClose={() => setZoomOpen(false)} title={t('admin.zoom.open')}>
-        <LinkZoomSeriesForm options={zoom} onClose={() => setZoomOpen(false)} />
+      <Drawer open={zoomOpen} onClose={() => { setZoomOpen(false); setZoomPreset('') }} title={t('admin.zoom.open')}>
+        <LinkZoomSeriesForm key={zoomPreset} options={zoom} initialWebinarId={zoomPreset}
+          onClose={() => { setZoomOpen(false); setZoomPreset('') }} />
       </Drawer>
 
       {/* ── Edit confirm: tracked fields changed on an event with active guests ── */}

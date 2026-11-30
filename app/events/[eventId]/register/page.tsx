@@ -145,9 +145,6 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
     ? t('event.register.full', lang)
     : null
 
-  // Built once and rendered in BOTH layout blocks below: the desktop and mobile
-  // trees are separate DOM, so a second inline copy of these props would have to
-  // be kept in step by hand, and only the 390px e2e case would catch the drift.
   const memberPanel = member === null ? null : (
     <MemberAttendPanel
       eventId={event.id}
@@ -162,62 +159,25 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
     />
   )
 
+  // One responsive tree (2611-DEV-892): a separate desktop and mobile copy put
+  // every form field in the DOM twice, with duplicate ids.
   return (
-    <>
-      {/* ── Desktop ────────────────────────────────────────────────────────── */}
-      <div
-        className="hidden md:flex min-h-screen items-center justify-center px-6"
-        style={{ backgroundColor: 'var(--bg-global)' }}
-      >
-        <div className="w-full max-w-md">
-          <div className="mb-8 text-center">
-            <p className="text-xs font-bold tracking-widest uppercase mb-3" style={{ color: 'var(--status-alert-fg)' }}>
-              {t('event.join.brandName', lang)}
-            </p>
-            <h1 className="font-display text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
-              {event.title}
-            </h1>
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{dateLabel}</p>
-          </div>
-          <div
-            className="rounded-2xl border p-8"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
-          >
-            {blockedMessage ? (
-              <>
-                <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>{blockedMessage}</p>
-                {!eventCancelled && <ResendLinkForm eventId={event.id} />}
-              </>
-            ) : memberPanel !== null ? (
-              memberPanel
-            ) : (
-              <>
-                <p className="text-sm font-semibold mb-5" style={{ color: 'var(--text-primary)' }}>
-                  {t('event.register.registerToGet', lang)}
-                </p>
-                <RegisterForm eventId={event.id} eventTitle={event.title} shareToken={share} />
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ── Mobile ──────────────────────────────────────────────────────────── */}
-      <div
-        className="md:hidden min-h-screen px-5 pt-12 pb-8"
-        style={{ backgroundColor: 'var(--bg-global)' }}
-      >
-        <div className="mb-8">
+    <div
+      className="min-h-screen px-5 pt-12 pb-8 md:flex md:items-center md:justify-center md:px-6 md:py-0"
+      style={{ backgroundColor: 'var(--bg-global)' }}
+    >
+      <div className="w-full md:max-w-md">
+        <div className="mb-8 md:text-center">
           <p className="text-xs font-bold tracking-widest uppercase mb-3" style={{ color: 'var(--status-alert-fg)' }}>
             {t('event.join.brandName', lang)}
           </p>
-          <h1 className="font-display text-xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
+          <h1 className="font-display text-xl md:text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
             {event.title}
           </h1>
           <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{dateLabel}</p>
         </div>
         <div
-          className="rounded-2xl border p-5"
+          className="rounded-2xl border p-5 md:p-8"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
         >
           {blockedMessage ? (
@@ -229,7 +189,7 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
             memberPanel
           ) : (
             <>
-              <p className="text-sm font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>
+              <p className="text-sm font-semibold mb-4 md:mb-5" style={{ color: 'var(--text-primary)' }}>
                 {t('event.register.registerToGet', lang)}
               </p>
               <RegisterForm eventId={event.id} eventTitle={event.title} shareToken={share} />
@@ -237,6 +197,6 @@ export default async function GuestRegisterPage({ params, searchParams }: Props)
           )}
         </div>
       </div>
-    </>
+    </div>
   )
 }
