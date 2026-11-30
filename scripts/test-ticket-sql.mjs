@@ -62,6 +62,11 @@ const journey = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/jo
 const journeyPassed = (journey.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`event journey SQL (${journeyPassed} checks)`, journey.code === 0 && journeyPassed > 0, journey.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2611-DEV-906: admissions hold every registration, same harness.
+const adm = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/admissions.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const admPassed = (adm.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`admissions SQL (${admPassed} checks)`, adm.code === 0 && admPassed > 0, adm.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {
@@ -80,6 +85,7 @@ const redeem = (pass, event) =>
   `SELECT count(*) FROM redeem_pass_entries('${pass}', '${event}', '[{"name":"Race"}]', 'in_person', 'qr', NULL)`
 const evOpen = uuid()
 const evOpen2 = uuid()
+const evRoom = uuid()
 
 try {
   await must(`
@@ -108,12 +114,26 @@ try {
   const f = (code) => `SELECT fulfill_ticket_order('${order}', '${order}', '${code}', '${code}')->>'just_fulfilled'`
   const fulfil = await race(f(uuid()), f(uuid()))
   const made = await must(`SELECT count(*) FROM ticket_passes WHERE order_id = '${order}'`)
+  // 906: one seat left, a legacy guest and an in-person admission at once.
+  await must(`INSERT INTO calendar_events (id, title, start_time, end_time, week_number, source, guest_capacity)
+    VALUES ('${evRoom}', 'seat race', now() + interval '1 day', now() + interval '1 day 1 hour', 1, 'google', 1)`)
+  const legacy = `INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
+    VALUES ('${evRoom}', 'Race', 'race@example.com', '${uuid()}', now() + interval '2 days', 'confirmed')`
+  const admit = `SELECT register_free_admission('${evRoom}', 'Race', 'race2@example.com', NULL, 'in_person', 'registration', NULL, '${uuid()}', '${uuid()}')`
+  const cross = await race(legacy, admit)
+  const taken = await must(`SELECT in_person_seats_taken('${evRoom}', NULL)`)
+  check('last seat, guest table vs admission: one wins', cross.first.code === 0 && cross.second.err.includes('event is full') && taken === '1', JSON.stringify(cross))
+  check('the admission really waited on the seat lock', cross.waited > 300, `${cross.waited} ms`)
+
   check('two fulfilments: one just_fulfilled, one pass', /\btrue\b/.test(fulfil.first.out) && /\bfalse\b/.test(fulfil.second.out) && made === '1', JSON.stringify(fulfil))
 } finally {
   await must(`
-    DELETE FROM ticket_admissions WHERE event_id IN ('${ev}', '${evOpen}', '${evOpen2}');
+    DELETE FROM ticket_admissions WHERE event_id IN ('${ev}', '${evOpen}', '${evOpen2}', '${evRoom}');
+    DELETE FROM ticket_passes WHERE product_id IN (SELECT id FROM ticket_products WHERE event_id = '${evRoom}');
+    DELETE FROM ticket_products WHERE event_id = '${evRoom}';
+    DELETE FROM guest_registrations WHERE event_id = '${evRoom}';
     DELETE FROM ticket_passes WHERE id IN ('${passes.join("','")}') OR order_id = '${order}';
     DELETE FROM ticket_orders WHERE id = '${order}';
-    DELETE FROM calendar_events WHERE id IN ('${ev}', '${evOpen}', '${evOpen2}');`)
+    DELETE FROM calendar_events WHERE id IN ('${ev}', '${evOpen}', '${evOpen2}', '${evRoom}');`)
 }
 process.exit(failed ? 1 : 0)
