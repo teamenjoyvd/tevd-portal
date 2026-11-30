@@ -1,4 +1,5 @@
 import { auth } from '@clerk/nextjs/server'
+import { revokeRoleAdmission } from '@/lib/server/tickets/role-admission'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
 
@@ -126,7 +127,7 @@ export async function PATCH(
   if (status === 'cancelled') query.in('status', ['approved'])
 
   const { data, error } = await query
-    .select('id, role_label, profile_id, profile:profiles!profile_id(first_name, contact_email), event:calendar_events!event_id(title, start_time)')
+    .select('id, event_id, role_label, profile_id, profile:profiles!profile_id(first_name, contact_email), event:calendar_events!event_id(title, start_time)')
     .maybeSingle()
 
   if (error) {
@@ -138,6 +139,11 @@ export async function PATCH(
       { error: 'This request is no longer in a state that can be changed', code: 'state_changed' },
       { status: 409 },
     )
+  }
+
+  // 2612-DEV-926: a revoked role takes its place with it.
+  if (status === 'cancelled') {
+    await revokeRoleAdmission(supabase, { eventId: data.event_id, profileId: data.profile_id, actorId: ctx.profile.id })
   }
 
   const profileData = data.profile as { first_name: string | null; contact_email: string | null }
