@@ -207,6 +207,9 @@ export const adminContent = {
   // 2611-DEV-829: Needs attention.
   'admin.calendar.attention.title': { en: 'Needs attention', bg: 'Нуждае се от внимание' },
   'admin.calendar.attention.noEmail': { en: 'No email received:', bg: 'Без получен имейл:' },
+  'admin.calendar.attention.trackingDown': { en: 'Email delivery tracking isn\'t receiving events', bg: 'Проследяването на доставката на имейли не получава събития' },
+  'admin.calendar.attention.trackingDownHelp': { en: 'Until it does, people whose email can\'t be confirmed show "Email unknown", not "No email". Check the Resend webhook and RESEND_WEBHOOK_SECRET.', bg: 'Докато това не се оправи, хората без потвърден имейл се показват с „Имейл: неизвестно“, а не „Няма имейл“. Проверете уебхука в Resend и RESEND_WEBHOOK_SECRET.' },
+  'admin.calendar.attention.estimated': { en: 'Zoom gave no attendance report: minutes are estimated from join and leave times.', bg: 'Zoom не даде отчет за присъствието: минутите са изчислени приблизително по влизане и излизане.' },
   'admin.calendar.attention.zoomFailed': { en: 'Zoom failed:', bg: 'Неуспешен Zoom:' },
   'admin.calendar.attention.unfilledRoles': { en: 'Roles open:', bg: 'Свободни роли:' },
   'admin.calendar.attention.failed': {

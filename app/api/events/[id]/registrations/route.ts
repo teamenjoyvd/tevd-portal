@@ -41,6 +41,7 @@ function toRegistration(r: JourneyRow): EventRegistration {
     join_clicked_at: r.join_clicked_at,
     left_at: r.left_at,
     participated_minutes: r.participated_minutes,
+    participation_source: r.participation_source,
     attended_at: r.in_meeting_at,
     cancelled_at: r.cancelled_at,
     created_at: r.registered_at,

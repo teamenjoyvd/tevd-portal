@@ -2985,6 +2985,7 @@ export type Database = {
           old_role: Database["public"]["Enums"]["user_role"]
         }[]
       }
+      email_tracking_ok: { Args: never; Returns: boolean }
       enqueue_notification: {
         Args: {
           p_channel: Database["public"]["Enums"]["notification_channel"]
@@ -3067,6 +3068,7 @@ export type Database = {
           mode: string
           name: string
           participated_minutes: number
+          participation_source: string
           pass_id: string
           profile_id: string
           registered_at: string
@@ -3103,6 +3105,7 @@ export type Database = {
           mode: string
           name: string
           participated_minutes: number
+          participation_source: string
           pass_id: string
           profile_id: string
           registered_at: string

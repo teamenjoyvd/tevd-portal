@@ -49,6 +49,8 @@ export type EventRegistration = {
   join_clicked_at: string | null
   left_at: string | null
   participated_minutes: number | null
+  /** report = Zoom's report; webhook = estimated (2612-DEV-923). */
+  participation_source: 'report' | 'webhook' | null
   /** First in the meeting (Zoom join or door check-in). */
   attended_at: string | null
   cancelled_at: string | null

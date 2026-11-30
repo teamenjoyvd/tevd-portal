@@ -1013,7 +1013,7 @@ The owner wants one experience whether an event is free or paid.
 | 6 | Participated | online: total minutes from Zoom's post-event participants report reach the threshold; in person: a check-in |
 
 - **Side exits:** cancelled (by the person, an admin, or event cancellation), link revoked, email bounced, Zoom registration failed. An exit keeps the last stage reached, so a funnel never loses history.
-- **"No email received"** = a bounce, or no delivery 10 minutes after sending.
+- **"No email received"** = a bounce, or no delivery 10 minutes after sending. Amended 2612-DEV-923: the second half counts only while the Resend webhook is known to arrive; otherwise the exit is `email_unknown`.
 - **Participated** = at least 15 minutes in total, or half the event when it is shorter than 30 minutes.
 
 **3. Only deliberate actions and first-hand sources write a stage.**

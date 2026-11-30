@@ -25,7 +25,21 @@ export type RefundItem = {
 export type JourneyItem = { id: string; title: string; start_time: string; no_email: number; zoom_failed: number; unfilled_roles: number }
 /** 2612-DEV-917: a Zoom webinar nobody has linked or ignored yet; 'refused' says which Zoom setting blocks it. */
 export type ZoomItem = { webinar_id: string; topic: string; start_time: string | null; status: 'new' | 'refused'; reason: 'type' | 'registration' | 'approval' | null }
-export type EventAttention = { failed: FailedItem[]; restored: RestoredItem[]; refunds: RefundItem[]; journey: JourneyItem[]; zoom: ZoomItem[] }
+/** 2612-DEV-923: a session whose minutes were estimated because Zoom gave no participants report. */
+export type EstimatedItem = { id: string; title: string; start_time: string }
+export type EventAttention = {
+  failed: FailedItem[]
+  restored: RestoredItem[]
+  refunds: RefundItem[]
+  journey: JourneyItem[]
+  zoom: ZoomItem[]
+  estimated: EstimatedItem[]
+  /** 2612-DEV-923: false when the Resend webhook isn't arriving, so "no email" can't be trusted. */
+  email_tracking_ok: boolean
+}
+
+/** Estimated sessions stay listed for a week after they were settled. */
+export const ESTIMATED_BACK_MS = 7 * 24 * 60 * 60_000
 
 /** From three hours before now (still worth fixing) to two weeks ahead. */
 export const JOURNEY_BACK_MS = 3 * 60 * 60_000
@@ -44,14 +58,39 @@ export const OVERDUE_MS = 60 * 60_000
 
 /** The admin calendar's Needs attention list. Each item leaves once resolved. */
 export async function listEventAttention(supabase: ServiceClient, now = new Date()): Promise<EventAttention> {
-  const [failed, restored, refunds, journey, zoom] = await Promise.all([
+  const [failed, restored, refunds, journey, zoom, estimated, tracking] = await Promise.all([
     failedFinalisations(supabase, now),
     restoredAfterFinalisation(supabase),
     refundsOwed(supabase),
     journeyProblems(supabase, now),
     zoomWebinars(supabase, now),
+    estimatedSessions(supabase, now),
+    supabase.rpc('email_tracking_ok'),
   ])
-  return { failed, restored, refunds, journey, zoom }
+  if (tracking.error) throw tracking.error
+  return { failed, restored, refunds, journey, zoom, estimated, email_tracking_ok: tracking.data !== false }
+}
+
+/**
+ * Sessions settled in the last week whose minutes came from the webhook
+ * (first join to last leave) because Zoom refused or never produced its report.
+ */
+async function estimatedSessions(supabase: ServiceClient, now: Date): Promise<EstimatedItem[]> {
+  const { data: events, error } = await supabase
+    .from('calendar_events')
+    .select('id, title, start_time')
+    .gte('participation_settled_at', new Date(now.getTime() - ESTIMATED_BACK_MS).toISOString())
+    .order('start_time', { ascending: false })
+  if (error) throw error
+  if (!events || events.length === 0) return []
+  const { data: rows, error: rowsError } = await supabase
+    .from('ticket_admissions')
+    .select('event_id')
+    .in('event_id', events.map((e) => e.id))
+    .eq('participation_source', 'webhook')
+  if (rowsError) throw rowsError
+  const estimated = new Set((rows ?? []).map((r) => r.event_id))
+  return events.filter((e) => estimated.has(e.id)).map((e) => ({ id: e.id, title: e.title, start_time: e.start_time }))
 }
 
 /**

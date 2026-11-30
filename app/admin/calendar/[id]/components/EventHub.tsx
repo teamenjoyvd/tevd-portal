@@ -212,7 +212,9 @@ function PersonJourney({ r, queryKey }: { r: EventRegistration; queryKey: readon
       ? [{
           key: 'cal.reg.stage.participated' as TranslationKey,
           at: r.stage === 'participated' ? r.left_at ?? r.attended_at : null,
-          extra: r.participated_minutes !== null ? `${r.participated_minutes} ${t('admin.hub.minutes')}` : undefined,
+          extra: r.participated_minutes !== null
+            ? `${r.participated_minutes} ${t('admin.hub.minutes')}${r.participation_source !== null ? ` · ${t(r.participation_source === 'report' ? 'admin.hub.minutesReport' : 'admin.hub.minutesEstimated')}` : ''}`
+            : undefined,
         }]
       : []),
   ]

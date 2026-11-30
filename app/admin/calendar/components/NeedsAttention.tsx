@@ -43,7 +43,9 @@ export function NeedsAttention({ onImportZoom }: { onImportZoom?: (webinarId: st
   })
 
   const zoom = data?.zoom ?? []
-  if (!data || data.failed.length + data.restored.length + data.refunds.length + data.journey.length + zoom.length === 0) return null
+  const estimated = data?.estimated ?? []
+  const trackingDown = data?.email_tracking_ok === false
+  if (!data || (data.failed.length + data.restored.length + data.refunds.length + data.journey.length + zoom.length + estimated.length === 0 && !trackingDown)) return null
 
   const card = 'rounded-2xl border p-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4'
   const cardStyle = { borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }
@@ -55,6 +57,17 @@ export function NeedsAttention({ onImportZoom }: { onImportZoom?: (webinarId: st
       <h2 id="needs-attention" className="text-sm font-semibold" style={{ color: 'var(--status-alert-fg)' }}>
         {t('admin.calendar.attention.title')}
       </h2>
+
+      {trackingDown && (
+        <div data-testid="attention-email-tracking" className={card} style={cardStyle}>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)' }}>
+              {t('admin.calendar.attention.trackingDown')}
+            </p>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.attention.trackingDownHelp')}</p>
+          </div>
+        </div>
+      )}
 
       {data.failed.map((item) => (
         <div key={`failed-${item.id}`} className={card} style={cardStyle}>
@@ -101,6 +114,19 @@ export function NeedsAttention({ onImportZoom }: { onImportZoom?: (webinarId: st
                 item.unfilled_roles > 0 && `${t('admin.calendar.attention.unfilledRoles')} ${item.unfilled_roles}`,
               ].filter(Boolean).join(' · ')}
             </p>
+          </div>
+          <Link href={`/admin/calendar/${item.id}`} className={button} style={buttonStyle}>
+            {t('admin.hub.open')}
+          </Link>
+        </div>
+      ))}
+
+      {estimated.map((item) => (
+        <div key={`estimated-${item.id}`} data-testid="attention-estimated" className={card} style={cardStyle}>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)' }}>{item.title}</p>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{formatDateTime(item.start_time)}</p>
+            <p className="text-xs" style={{ color: 'var(--status-alert-fg)' }}>{t('admin.calendar.attention.estimated')}</p>
           </div>
           <Link href={`/admin/calendar/${item.id}`} className={button} style={buttonStyle}>
             {t('admin.hub.open')}
