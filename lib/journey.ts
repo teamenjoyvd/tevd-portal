@@ -71,3 +71,12 @@ export function needsNudge(row: Pick<JourneyRow, 'stage' | 'exit'>): boolean {
   if (isOut(row)) return false
   return row.stage === 'registered' || row.stage === 'email_received' || row.stage === 'clicked'
 }
+
+/** The My invites filter: 'nudge', 'cancelled', a stage, or an older status name. */
+export function matchesJourneyFilter(row: Pick<JourneyRow, 'stage' | 'exit'>, filter: string): boolean {
+  if (filter === '' || filter === 'all') return true
+  if (filter === 'nudge') return needsNudge(row)
+  if (filter === 'cancelled') return isOut(row)
+  if ((STAGES as readonly string[]).includes(filter)) return row.stage === filter && !isOut(row)
+  return legacyStatus(row) === filter
+}

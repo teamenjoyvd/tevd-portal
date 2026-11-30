@@ -1,6 +1,6 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js'
 import { guestStatus } from '@/lib/invites'
-import type { Exit, JourneyRow, Stage } from '@/lib/journey'
+import { matchesJourneyFilter, type Exit, type JourneyRow, type Stage } from '@/lib/journey'
 
 export interface EventShareFilters {
   eventId?: string | null
@@ -102,7 +102,7 @@ export async function fetchEventShares(
   const result = links.map((link) => ({
     ...link,
     guests: (byLink.get(link.id) ?? []).filter(
-      (g) => (!filters.status || g.status === filters.status) && (!q || g.name.toLowerCase().includes(q)),
+      (g) => matchesJourneyFilter(g, filters.status ?? 'all') && (!q || g.name.toLowerCase().includes(q)),
     ),
   }))
 

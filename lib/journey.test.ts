@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { funnel, legacyStatus, needsNudge, type Exit, type Stage } from './journey'
+import { funnel, legacyStatus, matchesJourneyFilter, needsNudge, type Exit, type Stage } from './journey'
 
 const s = (stage: Stage, exit: Exit | null = null) => legacyStatus({ stage, exit })
 
@@ -38,5 +38,17 @@ describe('funnel and needsNudge', () => {
   })
   it('nudges only people stuck before the meeting', () => {
     expect(rows.map(needsNudge)).toEqual([true, true, true, false, false, false])
+  })
+})
+
+describe('matchesJourneyFilter', () => {
+  const r = (stage: Stage, exit: Exit | null = null) => ({ stage, exit })
+  it('matches stages, cancelled, nudge and the older statuses', () => {
+    expect(matchesJourneyFilter(r('clicked'), 'clicked')).toBe(true)
+    expect(matchesJourneyFilter(r('clicked', 'cancelled'), 'clicked')).toBe(false)
+    expect(matchesJourneyFilter(r('registered', 'revoked'), 'cancelled')).toBe(true)
+    expect(matchesJourneyFilter(r('email_received'), 'nudge')).toBe(true)
+    expect(matchesJourneyFilter(r('participated'), 'attended')).toBe(true)
+    expect(matchesJourneyFilter(r('participated'), 'all')).toBe(true)
   })
 })
