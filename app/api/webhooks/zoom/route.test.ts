@@ -5,6 +5,10 @@ type Row = { zoom_ref: string; status: string; attended_online_at: string | null
 let row: Row
 let failWrites = false
 const writes = vi.fn()
+const arrivals = vi.fn()
+const afters: (() => unknown)[] = []
+vi.mock('next/server', () => ({ after: (f: () => unknown) => afters.push(f) }))
+vi.mock('@/lib/server/tickets/sharer', () => ({ notifyArrived: (_db: unknown, rows: unknown) => arrivals(rows) }))
 
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
@@ -15,12 +19,14 @@ vi.mock('@/lib/supabase/service', () => ({
           eq: (c: keyof Row, v: unknown) => (filters.push((r) => r[c] === v), query),
           is: (c: keyof Row, v: unknown) => (filters.push((r) => r[c] === v), query),
           lte: (c: keyof Row, v: string) => (filters.push((r) => r[c] !== null && String(r[c]) <= v), query),
+          select: () => query,
           then: (resolve: (v: unknown) => void) => {
-            if (!failWrites && filters.every((f) => f(row))) {
+            const hit = !failWrites && filters.every((f) => f(row))
+            if (hit) {
               writes(patch)
               Object.assign(row, patch)
             }
-            resolve({ error: failWrites ? { message: 'down' } : null })
+            resolve({ data: hit ? [{ share_link_id: 'link-1', pass_id: 'pass-1', attendee_name: 'Ann' }] : [], error: failWrites ? { message: 'down' } : null })
           },
         }
         return query
@@ -49,6 +55,8 @@ const joined = (join_time: string) => participant('webinar.participant_joined', 
 const left = (leave_time: string) => participant('webinar.participant_left', { leave_time })
 
 beforeEach(() => {
+  arrivals.mockReset()
+  afters.length = 0
   vi.stubEnv('ZOOM_WEBHOOK_SECRET_TOKEN', SECRET)
   row = { zoom_ref: 'r1', status: 'active', attended_online_at: null, zoom_left_at: null }
   failWrites = false
@@ -83,6 +91,15 @@ describe('POST /api/webhooks/zoom', () => {
     await send(joined('2026-11-24T18:00:00Z'))
     expect(row.attended_online_at).toBe('2026-11-24T18:00:00.000Z')
     expect(writes).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the sharer on the first join only (2611-DEV-893)', async () => {
+    await send(joined('2026-11-24T18:00:00Z'))
+    await send(left('2026-11-24T18:10:00Z'))
+    await send(joined('2026-11-24T18:11:00Z'))
+    for (const f of afters.splice(0)) await f()
+    expect(arrivals).toHaveBeenCalledTimes(1)
+    expect(arrivals).toHaveBeenCalledWith([{ share_link_id: 'link-1', pass_id: 'pass-1', attendee_name: 'Ann' }])
   })
 
   it('records leaving, and coming back clears it', async () => {

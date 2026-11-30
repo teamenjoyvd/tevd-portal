@@ -2,6 +2,7 @@ import type Stripe from 'stripe'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { ticketErrorCode } from './errors'
 import { withFreshCodeList, type TicketPass } from './passes'
+import { creditOrderShare, notifyArrived } from './sharer'
 
 type Deps = {
   supabase: ReturnType<typeof createServiceClient>
@@ -67,6 +68,11 @@ export async function fulfillOrder({ supabase, stripe, sendEmail }: Deps, sessio
       console.error('[tickets] pass email failed', pass.id, err instanceof Error ? err.name : 'error')
     }
   }
+  // ADR-022: the first fulfilment is the registration; a door purchase is also the arrival.
+  if (data.just_fulfilled) {
+    await creditOrderShare(supabase, order.id)
+    if (data.door_admission_id !== null) await notifyDoorArrival(supabase, data.door_admission_id)
+  }
   return {
     status: 'fulfilled',
     pass: data.pass,
@@ -76,4 +82,11 @@ export async function fulfillOrder({ supabase, stripe, sendEmail }: Deps, sessio
     doorAdmitted: data.door_admission_id !== null,
     doorError: data.door_error,
   }
+}
+
+/** A door purchase admits the buyer tonight: that is their arrival. Never throws. */
+async function notifyDoorArrival(supabase: Deps['supabase'], admissionId: string) {
+  const { data, error } = await supabase.from('ticket_admissions').select('share_link_id, pass_id, attendee_name').eq('id', admissionId).maybeSingle()
+  if (error) console.error('[tickets] door arrival notice', error.code ?? 'error')
+  else if (data !== null) await notifyArrived(supabase, [data])
 }

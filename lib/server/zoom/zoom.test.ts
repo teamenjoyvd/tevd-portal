@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRegistrant, deleteRegistrant, getWebinar, listUpcomingWebinars, resetTokenCache, ZoomError } from './client'
+import { createRegistrant, deleteRegistrant, getWebinar, listParticipantReport, listPastInstances, listUpcomingWebinars, resetTokenCache, ZoomError } from './client'
 import { createZoomPort, splitName } from './port'
 import { importAllSeries, importSeries, isoWeek } from './sessions'
 
@@ -459,4 +459,32 @@ describe('isoWeek', () => {
     // Sunday 22:30 UTC is already Monday in Sofia.
     ['2026-11-22T22:30:00Z', 48],
   ])('%s is week %i', (iso, week) => expect(isoWeek(iso)).toBe(week))
+})
+
+describe('after a session (2611-DEV-890)', () => {
+  it('lists past instances of an allow-listed webinar only', async () => {
+    answer(() => json(200, { webinars: [{ uuid: 'u1==', start_time: '2026-12-01T17:00:00Z' }] }))
+    expect(await listPastInstances(EVENT)).toEqual([{ uuid: 'u1==', start_time: '2026-12-01T17:00:00Z' }])
+    expect(apiCalls()[0][0]).toBe(`https://api.zoom.us/v2/past_webinars/${EVENT}/instances`)
+    await expect(listPastInstances('55555555555')).rejects.toMatchObject({ status: 403 })
+  })
+
+  it('reads every page of the report, encoding the UUID twice when Zoom needs it', async () => {
+    answer(
+      () => json(200, { participants: [{ registrant_id: 'r1', duration: 60 }], next_page_token: 'p2' }),
+      () => json(200, { participants: [{ user_email: 'a@example.com', duration: 30 }], next_page_token: '' }),
+    )
+    expect(await listParticipantReport(EVENT, '/ab//c==')).toEqual([
+      { registrant_id: 'r1', duration: 60 },
+      { user_email: 'a@example.com', duration: 30 },
+    ])
+    const [first, second] = apiCalls().map(([url]) => url)
+    expect(first).toContain('/report/webinars/%252Fab%252F%252Fc%253D%253D/participants?page_size=300')
+    expect(second).toContain('next_page_token=p2')
+  })
+
+  it('says a missing report scope is permanent', async () => {
+    answer(() => json(400, { code: 4711, message: 'Invalid access token, does not contain scopes' }))
+    await expect(listParticipantReport(EVENT, 'u1')).rejects.toMatchObject({ kind: 'permanent', status: 400 })
+  })
 })
