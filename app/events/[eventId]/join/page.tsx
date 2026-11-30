@@ -29,47 +29,18 @@ function InvalidState({ eventId, reason, lang }: { eventId: string; reason: 'mis
     ? t('cal.eventCancelled', lang)
     : t('event.join.linkInvalid', lang)
 
+  // One responsive tree (2611-DEV-892), not a desktop and a mobile copy.
   return (
-    <>
-      {/* Desktop */}
-      <div
-        className="hidden md:flex min-h-screen items-center justify-center px-6"
-        style={{ backgroundColor: 'var(--bg-global)' }}
-      >
-        <div className="w-full max-w-sm text-center">
-          <p className="text-xs font-bold tracking-widest uppercase mb-6" style={{ color: 'var(--status-alert-fg)' }}>
-            {t('event.join.brandName', lang)}
-          </p>
-          <div
-            className="rounded-2xl border px-8 py-10"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
-          >
-            <p className="font-semibold text-base mb-2" style={{ color: 'var(--text-primary)' }}>{message}</p>
-            <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>
-              {t('event.join.registerAgainDesc', lang)}
-            </p>
-            <Link
-              href={`/events/${eventId}/register`}
-              className="inline-block w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent text-center hover:opacity-80 transition-opacity"
-              style={{ backgroundColor: 'var(--brand-forest)' }}
-            >
-              {t('event.join.registerAgain', lang)}
-            </Link>
-            {reason === 'expired' && <ResendLinkForm eventId={eventId} />}
-          </div>
-        </div>
-      </div>
-
-      {/* Mobile */}
-      <div
-        className="md:hidden min-h-screen px-5 pt-12 pb-8"
-        style={{ backgroundColor: 'var(--bg-global)' }}
-      >
-        <p className="text-xs font-bold tracking-widest uppercase mb-8" style={{ color: 'var(--status-alert-fg)' }}>
+    <div
+      className="min-h-screen px-5 pt-12 pb-8 md:flex md:items-center md:justify-center md:px-6 md:py-0"
+      style={{ backgroundColor: 'var(--bg-global)' }}
+    >
+      <div className="w-full md:max-w-sm md:text-center">
+        <p className="text-xs font-bold tracking-widest uppercase mb-8 md:mb-6" style={{ color: 'var(--status-alert-fg)' }}>
           {t('event.join.brandName', lang)}
         </p>
         <div
-          className="rounded-2xl border px-5 py-8 text-center"
+          className="rounded-2xl border px-5 py-8 md:px-8 md:py-10 text-center"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
         >
           <p className="font-semibold text-base mb-2" style={{ color: 'var(--text-primary)' }}>{message}</p>
@@ -78,7 +49,7 @@ function InvalidState({ eventId, reason, lang }: { eventId: string; reason: 'mis
           </p>
           <Link
             href={`/events/${eventId}/register`}
-            className="block w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent text-center active:opacity-70"
+            className="block w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent text-center hover:opacity-80 active:opacity-70 transition-opacity"
             style={{ backgroundColor: 'var(--brand-forest)', minHeight: 44 }}
           >
             {t('event.join.registerAgain', lang)}
@@ -86,7 +57,7 @@ function InvalidState({ eventId, reason, lang }: { eventId: string; reason: 'mis
           {reason === 'expired' && <ResendLinkForm eventId={eventId} />}
         </div>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -210,76 +181,36 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
     endTime:    event?.end_time    ?? '',
   }
 
+  // One responsive tree (2611-DEV-892): a desktop and a mobile copy rendered
+  // the Join button, and every line of copy, twice.
   return (
-    <>
-      {/* -- Desktop ----------------------------------------------------------- */}
-      <div
-        className="hidden md:flex min-h-screen items-center justify-center px-6"
-        style={{ backgroundColor: 'var(--bg-global)' }}
-      >
-        <div className="w-full max-w-sm">
-          <p className="text-xs font-bold tracking-widest uppercase mb-6 text-center" style={{ color: 'var(--status-alert-fg)' }}>
-            {t('event.join.brandName', lang)}
-          </p>
-          <div
-            className="rounded-2xl border px-8 py-10"
-            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
-          >
-            <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>{t('event.join.youreJoining', lang)}</p>
-            <h1 className="font-display text-xl font-semibold mb-6" style={{ color: 'var(--text-primary)' }}>
-              {event?.title}
-            </h1>
-            <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
-              {t('event.join.hiClick', lang).replace('{name}', registrantName)}
-            </p>
-            {meetingUrl ? (
-              <GuestJoinLink
-                eventId={eventId}
-                token={token}
-                href={meetingUrl}
-                className="flex items-center justify-center w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent hover:opacity-80 transition-opacity"
-                style={{ backgroundColor: 'var(--brand-forest)', minHeight: 44 }}
-              >
-                {t('event.join.joinMeeting', lang)}
-              </GuestJoinLink>
-            ) : (
-              <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }}>
-                {t('event.join.noMeetingLink', lang)}
-              </p>
-            )}
-            <JoinActions {...actionProps} />
-            {/* Guest self-service cancel is token-driven. A member cancels from
-                the calendar popup instead, so this is omitted on that branch. */}
-            {token !== undefined && <CancelActions token={token} />}
-          </div>
-        </div>
-      </div>
-
-      {/* -- Mobile ------------------------------------------------------------ */}
-      <div
-        className="md:hidden min-h-screen px-5 pt-12 pb-8"
-        style={{ backgroundColor: 'var(--bg-global)' }}
-      >
-        <p className="text-xs font-bold tracking-widest uppercase mb-8" style={{ color: 'var(--status-alert-fg)' }}>
+    <div
+      className="min-h-screen px-5 pt-12 pb-8 md:flex md:items-center md:justify-center md:px-6 md:py-0"
+      style={{ backgroundColor: 'var(--bg-global)' }}
+    >
+      <div className="w-full md:max-w-sm">
+        <p className="text-xs font-bold tracking-widest uppercase mb-8 md:mb-6 md:text-center" style={{ color: 'var(--status-alert-fg)' }}>
           {t('event.join.brandName', lang)}
         </p>
         <div
-          className="rounded-2xl border px-5 py-8"
+          className="rounded-2xl border px-5 py-8 md:px-8 md:py-10"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
         >
           <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>{t('event.join.youreJoining', lang)}</p>
-          <h1 className="font-display text-xl font-semibold mb-5" style={{ color: 'var(--text-primary)' }}>
+          <h1 className="font-display text-xl font-semibold mb-5 md:mb-6" style={{ color: 'var(--text-primary)' }}>
             {event?.title}
           </h1>
-          <p className="text-sm mb-5" style={{ color: 'var(--text-secondary)' }}>
-            {t('event.join.hiTap', lang).replace('{name}', registrantName)}
+          <p className="text-sm mb-5 md:mb-4" style={{ color: 'var(--text-secondary)' }}>
+            {/* Touch screens tap, pointers click: only the wording differs. */}
+            <span className="md:hidden">{t('event.join.hiTap', lang).replace('{name}', registrantName)}</span>
+            <span className="hidden md:inline">{t('event.join.hiClick', lang).replace('{name}', registrantName)}</span>
           </p>
           {meetingUrl ? (
             <GuestJoinLink
               eventId={eventId}
               token={token}
               href={meetingUrl}
-              className="flex items-center justify-center w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent active:opacity-70"
+              className="flex items-center justify-center w-full rounded-xl py-3.5 text-sm font-semibold text-on-accent hover:opacity-80 active:opacity-70 transition-opacity"
               style={{ backgroundColor: 'var(--brand-forest)', minHeight: 44 }}
             >
               {t('event.join.joinMeeting', lang)}
@@ -290,9 +221,11 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
             </p>
           )}
           <JoinActions {...actionProps} />
+          {/* Guest self-service cancel is token-driven. A member cancels from
+              the calendar popup instead, so this is omitted on that branch. */}
           {token !== undefined && <CancelActions token={token} />}
         </div>
       </div>
-    </>
+    </div>
   )
 }
