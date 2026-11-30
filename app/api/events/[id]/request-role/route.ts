@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerProfile } from '@/lib/supabase/guards'
 import { isRoleWindowClosed } from '@/lib/events/role-cutoff'
+import { alertAdminsRoleGivenUp } from '@/lib/server/role-give-up'
 
 /**
  * Machine-readable failure discriminants (2608-DEV-749), mirroring the
@@ -184,6 +185,7 @@ export async function POST(
 
 /**
  * Member self-withdraw — for pending AND approved rows since 2608-DEV-749.
+ * Giving up an approved role alerts the admins (2611-DEV-877).
  *
  * The hard DELETE is gone: cancelling is a soft status move, which is what makes
  * the audit trail and the revive branch above coherent. It is also what stopped
@@ -208,20 +210,31 @@ export async function DELETE(
   const closed = await guardRoleWindow(supabase, event_id, profile.role, 'withdraw')
   if (closed) return closed
 
-  // One conditional UPDATE, no read-then-write: the `.in('status', ...)` is the
-  // precondition, evaluated at write time. Uniform for pending and approved.
-  const { data, error } = await supabase
+  // Two conditional UPDATEs, no read-then-write: each `.eq('status', ...)` is a
+  // precondition evaluated at write time. Pending first, then approved, so the
+  // route knows which it cancelled (2611-DEV-877) and an admin can be told when
+  // a held role reopens. The only race left is an admin revoking an approved
+  // role between the two, which answers nothing_to_cancel: true, it is gone.
+  const stamp = {
+    status: 'cancelled' as const,
+    cancelled_at: new Date().toISOString(),
+    cancelled_by: profile.id,
+  }
+  const cancel = (from: 'pending' | 'approved') => supabase
     .from('event_role_requests')
-    .update({
-      status: 'cancelled',
-      cancelled_at: new Date().toISOString(),
-      cancelled_by: profile.id,
-    })
+    .update(stamp)
     .eq('event_id', event_id)
     .eq('profile_id', profile.id)
-    .in('status', ['pending', 'approved'])
-    .select('id, status')
+    .eq('status', from)
+    .select('id, role_label')
     .maybeSingle()
+
+  let { data, error } = await cancel('pending')
+  let gaveUp = false
+  if (!error && !data) {
+    ;({ data, error } = await cancel('approved'))
+    gaveUp = data !== null
+  }
 
   if (error) {
     console.error('[request-role] cancel update failed:', error)
@@ -233,6 +246,9 @@ export async function DELETE(
       { status: 404 },
     )
   }
+
+  // A held role reopened: tell the admins. Never fails the cancel.
+  if (gaveUp) await alertAdminsRoleGivenUp(supabase, { eventId: event_id, profileId: profile.id, roleLabel: data.role_label })
 
   return Response.json({ cancelled: true, id: data.id })
 }
