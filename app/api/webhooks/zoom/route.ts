@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from 'crypto'
 import { z } from 'zod'
+import { after } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { notifyArrived } from '@/lib/server/tickets/sharer'
 
 const MAX_SKEW_S = 300
 
@@ -72,6 +74,7 @@ export async function POST(req: Request) {
       .update({ attended_online_at: joinedAt })
       .eq('zoom_ref', ref)
       .is('attended_online_at', null)
+      .select('share_link_id, pass_id, attendee_name')
     // Back inside: an earlier departure no longer counts towards the grace period.
     const back = await supabase
       .from('ticket_admissions')
@@ -79,6 +82,9 @@ export async function POST(req: Request) {
       .eq('zoom_ref', ref)
       .lte('zoom_left_at', joinedAt)
     if (first.error || back.error) return Response.json({ error: 'Retry' }, { status: 500 })
+    // Only the first join stamps a row, so the sharer hears once (ADR-022).
+    const arrived = first.data ?? []
+    if (arrived.length > 0) after(() => notifyArrived(supabase, arrived))
   } else {
     const leftAt = validTime(leave_time)
     if (leftAt === null) return Response.json({ ok: true })
