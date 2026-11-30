@@ -23,7 +23,9 @@ export type RefundItem = {
  * the meeting, or whose roles are not all filled. Links to the event hub.
  */
 export type JourneyItem = { id: string; title: string; start_time: string; no_email: number; zoom_failed: number; unfilled_roles: number }
-export type EventAttention = { failed: FailedItem[]; restored: RestoredItem[]; refunds: RefundItem[]; journey: JourneyItem[] }
+/** 2612-DEV-917: a Zoom webinar nobody has linked or ignored yet; 'refused' says which Zoom setting blocks it. */
+export type ZoomItem = { webinar_id: string; topic: string; start_time: string | null; status: 'new' | 'refused'; reason: 'type' | 'registration' | 'approval' | null }
+export type EventAttention = { failed: FailedItem[]; restored: RestoredItem[]; refunds: RefundItem[]; journey: JourneyItem[]; zoom: ZoomItem[] }
 
 /** From three hours before now (still worth fixing) to two weeks ahead. */
 export const JOURNEY_BACK_MS = 3 * 60 * 60_000
@@ -42,13 +44,35 @@ export const OVERDUE_MS = 60 * 60_000
 
 /** The admin calendar's Needs attention list. Each item leaves once resolved. */
 export async function listEventAttention(supabase: ServiceClient, now = new Date()): Promise<EventAttention> {
-  const [failed, restored, refunds, journey] = await Promise.all([
+  const [failed, restored, refunds, journey, zoom] = await Promise.all([
     failedFinalisations(supabase, now),
     restoredAfterFinalisation(supabase),
     refundsOwed(supabase),
     journeyProblems(supabase, now),
+    zoomWebinars(supabase, now),
   ])
-  return { failed, restored, refunds, journey }
+  return { failed, restored, refunds, journey, zoom }
+}
+
+/**
+ * Webinars discovery found that still need a decision. Read from the table the
+ * job fills; never calls Zoom here. One that started over a day ago drops off.
+ */
+async function zoomWebinars(supabase: ServiceClient, now: Date): Promise<ZoomItem[]> {
+  const { data, error } = await supabase
+    .from('zoom_webinar_discoveries')
+    .select('webinar_id, topic, start_time, status, reason')
+    .in('status', ['new', 'refused'])
+    .or(`start_time.is.null,start_time.gte.${new Date(now.getTime() - 86_400_000).toISOString()}`)
+    .order('start_time', { ascending: true, nullsFirst: false })
+  if (error) throw error
+  return (data ?? []).map((r) => ({
+    webinar_id: r.webinar_id,
+    topic: r.topic,
+    start_time: r.start_time,
+    status: r.status as ZoomItem['status'],
+    reason: r.reason as ZoomItem['reason'],
+  }))
 }
 
 async function journeyProblems(supabase: ServiceClient, now: Date): Promise<JourneyItem[]> {

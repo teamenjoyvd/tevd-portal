@@ -5,15 +5,22 @@ import Link from 'next/link'
 import { apiClient } from '@/lib/apiClient'
 import { formatCurrency, formatDateTime } from '@/lib/format'
 import { useLanguage } from '@/lib/hooks/useLanguage'
-import type { EventAttention } from '@/lib/server/event-attention'
+import type { EventAttention, ZoomItem } from '@/lib/server/event-attention'
+import type { TranslationKey } from '@/lib/i18n'
 
-const KEY = ['admin-calendar-attention']
+export const ATTENTION_KEY = ['admin-calendar-attention']
+const KEY = ATTENTION_KEY
+const REASON_KEYS = {
+  type: 'admin.zoom.discovery.reason.type',
+  registration: 'admin.zoom.discovery.reason.registration',
+  approval: 'admin.zoom.discovery.reason.approval',
+} as const satisfies Record<NonNullable<ZoomItem['reason']>, TranslationKey>
 
 /**
  * 2611-DEV-829: what the cancellation flow cannot finish on its own. Shown
  * only when something needs a person; each item leaves once resolved.
  */
-export function NeedsAttention() {
+export function NeedsAttention({ onImportZoom }: { onImportZoom?: (webinarId: string) => void } = {}) {
   const { t } = useLanguage()
   const qc = useQueryClient()
   const { data } = useQuery<EventAttention>({
@@ -29,7 +36,14 @@ export function NeedsAttention() {
     },
   })
 
-  if (!data || data.failed.length + data.restored.length + data.refunds.length + data.journey.length === 0) return null
+  const ignore = useMutation({
+    mutationFn: (webinarId: string) =>
+      apiClient('/api/admin/zoom/discoveries', { method: 'POST', body: JSON.stringify({ action: 'ignore', webinar_id: webinarId }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
+  })
+
+  const zoom = data?.zoom ?? []
+  if (!data || data.failed.length + data.restored.length + data.refunds.length + data.journey.length + zoom.length === 0) return null
 
   const card = 'rounded-2xl border p-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4'
   const cardStyle = { borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }
@@ -91,6 +105,32 @@ export function NeedsAttention() {
           <Link href={`/admin/calendar/${item.id}`} className={button} style={buttonStyle}>
             {t('admin.hub.open')}
           </Link>
+        </div>
+      ))}
+
+      {zoom.map((item) => (
+        <div key={`zoom-${item.webinar_id}`} data-testid="attention-zoom" className={card} style={cardStyle}>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)' }}>{item.topic}</p>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              {t(item.status === 'new' ? 'admin.zoom.discovery.new' : 'admin.zoom.discovery.refused')} ·{' '}
+              {item.start_time ? formatDateTime(item.start_time) : t('admin.zoom.discovery.noDate')}
+            </p>
+            {item.reason && (
+              <p className="text-xs" style={{ color: 'var(--status-alert-fg)' }}>{t(REASON_KEYS[item.reason])}</p>
+            )}
+          </div>
+          <div className="flex gap-2 self-start flex-shrink-0">
+            {item.status === 'new' && onImportZoom && (
+              <button className={button} style={buttonStyle} onClick={() => onImportZoom(item.webinar_id)}>
+                {t('admin.zoom.discovery.import')}
+              </button>
+            )}
+            <button className={button} style={buttonStyle} disabled={ignore.isPending}
+              onClick={() => ignore.mutate(item.webinar_id)}>
+              {t('admin.zoom.discovery.ignore')}
+            </button>
+          </div>
         </div>
       ))}
 

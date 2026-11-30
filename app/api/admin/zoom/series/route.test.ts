@@ -7,6 +7,8 @@ let role = 'admin'
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: () => mockAuth() }))
 vi.mock('@/lib/server/zoom/sessions', () => ({ importSeries: (...args: unknown[]) => mockImport(...args) }))
+const mockMarkImported = vi.fn(async (..._args: unknown[]) => {})
+vi.mock('@/lib/server/zoom/discovery', () => ({ markImported: (...args: unknown[]) => mockMarkImported(...args) }))
 vi.mock('@/lib/server/zoom/client', async (original) => ({
   ...(await original<typeof import('@/lib/server/zoom/client')>()),
   listUpcomingWebinars: () => mockList(),
@@ -42,6 +44,7 @@ beforeEach(() => {
   role = 'admin'
   mockAuth.mockReset().mockResolvedValue({ userId: 'u1' })
   mockImport.mockReset().mockResolvedValue({ ok: true, created: 1, updated: 0, future: 1, vanished: [] })
+  mockMarkImported.mockReset().mockResolvedValue(undefined)
   mockList.mockReset().mockResolvedValue([
     { id: '12345678901', topic: 'Tuesday training', type: 9, start_time: '2026-12-01T17:00:00Z' },
     { id: '22222222222', topic: 'Night', type: 5, start_time: '2026-12-05T17:00:00Z' },
@@ -111,6 +114,13 @@ describe('/api/admin/zoom/series', () => {
   it('links, with spaces removed from the id', async () => {
     expect((await post(valid)).status).toBe(200)
     expect(mockImport).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventRef: '12345678901', seriesKey: 'tuesday' }))
+    // 2612-DEV-917: it leaves Needs attention straight away.
+    expect(mockMarkImported).toHaveBeenCalledWith(expect.anything(), '12345678901')
+  })
+
+  it('still links when marking the discovery imported fails', async () => {
+    mockMarkImported.mockRejectedValueOnce(new Error('db down'))
+    expect((await post(valid)).status).toBe(200)
   })
 
   it('links a one-off with no series, and a new series key', async () => {
@@ -125,6 +135,7 @@ describe('/api/admin/zoom/series', () => {
     const res = await post(valid)
     expect(res.status).toBe(409)
     expect(await res.json()).toMatchObject({ code: 'wrong_settings' })
+    expect(mockMarkImported).not.toHaveBeenCalled()
   })
 
   it.each([[403, 'not_allowed'], [404, 'not_found'], [500, 'zoom_error']])('maps Zoom %i to %s', async (status, code) => {

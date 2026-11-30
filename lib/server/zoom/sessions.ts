@@ -4,15 +4,12 @@ import { ALL_ROLES } from '@/lib/roles'
 import { toSofiaLocalInput } from '@/lib/format'
 import { getWebinar, ZoomError, type ZoomWebinar } from './client'
 import { sameZoomSession, uniqueMatch } from './session-match'
+import { discoverWebinars } from './discovery'
+import { ONE_OFF, RECURRING_FIXED, refusalReason } from './refusal'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 type EventInsert = Database['public']['Tables']['calendar_events']['Insert']
 type GoogleCandidate = { id: string; title: string; start_time: string; meeting_url: string | null; description: string | null; location: string | null }
-
-/** 2611-DEV-859: a one-off webinar, one session. */
-const ONE_OFF = 5
-/** A recurring webinar with fixed times. Recurring with no fixed time (6) has no sessions to import. */
-const RECURRING_FIXED = 9
 
 /** ADR-020: what a linked webinar costs until an admin says otherwise. */
 export const DEFAULT_PRICE_CENTS = 500
@@ -78,12 +75,10 @@ const sameInstant = (a: string, b: string) => Date.parse(a) === Date.parse(b)
  */
 export async function importSeries(supabase: ServiceClient, input: SeriesConfig): Promise<ImportResult> {
   const webinar = await getWebinar(input.eventRef)
-  if (webinar.type !== RECURRING_FIXED && webinar.type !== ONE_OFF) return { ok: false, code: 'not_recurring' }
+  const refused = refusalReason(webinar)
+  if (refused === 'type') return { ok: false, code: 'not_recurring' }
+  if (refused !== null) return { ok: false, code: 'wrong_settings' }
   const recurring = webinar.type === RECURRING_FIXED
-  // Registration on, approved by us (each session separately for a recurring one).
-  if ((recurring && webinar.settings.registration_type !== 2) || webinar.settings.approval_type !== 1) {
-    return { ok: false, code: 'wrong_settings' }
-  }
   if (recurring && input.seriesKey === null) return { ok: false, code: 'needs_series' }
   const config = recurring ? input : { ...input, seriesKey: null }
   const title = webinar.topic
@@ -295,6 +290,14 @@ export async function importAllSeries(supabase: ServiceClient): Promise<{ series
       console.error('[zoom] import failed', name, err instanceof Error ? err.name : 'error')
       messages.push(`${name}: the Zoom import failed${err instanceof ZoomError ? ` (${err.status})` : ''}.`)
     }
+  }
+
+  // 2612-DEV-917: webinars nobody has linked yet. A failure here never stops the import.
+  try {
+    const found = await discoverWebinars(supabase)
+    if (found.firstSeen > 0) messages.push(`${found.firstSeen} new Zoom webinar(s) found; import or ignore them under Needs attention.`)
+  } catch (err) {
+    console.error('[zoom] discovery failed', err instanceof Error ? err.name : 'error')
   }
 
   if (messages.length > 0) {

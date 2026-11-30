@@ -23,6 +23,12 @@ function table(name: string) {
     gt: (c: string, v: number) => (filters.push((r) => Number(r[c]) > v), q),
     gte: (c: string, v: string) => (filters.push((r) => String(r[c]) >= v), q),
     lte: (c: string, v: string) => (filters.push((r) => String(r[c]) <= v), q),
+    // Only the Zoom list uses or(): "start_time.is.null,start_time.gte.<iso>".
+    or: (expr: string) => {
+      const since = expr.split('start_time.gte.')[1]
+      filters.push((r) => r.start_time == null || String(r.start_time) >= since)
+      return q
+    },
     update: (p: Row) => ((patch = p), q),
     maybeSingle: () => ((single = true), q),
     single: () => ((single = true), q),
@@ -71,6 +77,7 @@ beforeEach(() => {
     ticket_orders: [],
     event_role_slots: [],
     event_role_requests: [],
+    zoom_webinar_discoveries: [],
   }
   journey = {}
 })
@@ -81,7 +88,7 @@ describe('Needs attention', () => {
       { id: E1, title: 'Fresh', start_time: ago(-60), cancelled_at: ago(5), cancel_finalised_at: null },
       { id: E2, title: 'Done', start_time: ago(-60), cancelled_at: ago(120), cancel_finalised_at: ago(100) },
     ]
-    expect(await list()).toEqual({ failed: [], restored: [], refunds: [], journey: [] })
+    expect(await list()).toEqual({ failed: [], restored: [], refunds: [], journey: [], zoom: [] })
   })
 
   it('lists a finalisation that gave up on an address, with why, and Retry starts it over', async () => {
@@ -189,5 +196,21 @@ describe('Needs attention', () => {
     expect((await list()).journey).toEqual([
       { id: E1, title: 'Tomorrow', start_time: db.calendar_events[0].start_time, no_email: 0, zoom_failed: 0, unfilled_roles: 1 },
     ])
+  })
+})
+
+describe('Needs attention: Zoom webinars (2612-DEV-917)', () => {
+  it('lists new and refused webinars, not ignored, imported or long past ones', async () => {
+    db.zoom_webinar_discoveries = [
+      { webinar_id: '111111111', topic: 'New one', start_time: ago(-600), status: 'new', reason: null },
+      { webinar_id: '222222222', topic: 'Auto approve', start_time: ago(-600), status: 'refused', reason: 'approval' },
+      { webinar_id: '333333333', topic: 'Not for us', start_time: ago(-600), status: 'ignored', reason: null },
+      { webinar_id: '444444444', topic: 'Linked', start_time: ago(-600), status: 'imported', reason: null },
+      { webinar_id: '555555555', topic: 'Long gone', start_time: ago(3 * 24 * 60), status: 'new', reason: null },
+      { webinar_id: '666666666', topic: 'No date', start_time: null, status: 'new', reason: null },
+    ]
+    const { zoom } = await list()
+    expect(zoom.map((z: { webinar_id: string }) => z.webinar_id).sort()).toEqual(['111111111', '222222222', '666666666'])
+    expect(zoom.find((z: { webinar_id: string }) => z.webinar_id === '222222222')).toMatchObject({ status: 'refused', reason: 'approval' })
   })
 })
