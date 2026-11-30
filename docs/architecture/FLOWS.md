@@ -150,7 +150,7 @@ stateDiagram-v2
 | Stage | Target source | Today |
 |---|---|---|
 | Link sent | `event_share_links` (per link) | Same. Despite its name, `click_count` counts registrations through the link (guest form, free ticket, paid order), not opens |
-| Registered | the admission | `guest_registrations` or `ticket_admissions`, depending on the event; `event_journey` reads both (2611-DEV-896) |
+| Registered | the admission | `ticket_admissions` for every new registration (2612-DEV-926); `event_journey` still reads old `guest_registrations` rows too (2611-DEV-896) |
 | Email received | `notification_delivery_log.delivered_at` from the Resend webhook | Unknown: only sent or failed is logged |
 | Clicked join | `join_clicked_at`, set by the Join button | Built (#885): guests' Join button and the ticket `joinAdmission` stamp it once; loading the page writes nothing |
 | In the meeting | `attended_online_at` (Zoom webhook) or `checked_in_at` (door) | Ticket admissions only; never shown on the invites page |
@@ -166,7 +166,12 @@ stateDiagram-v2
 - Visibility is unchanged: admin sees all; core sees its inclusive downline; a member sees their own rows and their share-link guests. Member emails are shown to admins only.
 - The sharer is told at real stages only: registered (guest form, free ticket, or the first fulfilment of a paid order through the link) and arrived (first Zoom join, a door redemption or a door purchase; for a non-Zoom guest event, the Join press). A ticket's link is its own `share_link_id`, else its order's (#893).
 - Online without Zoom (a plain meeting URL): the admission is active at once and tracking ends at "Clicked join". Screens say so instead of showing an empty stage.
-- Moving the writers: each entry point (guest register, member Attend, role approval, cancel) moves to admissions in its own PR, while the read model unions both tables. The backfill comes last: old `attended_at` → `join_clicked_at`, and old magic-link tokens keep resolving until the event ends.
+- **Every writer is on admissions (2612-DEV-926).** An event open for registration (`allow_guest_registration`) always takes the ticket flow (`isTicketedEvent`), so `/events/[id]/register` is the ticket form for everyone; a signed-in member's name and verified address fill it and are locked. One server function, `placeFree` (`lib/server/tickets/free-registration.ts`), registers from the form and from the member's one tap:
+  - **How to attend.** Online when the event has Zoom or a meeting URL, in person when it has a location or a seat limit; both: the form asks, online first. An in-person place gets the ticket email with its QR code for the door, not a join link, and nothing to join.
+  - **One-tap Join for members.** In the calendar popup a member's Join registers them (`POST /api/events/[id]/attend`) and opens `/events/[id]/join`, where pressing Join enters the meeting. The meeting URL itself is never sent to the popup or a calendar entry: Add to calendar carries the join page. A signed-in member finds their own online place on the join page from any device; pressing Join there claims the device, or asks for a one-time code. Can't attend revokes the place (Zoom registrant cancelled).
+  - **Request a place.** When the event is full the form offers Request a place: an admission with status `waitlisted`, which takes no seat and shows as the exit "Waiting for a place". In the event hub an admin can Let in (`admit_waitlisted`, past capacity if need be; then Zoom and the usual email) or decline it with Revoke.
+  - **Roles.** Approving a role admits the holder (`admitted_via = 'role'`, no seat). Giving the role up, or an admin revoking it, revokes that place; a place the holder registered for themselves stays.
+  - The old guest form, member panel and their server actions are no longer reached; the join page still serves old magic links until `guest_registrations` is frozen (R6). Opens are counted by the register page's beacon (2612-DEV-921), so registering no longer bumps `click_count`.
 
 ### Event cancellation (epic #821)
 One action, `cancel_event(id, source)` (source `admin`, `tickets` or `google`), for every place that ends an event.
