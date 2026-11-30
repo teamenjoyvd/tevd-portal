@@ -177,4 +177,17 @@ describe('Needs attention', () => {
       { id: E1, title: 'Tuesday', start_time: db.calendar_events[0].start_time, no_email: 2, zoom_failed: 1, unfilled_roles: 1 },
     ])
   })
+
+  it('flags an open role only within a day of the start; every event has default roles', async () => {
+    db.calendar_events = [
+      { id: E1, title: 'Tomorrow', start_time: ago(-60 * 20), cancelled_at: null },
+      { id: E2, title: 'Next week', start_time: ago(-60 * 24 * 3), cancelled_at: null },
+    ]
+    journey = { [E1]: [], [E2]: [] }
+    db.event_role_slots = [{ event_id: E1, role_label: 'HOST' }, { event_id: E2, role_label: 'HOST' }]
+    db.event_role_requests = []
+    expect((await list()).journey).toEqual([
+      { id: E1, title: 'Tomorrow', start_time: db.calendar_events[0].start_time, no_email: 0, zoom_failed: 0, unfilled_roles: 1 },
+    ])
+  })
 })
