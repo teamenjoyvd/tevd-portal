@@ -1,149 +1,109 @@
 'use client'
 
 /**
- * [2611-DEV-843] The quarter view of /roles: which events still need a host,
- * speaker or products person, who holds the rest, and a Request button on the
- * open slots the viewer can ask for. Rules live in lib/roles/board.ts.
+ * [2611-DEV-843, 2611-DEV-875] The schedule view of /roles: which events still
+ * need a host, speaker or products person, who holds the rest, and the
+ * viewer's own requests and roles. Rules live in lib/roles/board.ts; one cell
+ * is SlotCell.
  *
  * One responsive layout: each event is a card under md and a grid row from md
- * up, from the same markup, so the two can never drift apart. One table, a
- * narrow week column first (2611-DEV-845).
+ * up, from the same markup, so the two can never drift apart. Events are
+ * grouped by ISO week, each week under a band with its open-slot count.
  */
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiClient, ApiError } from '@/lib/apiClient'
 import { useLanguage } from '@/lib/hooks/useLanguage'
-import { formatTime, formatWeekdayDayMonth } from '@/lib/format'
-import { Button } from '@/components/ui/button'
+import { formatDate, formatDayMonth, formatTime, formatWeekdayShort } from '@/lib/format'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
-  boardRows, matchesFilter, slotState, splitBoard,
-  type BoardFilter, type BoardRow, type SlotState,
+  filterCounts, matchesFilter, slotState, splitBoard, weekGroups,
+  type BoardFilter, type WeekGroup,
 } from '@/lib/roles/board'
 import { SLOT_LABELS, type RoleEvent, type SlotLabel } from '@/lib/roles/types'
 import type { TranslationKey } from '@/lib/i18n'
-
-const SLOT_LABEL_KEY: Record<SlotLabel, TranslationKey> = {
-  HOST: 'event.roles.label.host',
-  SPEAKER: 'event.roles.label.speaker',
-  PRODUCTS: 'event.roles.label.products',
-}
+import { SLOT_LABEL_KEY, SlotCell } from './SlotCell'
 
 // minmax(0, …): a grid column otherwise refuses to shrink below its longest
 // unbroken word, which is how one long title squashed every other column.
-// The narrow first column is the ISO week (2611-DEV-845).
-const GRID = 'md:grid md:grid-cols-[2.75rem_minmax(0,2fr)_minmax(0,1.1fr)_repeat(3,minmax(0,1fr))] md:items-center md:gap-3'
+const GRID = 'md:grid md:grid-cols-[6.5rem_minmax(0,1.3fr)_repeat(3,minmax(0,1fr))] md:items-center md:gap-x-4'
+const CAPTION = 'text-[10px] font-semibold uppercase tracking-[0.08em] md:text-[11px]'
+// Popovers open toward the middle of the board, so the outer columns stay on screen.
+const ALIGN = ['start', 'center', 'end'] as const
 
 type Viewer = { profileId: string; isAdmin: boolean }
-
-function Pill({ tone, children }: { tone: 'alert' | 'success' | 'pending'; children: React.ReactNode }) {
-  return (
-    <span
-      className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap"
-      style={{ backgroundColor: `var(--status-${tone}-bg)`, color: `var(--status-${tone}-fg)` }}
-    >
-      {children}
-    </span>
-  )
-}
-
-function SlotValue({
-  state, roleName, onRequest, requesting,
-}: {
-  state: SlotState
-  roleName: string
-  onRequest: () => void
-  requesting: boolean
-}) {
-  const { t } = useLanguage()
-  if (state.kind === 'mine') return <Pill tone="success">{t('event.roles.you')}</Pill>
-  if (state.kind === 'requested') return <Pill tone="pending">{t('event.roles.requested')}</Pill>
-  if (state.kind === 'filled') {
-    return <span className="block truncate font-medium" style={{ color: 'var(--text-primary)' }}>{state.name}</span>
-  }
-  if (!state.canRequest) return <Pill tone="alert">{t('event.slot.open')}</Pill>
-  // 2611-DEV-849: the Open pill itself is the control; the + marks it as one.
-  // min-h-8 keeps the tap target usable at 390px without a second button.
-  const label = t('event.roles.requestSlot').replace('{{role}}', roleName)
-  return (
-    <Button
-      variant="ghost"
-      className="h-auto min-h-8 gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap hover:brightness-95"
-      style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}
-      onClick={onRequest}
-      disabled={requesting}
-      aria-label={label}
-      title={label}
-    >
-      {t('event.slot.open')}
-      <Plus aria-hidden className="size-3" strokeWidth={3} />
-    </Button>
-  )
+type Actions = {
+  onRequest: (eventId: string, label: SlotLabel) => void
+  onWithdraw: (eventId: string, label: SlotLabel, approved: boolean) => void
+  busyKey: string | null
 }
 
 function EventRow({
-  row, isFirst, past, viewer, now, onRequest, pendingKey,
+  event, last, viewer, now, actions,
 }: {
-  row: BoardRow
-  isFirst: boolean
-  past: boolean
+  event: RoleEvent
+  last: boolean
   viewer: Viewer
   now: number
-  onRequest: (eventId: string, label: SlotLabel) => void
-  pendingKey: string | null
+  actions: Actions
 }) {
   const { t, lang } = useLanguage()
-  const { event, week, firstOfWeek } = row
-  const weekLabel = t('event.roles.weekShort').replace('{{n}}', String(week))
   const byLabel = new Map(event.slots.map((s) => [s.label, s]))
-  // A new week gets a heavier rule above it; the table's first row has none.
-  const rule = isFirst ? 'md:border-t-0' : firstOfWeek ? 'md:border-t-2' : 'md:border-t'
+  const past = new Date(event.end_time).getTime() <= now
+  const started = now >= new Date(event.start_time).getTime()
+  const today = formatDate(event.start_time) === formatDate(new Date(now).toISOString())
   return (
     <div
-      className={`rounded-2xl border p-4 md:rounded-none md:border-x-0 md:border-b-0 md:px-4 md:py-3 ${rule} ${GRID} ${past ? 'opacity-60' : ''}`}
+      className={`rounded-container border p-3.5 md:rounded-none md:border-x-0 md:border-t-0 md:px-5 md:py-3.5 ${last ? 'md:border-b-0' : ''} ${GRID} ${past ? 'opacity-60' : ''}`}
       style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}
       data-testid="role-event"
     >
-      <span className="hidden md:block text-xs font-semibold tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-        {firstOfWeek ? weekLabel : ''}
-      </span>
-      <Link
-        href={`/calendar?event=${event.id}`}
-        className="block truncate text-sm font-semibold hover:underline"
-        style={{ color: 'var(--text-primary)' }}
-      >
-        {event.title}
-      </Link>
-      <p className="mt-0.5 mb-3 text-xs md:m-0" style={{ color: 'var(--text-secondary)' }}>
-        <span className="md:hidden">{weekLabel} · </span>
-        {formatWeekdayDayMonth(event.start_time, lang)} · {formatTime(event.start_time)}
-      </p>
-      <div className="flex flex-col gap-2 md:contents">
-        {SLOT_LABELS.map((label) => {
+      <div className="flex items-baseline gap-2.5 md:flex-col md:items-start md:gap-0.5">
+        <span className="whitespace-nowrap text-[15px] font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
+          {formatWeekdayShort(event.start_time, lang)} {formatTime(event.start_time)}
+        </span>
+        <span className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+          {formatDayMonth(event.start_time)}
+          {today && <> · <strong className="font-semibold" style={{ color: 'var(--status-alert-fg)' }}>{t('cal.today')}</strong></>}
+        </span>
+      </div>
+      <div className="mt-1 min-w-0 md:mt-0">
+        <Link
+          href={`/calendar?event=${event.id}`}
+          className="block truncate text-[15px] font-semibold hover:underline md:text-sm"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          {event.title}
+        </Link>
+        {event.location && (
+          <p className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>{event.location}</p>
+        )}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2 border-t pt-3 md:contents" style={{ borderColor: 'var(--border-default)' }}>
+        {SLOT_LABELS.map((label, i) => {
           const slot = byLabel.get(label)
           return (
-            <div
-              key={label}
-              className={`${slot ? 'flex' : 'hidden'} items-center justify-between gap-3 text-xs md:block md:min-w-0`}
-            >
-              <span
-                className="text-[10px] font-semibold tracking-widest uppercase md:hidden"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {t(SLOT_LABEL_KEY[label])}
-              </span>
-              {slot ? (
-                <SlotValue
-                  state={slotState(event, slot, viewer, now)}
-                  roleName={t(SLOT_LABEL_KEY[label])}
-                  onRequest={() => onRequest(event.id, label)}
-                  requesting={pendingKey === `${event.id}:${label}`}
-                />
-              ) : null /* no such slot on this event: an empty cell on desktop, no row on mobile */}
+            <div key={label} className="flex min-w-0 flex-col gap-1.5">
+              <span className={`${CAPTION} md:hidden`} style={{ color: 'var(--text-secondary)' }}>{t(SLOT_LABEL_KEY[label])}</span>
+              <div className="flex min-h-11 min-w-0 items-center md:min-h-[34px]">
+                {slot ? (
+                  <SlotCell
+                    slot={slot}
+                    state={slotState(event, slot, viewer, now)}
+                    started={started}
+                    align={ALIGN[i]}
+                    busy={actions.busyKey === `${event.id}:${label}`}
+                    onRequest={() => actions.onRequest(event.id, label)}
+                    onWithdraw={() => actions.onWithdraw(event.id, label, slot.holder?.profileId === viewer.profileId)}
+                  />
+                ) : (
+                  <span aria-label={t('event.roles.notUsed')} style={{ color: 'var(--text-tertiary)' }}>—</span>
+                )}
+              </div>
             </div>
           )
         })}
@@ -152,65 +112,83 @@ function EventRow({
   )
 }
 
-function BoardTable({
-  events, viewer, now, onRequest, pendingKey,
-}: {
-  events: RoleEvent[]
-  viewer: Viewer
-  now: number
-  onRequest: (eventId: string, label: SlotLabel) => void
-  pendingKey: string | null
-}) {
+function WeekBand({ group }: { group: WeekGroup }) {
   const { t } = useLanguage()
-  const headers: TranslationKey[] = [
-    'event.roles.col.week', 'event.roles.col.event', 'event.roles.col.when',
-    'event.roles.label.host', 'event.roles.label.speaker', 'event.roles.label.products',
-  ]
+  const gaps = group.gaps === 0
+    ? t('event.roles.allFilled')
+    : t(group.gaps === 1 ? 'event.roles.gaps.one' : 'event.roles.gaps.other').replace('{{n}}', String(group.gaps))
   return (
     <div
-      className="flex flex-col gap-3 md:gap-0 md:overflow-hidden md:rounded-2xl md:border"
+      className="flex items-baseline gap-2.5 px-1 md:border-b md:bg-[var(--bg-card-raised)] md:px-5 md:py-2"
+      style={{ borderColor: 'var(--border-default)' }}
+    >
+      <h3 className="text-[13px] font-bold" style={{ color: 'var(--text-primary)' }}>
+        {t('event.roles.week').replace('{{n}}', String(group.week))}
+      </h3>
+      <span className="text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+        {formatDayMonth(group.mondayIso)} – {formatDayMonth(group.sundayIso)}
+      </span>
+      {group.current && (
+        <span className="text-[11px] font-semibold uppercase tracking-[0.04em]" style={{ color: 'var(--status-alert-fg)' }}>
+          {t('event.roles.thisWeek')}
+        </span>
+      )}
+      <span className="ml-auto text-xs" style={{ color: 'var(--text-secondary)' }}>{gaps}</span>
+    </div>
+  )
+}
+
+function BoardTable({ events, viewer, now, actions }: { events: RoleEvent[]; viewer: Viewer; now: number; actions: Actions }) {
+  const { t } = useLanguage()
+  const headers: TranslationKey[] = [
+    'event.roles.col.when', 'event.roles.col.event',
+    'event.roles.label.host', 'event.roles.label.speaker', 'event.roles.label.products',
+  ]
+  const groups = weekGroups(events, now)
+  const lastId = events[events.length - 1]?.id
+  return (
+    <div
+      className="flex flex-col gap-5 md:gap-0 md:overflow-hidden md:rounded-container md:border md:bg-[var(--bg-card)]"
       style={{ borderColor: 'var(--border-default)' }}
     >
       <div
-        className={`hidden px-4 py-2.5 text-[10px] font-semibold uppercase tracking-widest md:border-b ${GRID}`}
-        style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-card-raised)', borderColor: 'var(--border-default)' }}
+        className={`hidden px-5 pt-3 pb-2.5 md:border-b ${CAPTION} ${GRID}`}
+        style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-default)' }}
       >
         {headers.map((h) => <span key={h} className="truncate">{t(h)}</span>)}
       </div>
-      {boardRows(events).map((row, i) => (
-        <EventRow
-          key={row.event.id}
-          row={row}
-          isFirst={i === 0}
-          past={new Date(row.event.end_time).getTime() <= now}
-          viewer={viewer}
-          now={now}
-          onRequest={onRequest}
-          pendingKey={pendingKey}
-        />
+      {groups.map((g) => (
+        <section key={g.key} className="flex flex-col gap-2.5 md:gap-0">
+          <WeekBand group={g} />
+          {g.events.map((e) => (
+            <EventRow key={e.id} event={e} last={e.id === lastId} viewer={viewer} now={now} actions={actions} />
+          ))}
+        </section>
       ))}
     </div>
   )
 }
 
 export function RoleBoard({
-  events, viewer, currentTime,
+  events, viewer, currentTime, periodControls,
 }: {
   events: RoleEvent[]
   viewer: Viewer
   currentTime: string
+  /** Year and quarter pickers, on the left of the filter row. */
+  periodControls?: React.ReactNode
 }) {
   const { t } = useLanguage()
   const router = useRouter()
   const now = new Date(currentTime).getTime()
   const [filter, setFilter] = useState<BoardFilter>('all')
   const [showEarlier, setShowEarlier] = useState(false)
-  const [pendingKey, setPendingKey] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
 
   const request = useMutation({
     mutationFn: ({ eventId, label }: { eventId: string; label: SlotLabel }) =>
       apiClient(`/api/events/${eventId}/request-role`, { method: 'POST', body: JSON.stringify({ role_label: label }) }),
-    onMutate: ({ eventId, label }) => setPendingKey(`${eventId}:${label}`),
+    onMutate: ({ eventId, label }) => setBusyKey(`${eventId}:${label}`),
     onSuccess: () => toast.success(t('event.roles.requestSent')),
     // Same codes and messages as the calendar popup (EventPopup.tsx).
     onError: (err: unknown) => {
@@ -225,52 +203,87 @@ export function RoleBoard({
     },
     // Success or not, the board may be stale: the page is server-rendered.
     onSettled: () => {
-      setPendingKey(null)
+      setBusyKey(null)
       router.refresh()
     },
   })
-  const onRequest = (eventId: string, label: SlotLabel) => request.mutate({ eventId, label })
 
+  // Withdrawing a request and giving up a role are the same call: the route
+  // cancels the caller's pending or approved row (2608-DEV-749).
+  const withdraw = useMutation({
+    mutationFn: ({ eventId }: { eventId: string; label: SlotLabel; approved: boolean }) =>
+      apiClient(`/api/events/${eventId}/request-role`, { method: 'DELETE' }),
+    onMutate: ({ eventId, label }) => setBusyKey(`${eventId}:${label}`),
+    onSuccess: (_data, { approved }) => toast.success(t(approved ? 'cal.cancelRoleSuccess' : 'event.roles.withdrawn')),
+    onError: (err: unknown) => {
+      const code = err instanceof ApiError ? err.code : undefined
+      toast.error(t(code === 'role_window_closed' ? 'cal.roleWindowClosed'
+        : code === 'nothing_to_cancel' ? 'cal.cancelRoleGone'
+        : 'cal.cancelRoleError'))
+    },
+    onSettled: () => {
+      setBusyKey(null)
+      router.refresh()
+    },
+  })
+
+  const actions: Actions = {
+    onRequest: (eventId, label) => request.mutate({ eventId, label }),
+    onWithdraw: (eventId, label, approved) => withdraw.mutate({ eventId, label, approved }),
+    busyKey,
+  }
+
+  const counts = filterCounts(events, viewer.profileId)
   const visible = events.filter((e) => matchesFilter(e, filter, viewer.profileId))
   const { shown, earlier } = splitBoard(visible, now)
+  const filters: [BoardFilter, TranslationKey][] = [
+    ['all', 'event.roles.filter.all'], ['open', 'event.roles.filter.open'], ['mine', 'event.roles.filter.mine'],
+  ]
 
   return (
-    <div>
-      <ToggleGroup
-        type="single"
-        value={filter}
-        onValueChange={(v) => { if (v) setFilter(v as BoardFilter) }}
-        className="mb-5 justify-start"
-        aria-label={t('event.roles.filter.all')}
-      >
-        <ToggleGroupItem value="all" className="px-3">{t('event.roles.filter.all')}</ToggleGroupItem>
-        <ToggleGroupItem value="open" className="px-3">{t('event.roles.filter.open')}</ToggleGroupItem>
-        <ToggleGroupItem value="mine" className="px-3">{t('event.roles.filter.mine')}</ToggleGroupItem>
-      </ToggleGroup>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
+        {periodControls}
+        <ToggleGroup
+          type="single"
+          value={filter}
+          onValueChange={(v) => { if (v) setFilter(v as BoardFilter) }}
+          className="flex-wrap justify-start gap-2"
+          aria-label={t('event.roles.filter.all')}
+        >
+          {filters.map(([value, key]) => (
+            <ToggleGroupItem
+              key={value}
+              value={value}
+              className="h-11 gap-2 border px-3 text-[13px] hover:opacity-100 hover:bg-[var(--hover-surface)] md:h-[34px] bg-[var(--bg-card)] text-[var(--text-primary)] border-[var(--border-default)] data-[state=on]:bg-[var(--hover-surface)] data-[state=on]:text-[var(--text-primary)] data-[state=on]:border-[var(--text-secondary)]"
+            >
+              {t(key)}
+              <span className="font-medium tabular-nums opacity-80">{counts[value]}</span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
 
       {events.length === 0 ? (
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{t('event.rolesEmpty')}</p>
       ) : visible.length === 0 ? (
-        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{t('event.roles.filterEmpty')}</p>
+        <p className="py-10 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>{t('event.roles.filterEmpty')}</p>
       ) : (
-        <div className="flex flex-col gap-6">
-          <BoardTable events={shown} viewer={viewer} now={now} onRequest={onRequest} pendingKey={pendingKey} />
+        <div className="flex flex-col gap-4">
+          <BoardTable events={shown} viewer={viewer} now={now} actions={actions} />
           {earlier.length > 0 && (
-            <div>
+            <div className="flex flex-col gap-4">
               <button
                 type="button"
-                className="text-xs font-semibold hover:underline"
+                className="flex min-h-11 items-center gap-2 self-start text-[13px] font-medium hover:underline md:min-h-0"
                 style={{ color: 'var(--text-secondary)' }}
                 aria-expanded={showEarlier}
                 onClick={() => setShowEarlier((v) => !v)}
               >
-                {showEarlier ? '▾' : '▸'} {t('event.roles.earlier').replace('{{n}}', String(earlier.length))}
+                <ChevronDown aria-hidden className={`size-3.5 transition-transform ${showEarlier ? 'rotate-180' : ''}`} strokeWidth={2.2} />
+                {t('event.roles.earlier').replace('{{n}}', String(earlier.length))}
               </button>
-              {showEarlier && (
-                <div className="mt-4">
-                  <BoardTable events={earlier} viewer={viewer} now={now} onRequest={onRequest} pendingKey={pendingKey} />
-                </div>
-              )}
+              {showEarlier && <BoardTable events={earlier} viewer={viewer} now={now} actions={actions} />}
             </div>
           )}
         </div>

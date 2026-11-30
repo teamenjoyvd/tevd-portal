@@ -4,31 +4,53 @@
  */
 import { TZ } from '@/lib/format'
 import { isRoleWindowClosed } from '@/lib/events/role-cutoff'
-import type { RoleEvent, RoleSlot } from './types'
+import { SLOT_LABELS, type RoleEvent, type RoleSlot, type SlotLabel } from './types'
+
+/** Why an empty slot can't be requested by the viewer (2611-DEV-875). */
+export type BlockReason =
+  | 'started' // the event has started: nobody changes roles from the board
+  | 'closed'  // inside the 60-minute cutoff (members only)
+  | 'holds'   // the viewer already holds another role here
+  | 'asked'   // the viewer already asked for another role here
 
 /** How one slot reads for the viewer. */
 export type SlotState =
-  | { kind: 'mine' }                      // the viewer holds it
-  | { kind: 'filled'; name: string }      // someone else holds it
-  | { kind: 'requested' }                 // the viewer's pending request is for it
-  | { kind: 'open'; canRequest: boolean } // nobody holds it
+  | { kind: 'mine'; canChange: boolean }                       // the viewer holds it
+  | { kind: 'filled'; name: string }                           // someone else holds it
+  | { kind: 'requested'; canChange: boolean }                  // the viewer's pending request is for it
+  | { kind: 'open' }                                           // nobody holds it, and the viewer may ask
+  | { kind: 'blocked'; reason: BlockReason; myLabel: SlotLabel | null } // nobody holds it, but the viewer may not ask
 
-export function slotState(
-  event: RoleEvent,
-  slot: RoleSlot,
-  viewer: { profileId: string; isAdmin: boolean },
-  now: number,
-): SlotState {
+type Viewer = { profileId: string; isAdmin: boolean }
+
+/**
+ * Whether the viewer may still request, withdraw or give up a role here: the
+ * 60-minute window (admins exempt), and never once the event has started. The
+ * route lets an admin withdraw at any time; the board stops at the start so it
+ * never rewrites who did a past event.
+ */
+export function rolesChangeable(event: RoleEvent, viewer: Viewer, now: number): boolean {
+  const start = new Date(event.start_time).getTime()
+  if (now >= start) return false
+  return viewer.isAdmin || !isRoleWindowClosed(event.start_time, now)
+}
+
+export function slotState(event: RoleEvent, slot: RoleSlot, viewer: Viewer, now: number): SlotState {
+  const changeable = rolesChangeable(event, viewer, now)
   if (slot.holder) {
-    return slot.holder.profileId === viewer.profileId ? { kind: 'mine' } : { kind: 'filled', name: slot.holder.name }
+    return slot.holder.profileId === viewer.profileId
+      ? { kind: 'mine', canChange: changeable }
+      : { kind: 'filled', name: slot.holder.name }
   }
-  if (event.myRequest?.status === 'pending' && event.myRequest.label === slot.label) return { kind: 'requested' }
-  // One request per member per event, the 60-minute window (admins exempt),
-  // and nothing once the event has started: the same gates as the route.
-  const windowOpen = viewer.isAdmin
-    ? now < new Date(event.start_time).getTime()
-    : !isRoleWindowClosed(event.start_time, now)
-  return { kind: 'open', canRequest: event.myRequest === null && windowOpen }
+  const mine = event.myRequest
+  if (mine?.status === 'pending' && mine.label === slot.label) return { kind: 'requested', canChange: changeable }
+  // One active request per member per event, then the window: the same gates as the route.
+  const myLabel = mine && (SLOT_LABELS as readonly string[]).includes(mine.label) ? (mine.label as SlotLabel) : null
+  if (!changeable) {
+    return { kind: 'blocked', reason: now >= new Date(event.start_time).getTime() ? 'started' : 'closed', myLabel }
+  }
+  if (mine) return { kind: 'blocked', reason: mine.status === 'approved' ? 'holds' : 'asked', myLabel }
+  return { kind: 'open' }
 }
 
 export type BoardFilter = 'all' | 'open' | 'mine'
@@ -58,19 +80,72 @@ export function isoWeek(iso: string): { week: number; monday: Date } {
   return { week, monday }
 }
 
-/** One table row: the event, its ISO week, and whether it starts a new week in this list. */
-export type BoardRow = { event: RoleEvent; week: number; firstOfWeek: boolean }
+/** One week of the table: its band and its events (2611-DEV-875). */
+export type WeekGroup = {
+  /** The Monday, YYYY-MM-DD: a stable key. */
+  key: string
+  week: number
+  /** Monday and Sunday as instants inside that Sofia day, for formatDayMonth. */
+  mondayIso: string
+  sundayIso: string
+  current: boolean
+  /** Slots nobody holds, over this week's events. */
+  gaps: number
+  events: RoleEvent[]
+}
 
-/** Rows for one table (2611-DEV-845). Input must already be sorted by start_time. */
-export function boardRows(events: readonly RoleEvent[]): BoardRow[] {
-  let lastKey: string | null = null
-  return events.map((event) => {
+const DAY = 86_400_000
+// Noon UTC is the same calendar day in Sofia (UTC+2/+3), so formatting it in
+// Sofia time can't slip a day.
+const NOON = 12 * 3_600_000
+
+/** Events grouped by ISO week (Sofia time). Input must already be sorted by start_time. */
+export function weekGroups(events: readonly RoleEvent[], now: number): WeekGroup[] {
+  const thisWeek = isoWeek(new Date(now).toISOString()).monday.getTime()
+  const groups: WeekGroup[] = []
+  for (const event of events) {
     const { week, monday } = isoWeek(event.start_time)
     const key = monday.toISOString().slice(0, 10)
-    const firstOfWeek = key !== lastKey
-    lastKey = key
-    return { event, week, firstOfWeek }
-  })
+    let g = groups[groups.length - 1]
+    if (!g || g.key !== key) {
+      g = {
+        key, week,
+        mondayIso: new Date(monday.getTime() + NOON).toISOString(),
+        sundayIso: new Date(monday.getTime() + 6 * DAY + NOON).toISOString(),
+        current: monday.getTime() === thisWeek,
+        gaps: 0,
+        events: [],
+      }
+      groups.push(g)
+    }
+    g.events.push(event)
+    g.gaps += event.slots.filter((s) => s.holder === null).length
+  }
+  return groups
+}
+
+/** The heading's counts, over events that haven't ended (2611-DEV-875). */
+export type BoardSummary = { gaps: number; gapEvents: number; mine: number; pending: number }
+
+export function boardSummary(events: readonly RoleEvent[], viewerProfileId: string, now: number): BoardSummary {
+  const sum: BoardSummary = { gaps: 0, gapEvents: 0, mine: 0, pending: 0 }
+  for (const e of splitPast(events, now).upcoming) {
+    const gaps = e.slots.filter((s) => s.holder === null).length
+    sum.gaps += gaps
+    if (gaps > 0) sum.gapEvents++
+    sum.mine += e.slots.filter((s) => s.holder?.profileId === viewerProfileId).length
+    if (e.myRequest?.status === 'pending') sum.pending++
+  }
+  return sum
+}
+
+/** How many events each filter keeps. */
+export function filterCounts(events: readonly RoleEvent[], viewerProfileId: string): Record<BoardFilter, number> {
+  return {
+    all: events.length,
+    open: events.filter((e) => matchesFilter(e, 'open', viewerProfileId)).length,
+    mine: events.filter((e) => matchesFilter(e, 'mine', viewerProfileId)).length,
+  }
 }
 
 /** How many ended events stay in the table above the upcoming ones. */

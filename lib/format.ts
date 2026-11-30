@@ -55,9 +55,13 @@ export function formatDateTime(iso: string): string {
 
 /** Вт 01.12 / Tue 01.12 — short weekday plus day.month, in the UI language (2611-DEV-843) */
 export function formatWeekdayDayMonth(iso: string, lang: 'en' | 'bg'): string {
-  const d = new Date(iso)
-  const weekday = d.toLocaleDateString(lang === 'bg' ? 'bg-BG' : 'en-GB', { weekday: 'short', timeZone: TZ })
-  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${formatDayMonth(iso)}`
+  return `${formatWeekdayShort(iso, lang)} ${formatDayMonth(iso)}`
+}
+
+/** Вт / Tue — short weekday, capitalised, in the UI language, Sofia time (2611-DEV-875) */
+export function formatWeekdayShort(iso: string, lang: 'en' | 'bg'): string {
+  const weekday = new Date(iso).toLocaleDateString(lang === 'bg' ? 'bg-BG' : 'en-GB', { weekday: 'short', timeZone: TZ })
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`
 }
 
 /** 01.12 */
