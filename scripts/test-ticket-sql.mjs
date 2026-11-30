@@ -77,6 +77,11 @@ const visits = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/sha
 const visitsPassed = (visits.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`share link visits SQL (${visitsPassed} checks)`, visits.code === 0 && visitsPassed > 0, visits.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-926: requests for a place, letting in, role approval, same harness.
+const writers = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/writers.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const writersPassed = (writers.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`registration writers SQL (${writersPassed} checks)`, writers.code === 0 && writersPassed > 0, writers.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {
