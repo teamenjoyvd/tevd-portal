@@ -30,6 +30,12 @@ const GUEST_NAME = 'E2E Guest'
 // Supabase project ID for DEV/preview — this script must never write to prod.
 const { isSafeSupabaseTarget } = require('./lib/safe-supabase-target')
 
+// Same formula as POST /api/admin/calendar (app/api/admin/calendar/route.ts).
+function weekNumber(date) {
+  const startOfYear = new Date(date.getFullYear(), 0, 1)
+  return Math.ceil(((date.getTime() - startOfYear.getTime()) / 86400000 + startOfYear.getDay() + 1) / 7)
+}
+
 async function main() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
   if (!isSafeSupabaseTarget(supabaseUrl)) {
@@ -54,72 +60,62 @@ async function main() {
   // Find or create a test event
   let event = null
 
-  // Try to find an existing event (prefer one with guest registration enabled)
-  const { data: existingEvent } = await supabase
+  // A guest-registration event that has not ended yet: what
+  // e2e/guest-invite.spec.ts looks for (end_time > now). Reusing one that has
+  // already ended left the spec with no fixture, so it skipped (2611-DEV-892).
+  const { data: existingEvent, error: lookupError } = await supabase
     .from('calendar_events')
     .select('id, title, end_time, allow_guest_registration')
     .eq('allow_guest_registration', true)
-    .lt('end_time', new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()) // Future event
+    .gt('end_time', new Date().toISOString())
+    .order('end_time', { ascending: true })
     .limit(1)
-    .single()
+    .maybeSingle()
+
+  if (lookupError) {
+    console.error(`seed-guest-test-user: event lookup failed — ${lookupError.message}`)
+    process.exitCode = 1
+    return
+  }
 
   if (existingEvent) {
     event = existingEvent
     console.log(`seed-guest-test-user: using existing event "${event.title}" (${event.id})`)
   } else {
-    // Try to find any future event
-    const { data: allEvents } = await supabase
-      .from('calendar_events')
-      .select('id, title, allow_guest_registration, end_time')
-      .lt('end_time', new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString())
-      .limit(5)
+    // None: create a dedicated test event rather than switch guest
+    // registration on for someone else's event.
+    const startTime = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days from now
+    const endTime = new Date(startTime.getTime() + 2 * 60 * 60 * 1000) // 2 hours duration
 
-    if (allEvents && allEvents.length > 0) {
-      event = allEvents[0]
-      console.log(`seed-guest-test-user: no event with guest registration enabled; using "${event.title}" (${event.id})`)
+    try {
+      const { data: newEvent, error: createError } = await supabase
+        .from('calendar_events')
+        .insert({
+          title: 'E2E Guest Test Event',
+          description: 'Auto-generated test event for guest registration testing',
+          start_time: startTime.toISOString(),
+          end_time: endTime.toISOString(),
+          allow_guest_registration: true,
+          is_all_day: false,
+          // NOT NULL; computed the same way as POST /api/admin/calendar.
+          week_number: weekNumber(startTime),
+        })
+        .select()
+        .single()
 
-      // Enable guest registration if needed
-      if (!event.allow_guest_registration) {
-        await supabase
-          .from('calendar_events')
-          .update({ allow_guest_registration: true })
-          .eq('id', event.id)
-        console.log(`seed-guest-test-user: enabled guest registration on event`)
-      }
-    } else {
-      // Create a new test event
-      const startTime = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days from now
-      const endTime = new Date(startTime.getTime() + 2 * 60 * 60 * 1000) // 2 hours duration
-
-      try {
-        const { data: newEvent, error: createError } = await supabase
-          .from('calendar_events')
-          .insert({
-            title: 'E2E Guest Test Event',
-            description: 'Auto-generated test event for guest registration testing',
-            start_time: startTime.toISOString(),
-            end_time: endTime.toISOString(),
-            allow_guest_registration: true,
-            is_all_day: false,
-          })
-          .select()
-          .single()
-
-        if (createError) {
-          console.error(`seed-guest-test-user: failed to create test event — ${createError.message}`)
-          process.exitCode = 1
-          return
-        }
-
-        event = newEvent
-        console.log(`seed-guest-test-user: created test event "${event.title}" (${event.id})`)
-      } catch (err) {
-        console.error(`seed-guest-test-user: network error creating event —`, err.message)
-        console.error('  Make sure you have network access and Supabase credentials are valid.')
-        console.error('  Alternatively, manually create an event in Supabase with allow_guest_registration=true.')
+      if (createError) {
+        console.error(`seed-guest-test-user: failed to create test event — ${createError.message}`)
         process.exitCode = 1
         return
       }
+
+      event = newEvent
+      console.log(`seed-guest-test-user: created test event "${event.title}" (${event.id})`)
+    } catch (err) {
+      console.error(`seed-guest-test-user: network error creating event —`, err.message)
+      console.error('  Make sure you have network access and Supabase credentials are valid.')
+      process.exitCode = 1
+      return
     }
   }
 
