@@ -152,6 +152,15 @@ SELECT pg_temp.ok('member sees own sign-up and own guests only',
 SELECT pg_temp.ok('guest sees nothing',
   NOT EXISTS (SELECT 1 FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-guest'))));
 
+-- journey_rows (2611-DEV-903): the unfiltered core, same stages, no masking.
+SELECT pg_temp.ok('journey_rows returns every row',
+  (SELECT count(*) FROM journey_rows((SELECT long_ev FROM ev))) = 19);
+SELECT pg_temp.ok('journey_rows agrees with event_journey on stage and exit',
+  NOT EXISTS (SELECT j.id FROM journey_rows((SELECT long_ev FROM ev)) j JOIN j_admin a USING (id)
+              WHERE j.stage IS DISTINCT FROM a.stage OR j.exit IS DISTINCT FROM a.exit));
+SELECT pg_temp.ok('journey_rows does not mask a member email',
+  (SELECT email FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = 'Holder') IS NOT NULL);
+
 -- Guard
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 DO $$
@@ -161,4 +170,12 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
   RAISE NOTICE 'ok non-service role is refused';
+END $$;
+DO $$
+BEGIN
+  PERFORM * FROM journey_rows(gen_random_uuid());
+  RAISE EXCEPTION 'FAIL: journey_rows let a non-service role through';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok journey_rows refuses a non-service role';
 END $$;

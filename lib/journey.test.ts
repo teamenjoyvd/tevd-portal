@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { funnel, legacyStatus, matchesJourneyFilter, needsNudge, type Exit, type Stage } from './journey'
+import { funnel, maskEmail, legacyStatus, matchesJourneyFilter, needsNudge, type Exit, type Stage } from './journey'
 
 const s = (stage: Stage, exit: Exit | null = null) => legacyStatus({ stage, exit })
 
@@ -51,4 +51,12 @@ describe('matchesJourneyFilter', () => {
     expect(matchesJourneyFilter(r('participated'), 'attended')).toBe(true)
     expect(matchesJourneyFilter(r('participated'), 'all')).toBe(true)
   })
+})
+
+describe('maskEmail', () => {
+  it.each([
+    ['peter@example.com', 'pe***@example.com'],
+    ['a@example.com', 'a***@example.com'],
+    ['broken', '***'],
+  ])('%s → %s', (input, out) => expect(maskEmail(input)).toBe(out))
 })

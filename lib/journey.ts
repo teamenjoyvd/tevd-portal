@@ -80,3 +80,10 @@ export function matchesJourneyFilter(row: Pick<JourneyRow, 'stage' | 'exit'>, fi
   if ((STAGES as readonly string[]).includes(filter)) return row.stage === filter && !isOut(row)
   return legacyStatus(row) === filter
 }
+
+/** "pe***@example.com": enough for someone to recognise their own address. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@')
+  if (at < 1) return '***'
+  return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`
+}

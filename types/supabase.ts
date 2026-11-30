@@ -2977,6 +2977,34 @@ export type Database = {
           stage: string
         }[]
       }
+      journey_rows: {
+        Args: { p_event_id: string }
+        Returns: {
+          admitted_via: string
+          cancelled_at: string
+          email: string
+          email_bounced_at: string
+          email_delivered_at: string
+          email_sent_at: string
+          exit: string
+          id: string
+          in_meeting_at: string
+          is_member: boolean
+          join_clicked_at: string
+          left_at: string
+          mode: string
+          name: string
+          participated_minutes: number
+          pass_id: string
+          profile_id: string
+          registered_at: string
+          share_link_id: string
+          sharer_name: string
+          sharer_profile_id: string
+          source: string
+          stage: string
+        }[]
+      }
       get_event_registrations_for_viewer: {
         Args: { p_event_id: string; p_viewer: string }
         Returns: {
