@@ -184,17 +184,21 @@ export async function registerGuest(
   }
 
   let token: string
+  let registrationId: string
   if (reusable) {
     token = existingToken
     // Preserve first-touch attribution: only overwrite share_link_id when this
     // registration arrived through a share link. A direct re-registration
     // (no token) must not null out a prior sharer's attribution.
-    const { error: updateError } = await supabase
+    const { data: updated, error: updateError } = await supabase
       .from('guest_registrations')
       .update({ name, lang, share_link_id: shareLinkId ?? existing.share_link_id })
       .eq('event_id', eventId)
       .eq('email', email)
+      .select('id')
+      .single()
     if (updateError) return { success: false, error: 'Registration failed. Please try again.' }
+    registrationId = updated.id
   } else {
     token = randomBytes(32).toString('hex')
     const expiresAt = new Date(new Date(event.end_time).getTime() + 3 * 60 * 60 * 1000).toISOString()
@@ -202,12 +206,14 @@ export async function registerGuest(
     // expiry, and reactivation after cancel (all update the existing row with
     // a fresh token/expiry and clear cancelled_at). Keep first-touch
     // attribution when this re-registration carries no share link.
-    const { error: upsertError } = await supabase
+    const { data: upserted, error: upsertError } = await supabase
       .from('guest_registrations')
       .upsert(
         { event_id: eventId, email, name, lang, token, expires_at: expiresAt, cancelled_at: null, share_link_id: shareLinkId ?? existing?.share_link_id ?? null },
         { onConflict: 'event_id,email', ignoreDuplicates: false },
       )
+      .select('id')
+      .single()
     // The capacity check above is the fast path; trg_enforce_event_guest_capacity
     // (2608-DEV-718) is what actually holds the line when two submissions race
     // near the limit. Losing that race is "the event is full", not a transient
@@ -218,6 +224,7 @@ export async function registerGuest(
         ? { success: false, error: getEventFullMessage(lang) }
         : { success: false, error: 'Registration failed. Please try again.' }
     }
+    registrationId = upserted.id
   }
 
   // Atomically increment click_count on the share link
@@ -258,6 +265,7 @@ export async function registerGuest(
       html,
       template: 'guest_event_magic_link',
       meta:     { eventId, name },
+      registrationId,
     })
 
     if (!result.sent) {
@@ -383,6 +391,7 @@ export async function resendGuestLink(eventId: string, email: string): Promise<R
     html,
     template: MAGIC_LINK_TEMPLATE,
     meta:     { eventId, name: reg.name, resend: true },
+    registrationId: reg.id,
   })
 
   return NEUTRAL_RESULT
