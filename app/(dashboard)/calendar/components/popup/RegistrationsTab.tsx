@@ -20,7 +20,7 @@ type Props = {
 /**
  * The Registrations roster (2608-DEV-709). Every viewer hits the same route;
  * the tiering (admin all / core subtree / member own) is decided server-side
- * by get_event_registrations_for_viewer, so this component never filters.
+ * by event_journey (ADR-022), so this component never filters.
  */
 export default function RegistrationsTab({ eventId, t }: Props) {
   const { data, isLoading, isError } = useQuery<{ registrations: EventRegistration[] }>({

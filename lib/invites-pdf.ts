@@ -68,8 +68,9 @@ export function generateInvitesPdf(links: ShareLink[], memberName: string): void
 
   for (const link of links) {
     const guests   = link.guests
-    const attended = guests.filter(g => g.attended_at).length
-    const confirmed = guests.filter(g => g.status === 'confirmed' || g.attended_at).length
+    // status comes from event_journey via lib/invites (ADR-022).
+    const attended = guests.filter(g => g.status === 'attended').length
+    const confirmed = guests.filter(g => g.status === 'confirmed' || g.status === 'attended').length
 
     // ── Event block header ─────────────────────────────────────────────────
     if (y > 260) { doc.addPage(); y = 15 }
@@ -103,7 +104,7 @@ export function generateInvitesPdf(links: ShareLink[], memberName: string): void
         body: guests.map(g => [
           g.name,
           g.email ?? '',
-          g.attended_at !== null ? 'attended' : g.cancelled_at !== null ? 'cancelled' : g.status === 'confirmed' ? 'confirmed' : link.revoked_at !== null ? 'cancelled' : 'pending',
+          g.status,
           fmt(g.created_at),
           fmt(g.attended_at),
         ]),

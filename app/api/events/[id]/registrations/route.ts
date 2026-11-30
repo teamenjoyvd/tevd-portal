@@ -1,24 +1,41 @@
 // ── app/api/events/[id]/registrations/route.ts ────────────────────────────
-// GET — registrations for an event, tiered by who is asking (2608-DEV-709).
+// GET — the people on an event and the stage each has reached, tiered by who
+// is asking (2608-DEV-709, ADR-022).
 //
-// Replaces app/api/admin/events/[id]/registrations/route.ts, which was
-// admin-only. All tiering lives in get_event_registrations_for_viewer
-// (20260810000000_2608_feat_709_event_registrations_visibility_rpc.sql):
-// admin sees everything, core sees its inclusive LOS subtree, member sees its
-// own sign-up plus its own share-link guests. The TypeScript guard below only
-// has to exclude guests — it never narrows rows itself, so the roster can
-// never widen by a route edit alone.
+// All tiering and every stage live in event_journey
+// (20261130000500_2611_feat_896_event_journey.sql): admin sees everything,
+// core its inclusive LOS subtree, member its own sign-up plus its own guests.
+// The guard below only excludes guests; it never narrows rows itself, so the
+// roster can never widen by a route edit alone.
 //
 // p_viewer is the caller's own profile.id resolved server-side from Clerk. It
 // is never read from the request; that is what makes the DEFINER RPC safe.
 
 import { NextRequest } from 'next/server'
 import { withProfile } from '@/lib/supabase/with-profile'
+import { legacyStatus, type JourneyRow } from '@/lib/journey'
 import type { EventRegistration } from '@/app/(dashboard)/calendar/components/popup/types'
 
 type ViewerProfile = {
   id: string
   role: string
+}
+
+function toRegistration(r: JourneyRow): EventRegistration {
+  return {
+    id: r.id,
+    registrant: r.name,
+    email: r.email,
+    profile_id: r.profile_id,
+    is_member: r.is_member,
+    status: legacyStatus(r),
+    stage: r.stage,
+    exit: r.exit,
+    attended_at: r.in_meeting_at,
+    cancelled_at: r.cancelled_at,
+    created_at: r.registered_at,
+    sharer_name: r.sharer_name,
+  }
 }
 
 export async function GET(
@@ -42,21 +59,17 @@ export async function GET(
     return Response.json({ error: 'Guests cannot view registrations' }, { status: 403 })
   }
 
-  const { data, error } = await supabase.rpc('get_event_registrations_for_viewer', {
+  const { data, error } = await supabase.rpc('event_journey', {
     p_event_id: id,
     p_viewer: profile.id,
   })
 
-  // error.message is Postgres' own text — function names, column names, and
-  // for a malformed `id` the literal "invalid input syntax for type uuid".
-  // Log it, return the same shape of generic string the profile-lookup
-  // failure above already returns.
+  // error.message is Postgres' own text (function and column names, or
+  // "invalid input syntax for type uuid"). Log it; return a generic string.
   if (error) {
     console.error('[events/registrations] RPC failed:', { eventId: id, code: error.code, message: error.message })
     return Response.json({ error: 'Failed to load registrations' }, { status: 500 })
   }
 
-  // Same envelope key as the admin route this replaces, so the client query
-  // shape is unchanged.
-  return Response.json({ registrations: (data ?? []) as EventRegistration[] })
+  return Response.json({ registrations: ((data ?? []) as unknown as JourneyRow[]).map(toRegistration) })
 }

@@ -57,6 +57,11 @@ const cancel = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/eve
 const cancelPassed = (cancel.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`event cancel SQL (${cancelPassed} checks)`, cancel.code === 0 && cancelPassed > 0, cancel.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2611-DEV-896: event_journey stages, exits and tiering, same harness.
+const journey = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/journey.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const journeyPassed = (journey.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`event journey SQL (${journeyPassed} checks)`, journey.code === 0 && journeyPassed > 0, journey.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {

@@ -1,16 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { fetchEventShares, type EventShareGuest } from './event-shares'
+import { fetchEventShares } from './event-shares'
+import type { JourneyRow } from '@/lib/journey'
 
-// Unit coverage for the guest-filter mapper in fetchEventShares (issue
-// 2608-DEV-705). The hazard this guards: guest_registrations.email became
-// nullable so the table can also hold MEMBER registrations, and the mapper
-// runs string methods over every nested guest row. A member row (email: null)
-// must flow through the status derivation and the name search untouched —
-// `name` stays NOT NULL precisely so this code can keep calling
-// .toLowerCase() on it unguarded.
-
-// -- Seams --------------------------------------------------------------------
+// fetchEventShares reads people from event_journey (2611-DEV-896) and keeps
+// the status and name filters in TypeScript. Member rows arrive with a NULL
+// email, so the name search must not touch email (2608-DEV-705).
 
 type RawLink = {
   id: string
@@ -20,93 +15,82 @@ type RawLink = {
   created_at: string
   revoked_at: string | null
   event: { id: string; title: string; start_time: string } | null
-  guests: EventShareGuest[]
 }
 
-/**
- * Minimal thenable stand-in for the PostgREST query builder: every filter
- * method returns `this`, and awaiting the builder resolves the fixed result.
- */
-function buildClient(links: RawLink[]) {
+function buildClient(links: RawLink[], journey: Record<string, JourneyRow[]>, calls: unknown[] = []) {
   const builder = {
     select: () => builder,
     eq: () => builder,
     gte: () => builder,
     lte: () => builder,
     order: () => builder,
-    then: (resolve: (v: { data: RawLink[]; error: null }) => unknown) =>
-      resolve({ data: links, error: null }),
+    then: (resolve: (v: { data: RawLink[]; error: null }) => unknown) => resolve({ data: links, error: null }),
   }
-  return { from: () => builder } as unknown as SupabaseClient
+  return {
+    from: () => builder,
+    rpc: async (fn: string, args: { p_event_id: string; p_viewer: string }) => {
+      calls.push([fn, args])
+      return { data: journey[args.p_event_id] ?? [], error: null }
+    },
+  } as unknown as SupabaseClient
 }
 
-function guest(over: Partial<EventShareGuest> & { id: string; name: string }): EventShareGuest {
+function row(over: Partial<JourneyRow> & { id: string; name: string }): JourneyRow {
   return {
-    email: 'guest@example.com',
-    status: 'pending',
-    attended_at: null,
-    cancelled_at: null,
-    created_at: '2026-08-01T10:00:00.000Z',
+    source: 'admission', pass_id: null, email: 'guest@example.com', profile_id: null, is_member: false,
+    mode: 'online', admitted_via: 'registration', share_link_id: 'l1', sharer_profile_id: 'p1', sharer_name: 'Me',
+    registered_at: '2026-08-01T10:00:00.000Z', email_sent_at: null, email_delivered_at: null, email_bounced_at: null,
+    join_clicked_at: null, in_meeting_at: null, left_at: null, participated_minutes: null, cancelled_at: null,
+    stage: 'registered', exit: null,
     ...over,
   }
 }
 
-/** A member registration: no email, no token, no expiry — 2608-DEV-705 shape. */
-const memberRow = guest({ id: 'm1', name: 'Ivan Petrov', email: null, status: 'confirmed' })
-const guestRow = guest({ id: 'g1', name: 'Външен Гост', email: 'ext@example.com' })
+const link = (id = 'l1', eventId = 'e1'): RawLink => ({
+  id, token: `tok-${id}`, share_method: 'native', click_count: 3, created_at: '2026-08-01T09:00:00.000Z', revoked_at: null,
+  event: { id: eventId, title: 'Kickoff', start_time: '2026-09-01T18:00:00.000Z' },
+})
 
-function link(guests: EventShareGuest[], revoked_at: string | null = null): RawLink {
-  return {
-    id: 'l1',
-    token: 'tok',
-    share_method: 'native',
-    click_count: 3,
-    created_at: '2026-08-01T09:00:00.000Z',
-    revoked_at,
-    event: { id: 'e1', title: 'Trip Kickoff', start_time: '2026-09-01T18:00:00.000Z' },
-    guests,
-  }
-}
+const memberRow = row({ id: 'm1', name: 'Ivan Petrov', email: null, profile_id: 'pm', is_member: true, source: 'registration' })
+const guestRow = row({ id: 'g1', name: 'Външен Гост', email: 'ext@example.com', stage: 'in_meeting', in_meeting_at: '2026-09-01T18:05:00.000Z' })
 
-async function run(links: RawLink[], filters = {}) {
-  const { data, error } = await fetchEventShares(buildClient(links), 'p1', filters)
+async function run(links: RawLink[], journey: Record<string, JourneyRow[]>, filters = {}) {
+  const { data, error } = await fetchEventShares(buildClient(links, journey), 'p1', filters)
   expect(error).toBeNull()
   return data!
 }
 
-// -- Tests --------------------------------------------------------------------
-
-describe('fetchEventShares — member rows (email: null)', () => {
-  it('passes a member row through the mapper without throwing', async () => {
-    const data = await run([link([memberRow, guestRow])])
-    expect(data[0].guests.map(g => g.id)).toEqual(['m1', 'g1'])
-    expect(data[0].guests[0].email).toBeNull()
+describe('fetchEventShares', () => {
+  it('asks event_journey once per event, as the member', async () => {
+    const calls: unknown[] = []
+    await fetchEventShares(buildClient([link('l1', 'e1'), link('l2', 'e1'), link('l3', 'e2')], {}, calls), 'p1', {})
+    expect(calls).toEqual([
+      ['event_journey', { p_event_id: 'e1', p_viewer: 'p1' }],
+      ['event_journey', { p_event_id: 'e2', p_viewer: 'p1' }],
+    ])
   })
 
-  it('derives status for a member row from attended_at/cancelled_at/status, not email', async () => {
-    const attended = guest({ id: 'm2', name: 'Attended Member', email: null, attended_at: '2026-09-01T19:00:00.000Z' })
-    const cancelled = guest({ id: 'm3', name: 'Cancelled Member', email: null, cancelled_at: '2026-08-20T12:00:00.000Z' })
-    const pending = guest({ id: 'm4', name: 'Pending Member', email: null })
-
-    expect((await run([link([attended])], { status: 'attended' }))[0].guests).toHaveLength(1)
-    expect((await run([link([cancelled])], { status: 'cancelled' }))[0].guests).toHaveLength(1)
-    expect((await run([link([memberRow])], { status: 'confirmed' }))[0].guests).toHaveLength(1)
-    expect((await run([link([pending])], { status: 'pending' }))[0].guests).toHaveLength(1)
+  it('puts each person under the link that brought them, and drops the rest', async () => {
+    const other = row({ id: 'o1', name: 'Other', share_link_id: 'l2' })
+    const own = row({ id: 'self', name: 'Me', share_link_id: null })
+    const data = await run([link('l1'), link('l2')], { e1: [memberRow, guestRow, other, own] })
+    expect(data.find((l) => l.id === 'l1')!.guests.map((g) => g.id)).toEqual(['m1', 'g1'])
+    expect(data.find((l) => l.id === 'l2')!.guests.map((g) => g.id)).toEqual(['o1'])
   })
 
-  it('treats a member row on a revoked link as cancelled, same as a guest row', async () => {
-    const data = await run([link([memberRow, guestRow], '2026-08-05T00:00:00.000Z')], { status: 'cancelled' })
-    // memberRow is status 'confirmed' — confirmed outranks link revocation.
-    expect(data[0].guests.map(g => g.id)).toEqual(['g1'])
+  it('maps the stage to a status and the meeting time to attended_at', async () => {
+    const [l] = await run([link()], { e1: [guestRow] })
+    expect(l.guests[0]).toMatchObject({ status: 'attended', stage: 'in_meeting', attended_at: '2026-09-01T18:05:00.000Z' })
   })
 
-  it('matches a member row by name search even though email is null', async () => {
-    const data = await run([link([memberRow, guestRow])], { q: 'ivan' })
-    expect(data[0].guests.map(g => g.id)).toEqual(['m1'])
+  it('filters by status', async () => {
+    const revoked = row({ id: 'r1', name: 'Revoked', exit: 'revoked' })
+    const data = await run([link()], { e1: [memberRow, guestRow, revoked] }, { status: 'cancelled' })
+    expect(data[0].guests.map((g) => g.id)).toEqual(['r1'])
   })
 
-  it('excludes non-matching rows without dereferencing email', async () => {
-    const data = await run([link([memberRow, guestRow])], { q: 'nobody' })
-    expect(data[0].guests).toHaveLength(0)
+  it('matches a member row by name although its email is null', async () => {
+    expect((await run([link()], { e1: [memberRow, guestRow] }, { q: 'ivan' }))[0].guests.map((g) => g.id)).toEqual(['m1'])
+    expect((await run([link()], { e1: [memberRow, guestRow] }, { q: 'nobody' }))[0].guests).toHaveLength(0)
   })
 })

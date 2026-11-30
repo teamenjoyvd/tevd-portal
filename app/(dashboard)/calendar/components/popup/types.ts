@@ -1,3 +1,4 @@
+import type { Exit, Stage } from '@/lib/journey'
 import type { ViewerTicket } from '@/lib/server/tickets/viewer'
 export type CallerRequest = {
   id: string
@@ -23,17 +24,21 @@ export type RoleSlot = {
 }
 
 // One row of /api/events/[id]/registrations — the shape returned by
-// get_event_registrations_for_viewer (2608-DEV-709). Covers members and
+// event_journey (2611-DEV-896; tiering from 2608-DEV-709). Covers members and
 // guests alike; `is_member` says which.
 export type EventRegistration = {
   id: string
   registrant: string
-  // NULL on member rows, and enforced there by
-  // guest_registrations_guest_xor_member_chk rather than by any masking code.
+  // NULL on member rows unless the viewer is an admin (event_journey masks it).
   email: string | null
   profile_id: string | null
   is_member: boolean
+  /** pending | confirmed | attended | cancelled, mapped from stage and exit. */
   status: string
+  /** ADR-022 journey stage and exit, computed by event_journey. */
+  stage: Stage
+  exit: Exit | null
+  /** First in the meeting (Zoom join or door check-in). */
   attended_at: string | null
   cancelled_at: string | null
   created_at: string
