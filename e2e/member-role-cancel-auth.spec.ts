@@ -56,15 +56,17 @@ test.beforeAll(async () => {
   memberProfileId = profile.id
 
   const now = Date.now()
-  // +6h, comfortably outside the 60-minute cutoff (ROLE_CUTOFF_MS). At +30m the
-  // role buttons would render locked and every assertion below would fail for
-  // the wrong reason.
+  // +90m: outside the 60-minute cutoff (ROLE_CUTOFF_MS) — at +30m the role
+  // buttons would render locked and every assertion below would fail for the
+  // wrong reason — yet near enough to stay in today's month in Sofia. At +6h a
+  // run after 16:00 UTC on a month's last day seeded the event into next month,
+  // off the month view the test opens.
   const { data: event, error: insertError } = await sb
     .from('calendar_events')
     .insert({
       title: EVENT_TITLE,
-      start_time: new Date(now + 6 * 3600_000).toISOString(),
-      end_time: new Date(now + 7 * 3600_000).toISOString(),
+      start_time: new Date(now + 90 * 60_000).toISOString(),
+      end_time: new Date(now + 150 * 60_000).toISOString(),
       week_number: 1,
       allow_guest_registration: true,
       // The slot-sync trigger (20260512000600) materialises event_role_slots
