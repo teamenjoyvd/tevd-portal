@@ -9,25 +9,30 @@ import { TranslationKey } from '@/lib/i18n/translations'
 
 export const TZ = 'Europe/Sofia'
 
-/** 18.03.2026 */
-export function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('bg-BG', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: TZ,
-  })
+// [2611-DEV-879] bg-BG appends the year marker "г." ("18.03.2026 г."), so
+// the numeric dates are put together from parts instead of taken whole.
+const SOFIA_DATE_FMT = new Intl.DateTimeFormat('bg-BG', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: TZ,
+})
+
+function sofiaDate(iso: string): string {
+  const parts = SOFIA_DATE_FMT.formatToParts(new Date(iso))
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${part('day')}.${part('month')}.${part('year')}`
 }
 
-/** Сряда, 18.03.2026 (weekday + full date, for event popups) */
+/** 18.03.2026 */
+export function formatDate(iso: string): string {
+  return sofiaDate(iso)
+}
+
+/** сряда, 18.03.2026 (weekday + full date, for event popups) */
 export function formatLongDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('bg-BG', {
-    weekday: 'long',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: TZ,
-  })
+  const weekday = new Date(iso).toLocaleDateString('bg-BG', { weekday: 'long', timeZone: TZ })
+  return `${weekday}, ${sofiaDate(iso)}`
 }
 
 /** 14:30 (24h) */
@@ -42,15 +47,7 @@ export function formatTime(iso: string): string {
 
 /** 18.03.2026, 14:30 */
 export function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('bg-BG', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: TZ,
-  })
+  return `${sofiaDate(iso)}, ${formatTime(iso)}`
 }
 
 /** Вт 01.12 / Tue 01.12 — short weekday plus day.month, in the UI language (2611-DEV-843) */

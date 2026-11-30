@@ -3,6 +3,7 @@ import type { JSONContent } from '@tiptap/core'
 import type { TranslationKey } from '@/lib/i18n/translations'
 import {
   formatDate,
+  formatLongDate,
   formatTime,
   formatDateTime,
   formatCurrency,
@@ -21,7 +22,21 @@ const FIXED_ISO = '2026-03-18T12:00:00.000Z'
 
 describe('formatDate', () => {
   it('formats as DD.MM.YYYY in Europe/Sofia', () => {
-    expect(formatDate(FIXED_ISO)).toBe('18.03.2026 г.')
+    expect(formatDate(FIXED_ISO)).toBe('18.03.2026')
+  })
+})
+
+describe('formatLongDate', () => {
+  it('formats as weekday, DD.MM.YYYY with no year marker', () => {
+    expect(formatLongDate(FIXED_ISO)).toBe('сряда, 18.03.2026')
+  })
+})
+
+describe('formatDate across midnight', () => {
+  // 22:30Z on 31 Dec is already 1 Jan in Sofia.
+  it('uses the Sofia calendar day', () => {
+    expect(formatDate('2026-12-31T22:30:00.000Z')).toBe('01.01.2027')
+    expect(formatDateTime('2026-12-31T22:30:00.000Z')).toBe('01.01.2027, 00:30')
   })
 })
 
@@ -33,7 +48,7 @@ describe('formatTime', () => {
 
 describe('formatDateTime', () => {
   it('formats as DD.MM.YYYY, HH:mm in Europe/Sofia', () => {
-    expect(formatDateTime(FIXED_ISO)).toBe('18.03.2026 г., 14:00')
+    expect(formatDateTime(FIXED_ISO)).toBe('18.03.2026, 14:00')
   })
 })
 
