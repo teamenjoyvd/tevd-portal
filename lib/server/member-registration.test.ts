@@ -615,7 +615,7 @@ describe('attendEvent — confirmation email', () => {
     const props = (renderEmailTemplate.mock.calls[0][0] as unknown as { props: Record<string, unknown> }).props
     expect(props.lang).toBe('bg')
     // Cyrillic weekday — the bg branch still goes through formatLongDate.
-    expect(props.eventDateLabel).toMatch(/^[а-я]+, \d{2}\.\d{2}\.\d{4} г\., \d{2}:\d{2} – \d{2}:\d{2}$/)
+    expect(props.eventDateLabel).toMatch(/^[а-я]+, \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2} – \d{2}:\d{2}$/)
   })
 
   it('sends on a reactivated registration', async () => {
