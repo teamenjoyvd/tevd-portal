@@ -72,6 +72,11 @@ const views = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/view
 const viewsPassed = (views.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`view security SQL (${viewsPassed} checks)`, views.code === 0 && viewsPassed > 0, views.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-921: invite-link opens, same harness.
+const visits = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/share-visits.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const visitsPassed = (visits.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`share link visits SQL (${visitsPassed} checks)`, visits.code === 0 && visitsPassed > 0, visits.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {

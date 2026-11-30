@@ -38,7 +38,8 @@ type GuestRow = {
 type ShareLink = {
   id: string
   share_method: 'native' | 'clipboard'
-  click_count: number
+  opens: number
+  visitors: number
   created_at: string
   revoked_at: string | null
   event: { id: string; title: string; start_time: string }
@@ -93,7 +94,7 @@ export function generateInvitesPdf(links: ShareLink[], memberName: string): void
     )
     y += 4
     doc.text(
-      `Clicks: ${link.click_count}  ·  Registrations: ${guests.length}  ·  Confirmed: ${confirmed}  ·  Attended: ${attended}`,
+      `Opens: ${link.opens}  ·  Visitors: ${link.visitors}  ·  Registrations: ${guests.length}  ·  Confirmed: ${confirmed}  ·  Attended: ${attended}`,
       14, y,
     )
     y += 4

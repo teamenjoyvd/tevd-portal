@@ -165,7 +165,8 @@ export const profile = {
   // InvitesSection
   'profile.invites.title':                { en: 'My Invites',                 bg: 'Моите покани'                         },
   'profile.invites.empty':                { en: 'No results match your filters.', bg: 'Няма резултати за избраните филтри.'  },
-  'profile.invites.clicks':               { en: 'clicks',                     bg: 'кликове'                              },
+  'profile.invites.opens':                { en: 'opens',                      bg: 'отваряния'                            },
+  'profile.invites.visitors':             { en: 'visitors',                   bg: 'посетители'                           },
   'profile.invites.registrations':        { en: 'registrations',              bg: 'регистрации'                          },
   'profile.invites.inMeeting':            { en: 'in the meeting',             bg: 'в срещата' },
   'profile.invites.nudge.title':          { en: 'Who needs a nudge',          bg: 'Кого да подсетите' },

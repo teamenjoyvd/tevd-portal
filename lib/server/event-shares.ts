@@ -30,7 +30,10 @@ export interface EventShareLink {
   id: string
   token: string
   share_method: string
-  click_count: number
+  /** Times the link was opened in a browser (2612-DEV-921); bots don't count. */
+  opens: number
+  /** Distinct visitors: per day for guests, per profile for members. */
+  visitors: number
   created_at: string
   revoked_at: string | null
   event: { id: string; title: string; start_time: string } | null
@@ -66,7 +69,7 @@ export async function fetchEventShares(
 ): Promise<{ data: EventShareLink[] | null; error: PostgrestError | null }> {
   let query = supabase
     .from('event_share_links')
-    .select('id, token, share_method, click_count, created_at, revoked_at, event:calendar_events ( id, title, start_time )')
+    .select('id, token, share_method, created_at, revoked_at, event:calendar_events ( id, title, start_time )')
     .eq('profile_id', profileId)
     .order('created_at', { ascending: false })
 
@@ -80,7 +83,24 @@ export async function fetchEventShares(
 
   // PostgREST resolves `event:calendar_events(...)` to one object at runtime;
   // the untyped builder infers an array, so cast through unknown.
-  const links = (data ?? []) as unknown as Omit<EventShareLink, 'guests'>[]
+  const links = (data ?? []) as unknown as Omit<EventShareLink, 'guests' | 'opens' | 'visitors'>[]
+
+  // Opens per link. A guest counts once a day (the hash changes daily); a
+  // member once per profile across days.
+  const opens = new Map<string, { opens: number; visitors: Set<string> }>()
+  if (links.length > 0) {
+    const { data: visits, error: visitsError } = await supabase
+      .from('share_link_visits')
+      .select('link_id, visit_day, visitor_hash, profile_id, opens')
+      .in('link_id', links.map((l) => l.id))
+    if (visitsError) return { data: null, error: visitsError }
+    for (const v of (visits ?? []) as { link_id: string; visit_day: string; visitor_hash: string; profile_id: string | null; opens: number }[]) {
+      const entry = opens.get(v.link_id) ?? { opens: 0, visitors: new Set<string>() }
+      entry.opens += v.opens
+      entry.visitors.add(v.profile_id !== null ? `p:${v.profile_id}` : `${v.visit_day}:${v.visitor_hash}`)
+      opens.set(v.link_id, entry)
+    }
+  }
 
   const eventIds = [...new Set(links.map((l) => l.event?.id).filter((id): id is string => !!id))]
   const byLink = new Map<string, EventShareGuest[]>()
@@ -101,6 +121,8 @@ export async function fetchEventShares(
   const q = filters.q?.toLowerCase()
   const result = links.map((link) => ({
     ...link,
+    opens: opens.get(link.id)?.opens ?? 0,
+    visitors: opens.get(link.id)?.visitors.size ?? 0,
     guests: (byLink.get(link.id) ?? []).filter(
       (g) => matchesJourneyFilter(g, filters.status ?? 'all') && (!q || g.name.toLowerCase().includes(q)),
     ),

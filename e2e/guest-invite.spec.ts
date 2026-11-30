@@ -38,6 +38,7 @@ type Fixture = {
   meetingUrl: string | null
   shareToken: string
   revokedShareToken: string
+  visitToken: string
   shareLinkIds: string[]
 }
 
@@ -61,25 +62,29 @@ test.beforeAll(async () => {
     .limit(1)
     .maybeSingle()
 
-  const { data: profile } = await sb
+  // Two profiles: one active link per profile and event is allowed, and the
+  // open-counting test needs a link of its own.
+  const { data: profiles } = await sb
     .from('profiles')
     .select('id')
-    .limit(1)
-    .maybeSingle()
+    .limit(2)
+  const [profile, visitOwner] = profiles ?? []
 
-  if (!event || !profile) {
+  if (!event || !profile || !visitOwner) {
     fx = null
     return
   }
 
   const shareToken = `e2e-share-${TEST_RUN_ID}`
   const revokedShareToken = `e2e-share-revoked-${TEST_RUN_ID}`
+  const visitToken = `e2e-share-visit-${TEST_RUN_ID}`
 
   const { data: links, error } = await sb
     .from('event_share_links')
     .insert([
       { profile_id: profile.id, event_id: event.id, token: shareToken, share_method: 'clipboard' },
       { profile_id: profile.id, event_id: event.id, token: revokedShareToken, share_method: 'clipboard', revoked_at: new Date().toISOString() },
+      { profile_id: visitOwner.id, event_id: event.id, token: visitToken, share_method: 'clipboard' },
     ])
     .select('id')
 
@@ -93,6 +98,7 @@ test.beforeAll(async () => {
     meetingUrl: event.meeting_url,
     shareToken,
     revokedShareToken,
+    visitToken,
     shareLinkIds: links.map(l => l.id),
   }
 })
@@ -198,6 +204,29 @@ test('registering through a revoked share link is blocked', async ({ page }) => 
 
   await page.goto(`/events/${eventId}/register?share=${revokedShareToken}`)
   await expect(page.getByText('This share link is no longer active.')).toBeVisible()
+})
+
+// -- 2612-DEV-921: an open counts only when the page's script runs ------------
+// Link-preview bots fetch the HTML and run nothing, like the plain request here.
+
+test('a browser opening a share link is counted; a plain fetch is not', async ({ page, request }) => {
+  skipIfUnseeded()
+  const { eventId, visitToken } = fx!
+  const visits = async () => {
+    const { data } = await sb!
+      .from('share_link_visits')
+      .select('opens, link:event_share_links!inner(token)')
+      .eq('link.token', visitToken)
+    return (data ?? []).reduce((n, v) => n + (v.opens as number), 0)
+  }
+
+  const res = await request.get(`/events/${eventId}/register?share=${visitToken}`)
+  expect(res.ok()).toBe(true)
+  await page.waitForTimeout(1_500)
+  expect(await visits(), 'a fetch that runs no script records nothing').toBe(0)
+
+  await page.goto(`/events/${eventId}/register?share=${visitToken}`)
+  await expect.poll(visits, { timeout: 15_000 }).toBe(1)
 })
 
 // -- bg-language variant renders Bulgarian copy -------------------------------

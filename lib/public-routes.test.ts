@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { PUBLIC_ROUTE_PATTERNS, isPublicRoute } from '@/lib/public-routes'
 
 describe('PUBLIC_ROUTE_PATTERNS', () => {
-  it('equals the documented 18-entry guest surface exactly', () => {
+  it('equals the documented 19-entry guest surface exactly', () => {
     expect(PUBLIC_ROUTE_PATTERNS).toEqual([
       '/',
       '/about',
@@ -18,13 +18,14 @@ describe('PUBLIC_ROUTE_PATTERNS', () => {
       '/api/webhooks/(.*)',
       '/api/internal/jobs/(.*)',
       '/api/tickets/checkout',
+      '/api/share-links/visit',
       '/api/calendar',
       '/api/calendar/(.*)',
       '/api/events/:id',
       '/api/socials',
       '/api/socials/(.*)',
     ])
-    expect(PUBLIC_ROUTE_PATTERNS).toHaveLength(18)
+    expect(PUBLIC_ROUTE_PATTERNS).toHaveLength(19)
   })
 })
 
@@ -51,6 +52,7 @@ describe('isPublicRoute', () => {
     '/api/webhooks/zoom',
     '/api/webhooks/stripe',
     '/api/tickets/checkout',
+    '/api/share-links/visit',
     '/events/123/buy',
     '/api/internal/jobs/zoom-import-sessions',
     '/api/calendar',

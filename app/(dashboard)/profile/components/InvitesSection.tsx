@@ -46,7 +46,8 @@ type ShareLink = {
   id:           string
   token:        string
   share_method: 'native' | 'clipboard'
-  click_count:  number
+  opens:        number
+  visitors:     number
   created_at:   string
   revoked_at:   string | null
   event: { id: string; title: string; start_time: string }
@@ -324,7 +325,7 @@ export function InvitesSection() {
                     className="flex items-center flex-wrap gap-3 text-[10px] font-semibold hover:opacity-70 transition-opacity"
                     style={{ color: 'var(--text-secondary)' }}
                   >
-                    <span>{link.click_count} {t('profile.invites.clicks')}</span>
+                    <span>{link.opens} {t('profile.invites.opens')} · {link.visitors} {t('profile.invites.visitors')}</span>
                     <span>→</span>
                     <span>{guests.length} {t('profile.invites.registrations')}</span>
                     <span>→</span>

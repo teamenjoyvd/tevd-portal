@@ -1819,6 +1819,47 @@ export type Database = {
         }
         Relationships: []
       }
+      share_link_visits: {
+        Row: {
+          first_seen: string
+          last_seen: string
+          link_id: string
+          opens: number
+          owner_id: string
+          profile_id: string | null
+          visit_day: string
+          visitor_hash: string
+        }
+        Insert: {
+          first_seen?: string
+          last_seen?: string
+          link_id: string
+          opens?: number
+          owner_id: string
+          profile_id?: string | null
+          visit_day: string
+          visitor_hash: string
+        }
+        Update: {
+          first_seen?: string
+          last_seen?: string
+          link_id?: string
+          opens?: number
+          owner_id?: string
+          profile_id?: string | null
+          visit_day?: string
+          visitor_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "share_link_visits_link_id_fkey"
+            columns: ["link_id"]
+            isOneToOne: false
+            referencedRelation: "event_share_links"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       social_posts: {
         Row: {
           caption: string | null
@@ -3234,6 +3275,10 @@ export type Database = {
         Returns: Json
       }
       rebuild_tree_paths: { Args: never; Returns: undefined }
+      record_share_link_visit: {
+        Args: { p_ip: string; p_profile_id: string | null; p_token: string; p_user_agent: string }
+        Returns: boolean
+      }
       redeem_pass_entries: {
         Args: {
           p_actor: string

@@ -7,6 +7,7 @@ import { getTicketFlow } from '@/lib/server/tickets/flow'
 import { TicketRegister } from './components/TicketRegister'
 import { RegisterForm } from './components/RegisterForm'
 import { MemberAttendPanel } from './components/MemberAttendPanel'
+import { ShareVisitBeacon } from './components/ShareVisitBeacon'
 import { ResendLinkForm } from '../components/ResendLinkForm'
 import { t } from '@/lib/i18n'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
@@ -21,8 +22,17 @@ type SharerProfile = { first_name: string | null; last_name: string | null } | n
 type MemberIdentity = { id: string; first_name: string | null; last_name: string | null }
 
 export default async function GuestRegisterPage({ params, searchParams }: Props) {
-  const { eventId }  = await params
-  const { share }    = await searchParams
+  const { eventId } = await params
+  const { share } = await searchParams
+  return (
+    <>
+      {share !== undefined && share !== '' && <ShareVisitBeacon token={share} />}
+      <RegisterContent eventId={eventId} share={share} />
+    </>
+  )
+}
+
+async function RegisterContent({ eventId, share }: { eventId: string; share: string | undefined }) {
   const supabase     = createServiceClient()
 
   const lang = await getLangFromCookies()
