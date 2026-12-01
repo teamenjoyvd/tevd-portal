@@ -82,6 +82,11 @@ const writers = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/wr
 const writersPassed = (writers.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`registration writers SQL (${writersPassed} checks)`, writers.code === 0 && writersPassed > 0, writers.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-936: unmatched Zoom participants, same harness.
+const unmatched = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/unmatched.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const unmatchedPassed = (unmatched.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`unmatched Zoom participants SQL (${unmatchedPassed} checks)`, unmatched.code === 0 && unmatchedPassed > 0, unmatched.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {
