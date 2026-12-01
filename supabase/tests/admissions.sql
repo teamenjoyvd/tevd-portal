@@ -171,3 +171,12 @@ SELECT pg_temp.ok('turning reminders off clears them',
 UPDATE calendar_events SET reminders_enabled = true WHERE id = (SELECT meet FROM ev);
 SELECT pg_temp.ok('turning them back on re-queues the admission',
   count(*) = 2) FROM notification_queue WHERE admission_id = ((SELECT r FROM r3)->'admission'->>'id')::uuid;
+
+-- 2612-DEV-970: cancelling a Google event that took registrations revokes its
+-- places instead of refusing it as "not a ticketed event".
+CREATE TEMP TABLE g AS SELECT pg_temp.event('google', 'https://meet.example/cxl') AS ev;
+SELECT pg_temp.reg((SELECT ev FROM g), 'Gina', 'online');
+SELECT pg_temp.ok('cancelling a Google event revokes its admissions',
+  count(*) = 1 AND bool_and(status = 'revoked')) FROM g, LATERAL cancel_ticketed_session(g.ev, NULL);
+SELECT pg_temp.ok('and marks its tickets cancelled',
+  tickets_cancelled_at IS NOT NULL) FROM calendar_events WHERE id = (SELECT ev FROM g);
