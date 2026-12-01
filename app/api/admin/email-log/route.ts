@@ -21,17 +21,19 @@ export async function GET(req: Request) {
 
   let query = supabase
     .from('notification_delivery_log')
-    .select('id, template, recipient, status, error, resend_id, created_at, payload, queue_id', { count: 'exact' })
+    .select('id, template, recipient, status, error, resend_id, created_at, payload, queue_id, delivered_at, bounced_at', { count: 'exact' })
     .eq('channel', 'email')
     .order('created_at', { ascending: false })
     .range(from, to)
 
-  if (status && status !== 'all') query = query.eq('status', status)
+  // 2612-DEV-960: bounced is a delivery outcome from the Resend webhook, not a send status.
+  if (status === 'bounced') query = query.not('bounced_at', 'is', null)
+  else if (status && status !== 'all') query = query.eq('status', status)
   if (template && template !== 'all') query = query.eq('template', template)
 
-  const { data, count, error } = await query
+  const [{ data, count, error }, tracking] = await Promise.all([query, supabase.rpc('email_tracking_ok')])
 
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
-  return Response.json({ rows: data ?? [], total: count ?? 0 })
+  return Response.json({ rows: data ?? [], total: count ?? 0, tracking_ok: tracking.error ? null : tracking.data !== false })
 }

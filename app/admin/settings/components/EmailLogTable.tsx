@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { t } from '@/lib/i18n'
 import { fetchJson } from '@/lib/utils/fetchJson'
+import { formatDateTime } from '@/lib/format'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -17,11 +18,15 @@ type EmailLogRow = {
   created_at: string
   sent_at: string | null
   payload: Record<string, unknown>
+  delivered_at: string | null
+  bounced_at: string | null
 }
 
 type LogsResponse = {
   rows: EmailLogRow[]
   total: number
+  /** 2612-DEV-960: false when the Resend webhook isn't arriving; null when unknown. */
+  tracking_ok: boolean | null
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -59,7 +64,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
 
 export function EmailLogTable() {
   const qc = useQueryClient()
-  const [statusFilter, setStatusFilter] = useState<'all' | 'sent' | 'failed' | 'pending'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'sent' | 'failed' | 'pending' | 'bounced'>('all')
   const [templateFilter, setTemplateFilter] = useState('all')
   const [page, setPage] = useState(0)
   const [retryingId, setRetryingId] = useState<string | null>(null)
@@ -99,6 +104,7 @@ export function EmailLogTable() {
     { key: 'sent' as const, labelKey: 'admin.settings.emailLog.filter.sent' as const },
     { key: 'failed' as const, labelKey: 'admin.settings.emailLog.filter.failed' as const },
     { key: 'pending' as const, labelKey: 'admin.settings.emailLog.filter.pending' as const },
+    { key: 'bounced' as const, labelKey: 'admin.settings.emailLog.filter.bounced' as const },
   ]
 
   return (
@@ -113,7 +119,7 @@ export function EmailLogTable() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {STATUS_FILTERS.map(s => (
             <button
               key={s.key}
@@ -146,6 +152,12 @@ export function EmailLogTable() {
         </select>
       </div>
 
+      {data?.tracking_ok === false && (
+        <p data-testid="email-log-tracking-off" className="text-xs px-3 py-2 rounded-container bg-status-pending-bg text-status-pending-fg">
+          {t('admin.settings.emailLog.delivery.trackingOff', 'en')}
+        </p>
+      )}
+
       {retryError && (
         <p className="text-xs px-3 py-2 rounded-container bg-status-alert-bg text-status-alert-fg border border-status-alert-fg/30">
           {t('admin.settings.emailLog.retryError', 'en')} {retryError}
@@ -163,13 +175,14 @@ export function EmailLogTable() {
       ) : (
         <div className="rounded-container border overflow-hidden" style={{ borderColor: 'var(--border-default)' }}>
           <div
-            className="hidden md:grid grid-cols-[1fr_1fr_1fr_auto_auto] gap-4 px-4 py-2.5 text-[10px] font-semibold uppercase tracking-widest"
+            className="hidden md:grid grid-cols-[1fr_1fr_1fr_auto_auto_auto] gap-4 px-4 py-2.5 text-[10px] font-semibold uppercase tracking-widest"
             style={{ backgroundColor: 'var(--bg-card-raised)', color: 'var(--text-tertiary)', borderBottom: '1px solid var(--border-default)' }}
           >
             <span>{t('admin.settings.emailLog.col.template', 'en')}</span>
             <span>{t('admin.settings.emailLog.col.recipient', 'en')}</span>
             <span>{t('admin.settings.emailLog.col.sentAt', 'en')}</span>
             <span>{t('admin.settings.emailLog.col.status', 'en')}</span>
+            <span>{t('admin.settings.emailLog.col.delivery', 'en')}</span>
             <span></span>
           </div>
 
@@ -178,7 +191,7 @@ export function EmailLogTable() {
             return (
               <div
                 key={row.id}
-                className="px-4 py-3 flex flex-col md:grid md:grid-cols-[1fr_1fr_1fr_auto_auto] md:items-center gap-2 md:gap-4"
+                className="px-4 py-3 flex flex-col md:grid md:grid-cols-[1fr_1fr_1fr_auto_auto_auto] md:items-center gap-2 md:gap-4"
                 style={{ borderTop: i > 0 ? '1px solid var(--border-default)' : 'none' }}
               >
                 <div className="flex flex-col gap-0.5">
@@ -199,6 +212,7 @@ export function EmailLogTable() {
                 >
                   {row.status}
                 </span>
+                <DeliveryCell row={row} />
                 <div className="flex justify-end">
                   {row.status === 'failed' && (
                     <button
@@ -245,3 +259,24 @@ export function EmailLogTable() {
     </div>
   )
 }
+
+/** 2612-DEV-960: what the Resend webhook said about this email, if anything. */
+function DeliveryCell({ row }: { row: Pick<EmailLogRow, 'delivered_at' | 'bounced_at'> }) {
+  if (row.bounced_at) {
+    return (
+      <span data-testid="delivery-bounced" className="text-[10px] font-semibold px-2.5 py-0.5 rounded-control whitespace-nowrap w-fit"
+        style={{ backgroundColor: 'var(--status-alert-bg)', color: 'var(--status-alert-fg)' }}>
+        {t('admin.settings.emailLog.delivery.bounced', 'en')} · {formatDateTime(row.bounced_at)}
+      </span>
+    )
+  }
+  if (row.delivered_at) {
+    return (
+      <span data-testid="delivery-delivered" className="text-[10px] font-semibold whitespace-nowrap" style={{ color: 'var(--status-success-fg)' }}>
+        {t('admin.settings.emailLog.delivery.delivered', 'en')} · {formatDateTime(row.delivered_at)}
+      </span>
+    )
+  }
+  return <span className="text-xs text-[var(--text-tertiary)]">—</span>
+}
+

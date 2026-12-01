@@ -8,6 +8,7 @@ import { releaseLeft } from '@/lib/server/tickets/release'
 import { createZoomPort } from '@/lib/server/zoom/port'
 import { importAllSeries } from '@/lib/server/zoom/sessions'
 import { journeyFinalize } from '@/lib/server/zoom/participation'
+import { sendAttentionDigest } from '@/lib/server/attention-digest'
 
 /** Scheduled work that needs Node (ADR-018). pg_cron posts here. */
 type Job = (supabase: ReturnType<typeof createServiceClient>) => Promise<unknown>
@@ -18,6 +19,7 @@ const JOBS = new Map<string, Job>([
   ['tickets-release-left', (supabase) => releaseLeft({ supabase, zoom: createZoomPort(supabase) })],
   ['event-cancellations', (supabase) => finaliseCancellations({ supabase, zoom: createZoomPort(supabase) })],
   ['journey-finalize', (supabase) => journeyFinalize({ supabase })],
+  ['admin-attention-digest', (supabase) => sendAttentionDigest(supabase)],
 ])
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
