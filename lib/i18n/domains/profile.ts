@@ -172,6 +172,8 @@ export const profile = {
   'profile.invites.nudge.title':          { en: 'Who needs a nudge',          bg: 'Кого да подсетите' },
   'profile.invites.nudge.filter':         { en: 'Needs a nudge',              bg: 'Да се подсети' },
   'profile.invites.confirmed':            { en: 'confirmed',                  bg: 'потвърдени'                           },
+  'profile.invites.opened':               { en: 'opened the link',            bg: 'отворили връзката'                    },
+  'profile.invites.participated':         { en: 'participated',               bg: 'участвали'                            },
   'profile.invites.attended':             { en: 'attended',                   bg: 'присъствали'                          },
   'profile.invites.exportCsv':            { en: 'Export CSV',                 bg: 'Изтегли CSV'                          },
   'profile.invites.exportPdf':            { en: 'Export PDF',                 bg: 'Изтегли PDF'                          },
