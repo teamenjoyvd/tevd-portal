@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 import { planReconciliation, type WindowRow } from './reconcile.ts'
-import { extractMeetingUrl } from './meeting-url.ts'
+import { extractMeetingUrl, hideHostLinks, mentionsWebinar } from './meeting-url.ts'
 import { shouldUpdateExisting } from './diff.ts'
 import { sameZoomSession, uniqueMatch } from '../_shared/zoom-session-match.ts'
 
@@ -319,6 +319,19 @@ Deno.serve(async (req: Request) => {
   const zoomCandidates: ZoomCandidate[] = (zoomRows ?? []).map((r: Record<string, unknown>) => ({
     id: r.id as string, title: r.title as string, start_time: r.start_time as string, zoom_event_ref: r.zoom_event_ref as string,
   }))
+  // Every webinar the portal has imported, past sessions included.
+  const {data:importedRows, error:importedError} = await sb
+    .from('calendar_events')
+    .select('zoom_event_ref')
+    .eq('source', 'zoom')
+    .not('zoom_event_ref', 'is', null)
+  if (importedError) {
+    const detail = importedError.message
+    await recordSyncStatus(sb, false, detail)
+    return new Response(JSON.stringify({error:'zoom_rows_lookup_failed',detail}),{status:500})
+  }
+  const importedWebinars = [...new Set((importedRows ?? []).map((r: Record<string, unknown>) => String(r.zoom_event_ref)))]
+  let skippedZoomCopies = 0
   const claimedZoom = new Set<string>()
   const zoomClaims: { id: string; payload: Record<string,unknown> }[] = []
 
@@ -333,10 +346,11 @@ Deno.serve(async (req: Request) => {
     const st = new Date(startIso)
     const personal = String(item.summary??'').includes('[Personal]') || String(item.description??'').includes('[Personal]')
 
-    const rawDesc    = item.description ? String(item.description) : null
-    const meetingUrl = extractMeetingUrl(item, rawDesc)
+    // Zoom host start links never reach the portal (2612-DEV-974).
+    const rawDesc    = item.description ? hideHostLinks(String(item.description)) : null
+    const meetingUrl = hideHostLinks(extractMeetingUrl(item, rawDesc))
     const cleanDesc  = rawDesc ? (stripHtml(rawDesc) || null) : null
-    const location   = typeof item.location === 'string' && item.location ? item.location : null
+    const location   = typeof item.location === 'string' && item.location ? hideHostLinks(item.location) : null
     const itemId     = String(item.id)
 
     const eventPayload: Record<string,unknown> = {
@@ -360,6 +374,11 @@ Deno.serve(async (req: Request) => {
       claimedZoom.add(zoomMatch.id)
       // Only the link: Zoom owns the content (2611-DEV-865).
       zoomClaims.push({ id: zoomMatch.id, payload: { google_event_id: itemId } })
+    } else if (!existingIds.has(itemId) && mentionsWebinar([meetingUrl, cleanDesc, location], importedWebinars)) {
+      // Zoom's own copy of an imported webinar that matched no session (moved,
+      // or its session already linked): Zoom is the source (ADR-023), so no
+      // second event is made from it (2612-DEV-974).
+      skippedZoomCopies++
     } else if (!existingIds.has(itemId)) {
       // New event: full row including category and access_roles.
       newRows.push({
@@ -469,6 +488,7 @@ Deno.serve(async (req: Request) => {
     unchanged,
     new_events: newEvents,
     joined_zoom: joinedZoom,
+    skipped_zoom_copies: skippedZoomCopies,
     deleted: deletedCount,
     cancelled: cancelledCount,
     restored: restoredCount,
