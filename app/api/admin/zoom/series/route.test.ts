@@ -113,7 +113,12 @@ describe('/api/admin/zoom/series', () => {
 
   it('links, with spaces removed from the id', async () => {
     expect((await post(valid)).status).toBe(200)
-    expect(mockImport).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventRef: '12345678901', seriesKey: 'tuesday' }))
+    expect(mockImport).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventRef: '12345678901', seriesKey: 'tuesday' }),
+      // 2612-DEV-976: an admin's import may set the Zoom registration settings.
+      { fixSettings: true },
+    )
     // 2612-DEV-917: it leaves Needs attention straight away.
     expect(mockMarkImported).toHaveBeenCalledWith(expect.anything(), '12345678901')
   })
@@ -125,9 +130,9 @@ describe('/api/admin/zoom/series', () => {
 
   it('links a one-off with no series, and a new series key', async () => {
     expect((await post({ ...valid, series_key: null })).status).toBe(200)
-    expect(mockImport).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ seriesKey: null }))
+    expect(mockImport).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ seriesKey: null }), { fixSettings: true })
     expect((await post({ ...valid, series_key: 'thursday-2' })).status).toBe(200)
-    expect(mockImport).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ seriesKey: 'thursday-2' }))
+    expect(mockImport).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ seriesKey: 'thursday-2' }), { fixSettings: true })
   })
 
   it('reports a refused webinar', async () => {

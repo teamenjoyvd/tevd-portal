@@ -75,7 +75,7 @@ export async function GET() {
   }
 }
 
-/** Links a Zoom webinar, one-off or series. Reads Zoom, never writes to it. */
+/** Links a Zoom webinar, one-off or series. Sets its registration settings in Zoom first if needed (2612-DEV-976). */
 export async function POST(req: Request) {
   const { guard, supabase } = await admin()
   if (guard) return guard
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
       eventType: body.data.event_type,
       inPersonCapacity: body.data.in_person_capacity,
       onlineCapacity: body.data.online_capacity,
-    })
+    }, { fixSettings: true })
     if (!result.ok) return Response.json({ error: 'Cannot link this webinar', code: result.code }, { status: 409 })
     // 2612-DEV-917: it leaves Needs attention now, not at the next discovery run.
     // The link already worked, so a failure here only waits for that run.

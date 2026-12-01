@@ -2,10 +2,10 @@ import type { createServiceClient } from '@/lib/supabase/service'
 import type { Database } from '@/types/supabase'
 import { ALL_ROLES } from '@/lib/roles'
 import { toSofiaLocalInput } from '@/lib/format'
-import { getWebinar, ZoomError, type ZoomWebinar } from './client'
+import { countRegistrants, getWebinar, updateWebinarSettings, ZoomError, type ZoomWebinar } from './client'
 import { sameZoomSession, uniqueMatch } from './session-match'
 import { discoverWebinars } from './discovery'
-import { ONE_OFF, RECURRING_FIXED, refusalReason } from './refusal'
+import { ONE_OFF, RECURRING_FIXED, refusalReason, settingsFix } from './refusal'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 type EventInsert = Database['public']['Tables']['calendar_events']['Insert']
@@ -26,7 +26,7 @@ export type SeriesConfig = {
 }
 
 export type ImportResult =
-  | { ok: false; code: 'not_recurring' | 'wrong_settings' | 'other_series' | 'needs_series' }
+  | { ok: false; code: 'not_recurring' | 'wrong_settings' | 'has_registrants' | 'other_series' | 'needs_series' }
   | {
       ok: true
       /** One-off webinars have a single session and never run low. */
@@ -69,12 +69,28 @@ export function isoWeek(iso: string): number {
 const sameInstant = (a: string, b: string) => Date.parse(a) === Date.parse(b)
 
 /**
- * Idempotent. Never writes to Zoom and never deletes a calendar event.
+ * Idempotent. Never deletes a calendar event.
  * ADR-017 amendment: on these rows Zoom owns title, description and times, so
  * every import copies them again; the site owns everything else.
+ * Writes to Zoom only with `fixSettings` (an admin's import, 2612-DEV-976):
+ * the registration settings the portal needs, then reads the webinar again.
+ * The daily and webhook re-reads never pass it.
  */
-export async function importSeries(supabase: ServiceClient, input: SeriesConfig): Promise<ImportResult> {
-  const webinar = await getWebinar(input.eventRef)
+export async function importSeries(
+  supabase: ServiceClient,
+  input: SeriesConfig,
+  options: { fixSettings?: boolean } = {},
+): Promise<ImportResult> {
+  let webinar = await getWebinar(input.eventRef)
+  const fix = options.fixSettings ? settingsFix(webinar) : null
+  if (fix !== null) {
+    // ADR-017: changing registration_type is assumed to drop every registration.
+    if (fix.registration_type !== undefined && (await countRegistrants(input.eventRef)) > 0) {
+      return { ok: false, code: 'has_registrants' }
+    }
+    await updateWebinarSettings(input.eventRef, fix)
+    webinar = await getWebinar(input.eventRef)
+  }
   const refused = refusalReason(webinar)
   if (refused === 'type') return { ok: false, code: 'not_recurring' }
   if (refused !== null) return { ok: false, code: 'wrong_settings' }

@@ -881,6 +881,9 @@ A dead link leads to Zoom's public registration form. Under `approval_type: 0` a
 
 **Picking from a list.** Admins pick the webinar from `GET /users/me/webinars?type=upcoming`, filtered by `ZOOM_ALLOWED_EVENT_IDS` outside production. This needs `webinar:read:list_webinars:admin`. Without that scope, the form falls back to typing the id.
 
+### Amendment 2026-12-01 (#976): an admin's import sets the registration settings
+Nobody remembered to set Zoom's registration settings by hand, so imports were refused. When an admin imports a webinar (`importSeries` with `fixSettings`, used only by `POST /api/admin/zoom/series`), the portal now writes the settings it needs with `PATCH /webinars/{id}`: `approval_type: 1` (manual approval, which also turns registration on) and, for a recurring webinar, `registration_type: 2`. It then reads the webinar again and refuses if Zoom kept the old values. This replaces the mitigation "the portal never writes webinar settings"; the risk it covered still holds, so `registration_type` is changed only when the webinar has no approved or pending registrants, and the import is refused with `has_registrants` otherwise. A recurring webinar with no fixed time (type 6) is still refused. The daily and webhook re-reads never write to Zoom. Needs `webinar:update:webinar:admin` and `webinar:read:list_registrants:admin`.
+
 ---
 
 ## ADR-018 — Scheduled Jobs as Secret-Guarded Routes

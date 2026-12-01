@@ -17,3 +17,19 @@ export function refusalReason(webinar: Pick<ZoomWebinar, 'type' | 'settings'>): 
   return null
 }
 
+export type SettingsFix = { registration_type?: 2; approval_type?: 1 }
+
+/**
+ * 2612-DEV-976: the Zoom settings an admin's import writes so the webinar can
+ * be linked: registration with manual approval (approval_type 1 also turns
+ * registration on), per session for a recurring one. Null when nothing needs
+ * changing, or when only the type is wrong, which no setting fixes.
+ */
+export function settingsFix(webinar: Pick<ZoomWebinar, 'type' | 'settings'>): SettingsFix | null {
+  if (refusalReason(webinar) === 'type') return null
+  const fix: SettingsFix = {}
+  if (webinar.type === RECURRING_FIXED && webinar.settings.registration_type !== 2) fix.registration_type = 2
+  if (webinar.settings.approval_type !== 1) fix.approval_type = 1
+  return Object.keys(fix).length === 0 ? null : fix
+}
+
