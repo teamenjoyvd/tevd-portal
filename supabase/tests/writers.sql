@@ -59,6 +59,24 @@ CREATE TEMP TABLE w2 AS SELECT pg_temp.ask(meet, 'Dan', 'online') AS r FROM ev;
 SELECT pg_temp.ok('online waitlist, then let in with the meeting link',
   (admit_waitlisted((r->'admission'->>'id')::uuid, NULL)).zoom_join_link = 'https://meet.example/x') FROM w2;
 
+-- Full before anyone registered: the refusal rolls back the free product the
+-- registration made, so the request must make it.
+CREATE TEMP TABLE ev0 AS
+  WITH z AS (INSERT INTO calendar_events (title, start_time, end_time, week_number, source, meeting_url, online_capacity)
+             VALUES ('writers zero', now() + interval '2 days', now() + interval '2 days 1 hour', 1, 'portal', 'https://meet.example/z', 0) RETURNING id)
+  SELECT id FROM z;
+SELECT pg_temp.ok('a full event with no product refuses the registration',
+  pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L)', (SELECT id FROM ev0), 'Fay', 'online')) IS NOT NULL);
+SELECT pg_temp.ok('and still takes a request',
+  (pg_temp.ask(id, 'Fay', 'online')->'admission'->>'status') = 'waitlisted') FROM ev0;
+SELECT pg_temp.ok('which made the event its free product',
+  (SELECT count(*) FROM ticket_products WHERE event_id = (SELECT id FROM ev0) AND kind = 'free_registration') = 1);
+INSERT INTO ticket_products (kind, price_cents, entries, event_id, active)
+  SELECT 'single', 500, 1, id, true FROM ev0;
+UPDATE ticket_products SET active = false WHERE event_id = (SELECT id FROM ev0) AND kind = 'free_registration';
+SELECT pg_temp.ok('an event set up with products gets no free one made',
+  pg_temp.state(format('SELECT pg_temp.ask(%L, %L, %L)', (SELECT id FROM ev0), 'Gus', 'online')) = 'TK004');
+
 -- A cancelled event takes no requests.
 UPDATE calendar_events SET cancelled_at = now(), cancelled_source = 'admin', cancel_finalise_at = now() WHERE id = (SELECT room FROM ev);
 SELECT pg_temp.ok('a cancelled event refuses a request',

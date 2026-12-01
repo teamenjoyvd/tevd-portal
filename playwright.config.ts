@@ -30,13 +30,18 @@ const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 // Vercel Preview with no Clerk secrets, so clerk.signIn() fails outright).
 // Named once so a new authenticated spec can't be added to one list and
 // silently omitted from the other two.
-const AUTHENTICATED_SPECS = /(admin-auth|admin-mobile-auth|admin-tickets-auth|los-submission-auth|profile-bento-auth|payments-on-behalf|payments-guest|member-attend-auth|member-share-register-auth|event-registrations-auth|member-role-cancel-auth|event-cancelled-auth|admin-cancel-event-auth|admin-zoom-discovery-auth|roles-board-auth|notifications-auth)\.spec\.ts/
+const AUTHENTICATED_SPECS = /(admin-auth|admin-mobile-auth|admin-tickets-auth|los-submission-auth|profile-bento-auth|payments-on-behalf|payments-guest|event-registrations-auth|member-role-cancel-auth|admin-cancel-event-auth|admin-zoom-discovery-auth|roles-board-auth|notifications-auth)\.spec\.ts/
 
 // Own project, run on its own server: after the other authenticated specs, Next
 // 16.2.10's dev runtime fails to render ticketed event pages ("Object prototype
 // may only be an Object or null", React debug decoding, absent from the
 // production runtime). Reproduced without the fakes too (2611-DEV-803).
 const TICKETING_SPECS = /ticketing-[a-z-]+\.spec\.ts/
+
+// 2612-DEV-926: since every open event is ticketed, these authenticated specs
+// open ticketed register and join pages too, and hit the same dev-runtime fault
+// after the other authenticated specs. Own project, own run, own server.
+const TICKETED_AUTH_SPECS = /(member-attend-auth|member-share-register-auth|event-cancelled-auth)\.spec\.ts/
 
 export default defineConfig({
   testDir: './e2e',
@@ -77,7 +82,7 @@ export default defineConfig({
       // payments-guest.spec.ts joined that list for exactly this failure: it
       // was collected here on its first CI run and died on "The Clerk Frontend
       // API URL is required to bypass bot protection".
-      testIgnore: [AUTHENTICATED_SPECS, TICKETING_SPECS],
+      testIgnore: [AUTHENTICATED_SPECS, TICKETING_SPECS, TICKETED_AUTH_SPECS],
       use: {
         ...devices['iPhone 12'],
         browserName: 'chromium',
@@ -91,7 +96,7 @@ export default defineConfig({
       // running it a second time on 'desktop' would just duplicate the sign-in.
       // admin-mobile-auth.spec.ts is 390px-only and Clerk-authenticated, so it
       // has no business on a 1280px unauthenticated project either.
-      testIgnore: [AUTHENTICATED_SPECS, TICKETING_SPECS],
+      testIgnore: [AUTHENTICATED_SPECS, TICKETING_SPECS, TICKETED_AUTH_SPECS],
       use: { viewport: { width: 1280, height: 800 } },
     },
     {
@@ -99,6 +104,11 @@ export default defineConfig({
       // npm run e2e:seed-clerk. Never target a preview/prod-DB deployment.
       name: 'authenticated',
       testMatch: AUTHENTICATED_SPECS,
+      use: { viewport: { width: 1280, height: 800 } },
+    },
+    {
+      name: 'ticketed-auth',
+      testMatch: TICKETED_AUTH_SPECS,
       use: { viewport: { width: 1280, height: 800 } },
     },
     {
