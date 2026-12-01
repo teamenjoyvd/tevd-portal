@@ -7,7 +7,8 @@ import { isSafeSupabaseTarget } from '../scripts/lib/safe-supabase-target'
 
 /**
  * What the admin learns from an event, at 390px: the hub's invite funnel
- * (2612-DEV-938) and its CSV export (2612-DEV-939). One finished in-person event: a link opened by three
+ * (2612-DEV-938), its CSV export (2612-DEV-939) and /admin/stats
+ * (2612-DEV-940). One finished in-person event: a link opened by three
  * visitors, two places through it (one checked in, one never came), one place
  * without a link.
  */
@@ -103,5 +104,21 @@ test.describe('admin insights @auth', () => {
     const sharers = await (await page.request.get(await exportRow.getByRole('link').nth(1).getAttribute('href') ?? '')).text()
     // Not revoked; 3 opens by 3 visitors; 2 registered (67%); 1 in the meeting; 1 participated (50% of registered).
     expect(sharers).toMatch(/;"no";3;3;2;"67%";1;1;"50%"\r\n$/)
+  })
+
+  test('/admin/stats counts the event, its no-show and its sharer', async ({ page }) => {
+    test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
+    await signInAndGoto(page, ADMIN_EMAIL, '/admin/stats')
+    const card = page.getByTestId('stats-cards').locator('div.rounded-container').filter({ hasText: TITLE })
+    await expect(card).toBeVisible({ timeout: 15_000 })
+    // Registered 3, participated 1 of 3, no-shows 2 of 3.
+    await expect(card).toContainText('Registered3')
+    await expect(card).toContainText('1 · 33%')
+    await expect(card).toContainText('2 · 67%')
+    await noOverflow(page)
+    await page.getByRole('button', { name: 'Sharers' }).click()
+    await expect(page.getByTestId('stats-sharers')).toBeVisible()
+    const csv = await (await page.request.get(await page.getByTestId('stats-csv').getAttribute('href') ?? '')).text()
+    expect(csv.split('\r\n')[0]).toContain('"Sharer"')
   })
 })
