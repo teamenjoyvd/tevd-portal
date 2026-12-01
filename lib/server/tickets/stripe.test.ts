@@ -34,6 +34,7 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), query),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), query),
       in: (c: string, list: unknown[]) => (filters.push((r) => list.includes(r[c])), query),
+      lt: (c: string, v: number) => (filters.push((r) => Number(r[c] ?? 0) < v), query),
       update: (p: Row) => ((patch = p), query),
       insert: async (r: Row | Row[]) => (rows.push(...[r].flat()), { error: null }),
       upsert: async (r: Row) => {
@@ -228,6 +229,38 @@ describe('handleStripeEvent', () => {
     await fulfillOrder(deps(), 'cs_1')
     await handleStripeEvent(deps(), event('charge.refunded', { refunded: false, metadata: { order_id: 'o1' } }))
     expect(tables.ticket_passes[0].status).toBe('active')
+  })
+
+  // 2612-DEV-930
+  describe('records how much went back', () => {
+    const refunded = (amount: number, full: boolean, id: string) =>
+      event('charge.refunded', { refunded: full, amount_refunded: amount, currency: 'eur', metadata: { order_id: 'o1' } }, id)
+
+    it('a partial refund, then the rest: the amount grows and the passes go void at the end', async () => {
+      await fulfillOrder(deps(), 'cs_1')
+      await handleStripeEvent(deps(), refunded(200, false, 'evt-r1'))
+      expect(tables.ticket_orders[0]).toMatchObject({ refunded_cents: 200 })
+      expect(tables.ticket_orders[0].refunded_at).toEqual(expect.any(String))
+      expect(tables.ticket_passes[0].status).toBe('active')
+      expect(tables.member_notifications).toHaveLength(1)
+      expect(JSON.stringify(tables.member_notifications[0])).toContain('2,00')
+
+      await handleStripeEvent(deps(), refunded(500, true, 'evt-r2'))
+      expect(tables.ticket_orders[0]).toMatchObject({ refunded_cents: 500 })
+      expect(tables.ticket_passes[0]).toMatchObject({ status: 'void', void_reason: 'refunded' })
+    })
+
+    it('a late event with a smaller cumulative amount never lowers it', async () => {
+      await fulfillOrder(deps(), 'cs_1')
+      await handleStripeEvent(deps(), refunded(300, false, 'evt-r2'))
+      await handleStripeEvent(deps(), refunded(100, false, 'evt-r1'))
+      expect(tables.ticket_orders[0]).toMatchObject({ refunded_cents: 300 })
+    })
+
+    it('a charge for an order that is not ours changes no order', async () => {
+      await handleStripeEvent(deps(), event('charge.refunded', { refunded: false, amount_refunded: 100, metadata: { order_id: 'other' } }, 'evt-r3'))
+      expect(tables.ticket_orders[0].refunded_cents).toBeUndefined()
+    })
   })
 
   it('retries a refund that arrives before its pass, and ignores foreign charges', async () => {
