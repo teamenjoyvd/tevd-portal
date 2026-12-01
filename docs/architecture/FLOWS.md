@@ -150,7 +150,7 @@ stateDiagram-v2
 | Stage | Target source | Today |
 |---|---|---|
 | Link sent | `event_share_links` (per link) | Same. Despite its name, `click_count` counts registrations through the link (guest form, free ticket, paid order), not opens |
-| Registered | the admission | `ticket_admissions` for every new registration (2612-DEV-926); `event_journey` still reads old `guest_registrations` rows too (2611-DEV-896) |
+| Registered | the admission | `ticket_admissions`, the only place a registration lives (2612-DEV-926); `journey_rows` stopped reading `guest_registrations` when it was frozen (2612-DEV-934) |
 | Email received | `notification_delivery_log.delivered_at` from the Resend webhook | Unknown: only sent or failed is logged |
 | Clicked join | `join_clicked_at`, set by the Join button | Built (#885): guests' Join button and the ticket `joinAdmission` stamp it once; loading the page writes nothing |
 | In the meeting | `attended_online_at` (Zoom webhook) or `checked_in_at` (door) | Ticket admissions only; never shown on the invites page |
@@ -171,7 +171,7 @@ stateDiagram-v2
   - **One-tap Join for members.** In the calendar popup a member's Join registers them (`POST /api/events/[id]/attend`) and opens `/events/[id]/join`, where pressing Join enters the meeting. The meeting URL itself is never sent to the popup or a calendar entry: Add to calendar carries the join page. A signed-in member finds their own online place on the join page from any device; pressing Join there claims the device, or asks for a one-time code. Can't attend revokes the place (Zoom registrant cancelled).
   - **Request a place.** When the event is full the form offers Request a place: an admission with status `waitlisted`, which takes no seat and shows as the exit "Waiting for a place". In the event hub an admin can Let in (`admit_waitlisted`, past capacity if need be; then Zoom and the usual email) or decline it with Revoke.
   - **Roles.** Approving a role admits the holder (`admitted_via = 'role'`, no seat). Giving the role up, or an admin revoking it, revokes that place; a place the holder registered for themselves stays.
-  - The old guest form, member panel and their server actions are no longer reached; the join page still serves old magic links until `guest_registrations` is frozen (R6). Opens are counted by the register page's beacon (2612-DEV-921), so registering no longer bumps `click_count`.
+  - The old guest form, member panel and their server actions are no longer reached. Since 2612-DEV-934 `guest_registrations` is frozen: `trg_00_guest_registrations_frozen` refuses any INSERT or UPDATE with SQLSTATE `GR934` (DELETE still works, for event deletion). Nothing reads it for a person any more: the join page answers an old `?token=` link with "link not valid", and cancellation and change notices read only free places. The table is dropped in the cleanup step (R10). Opens are counted by the register page's beacon (2612-DEV-921), so registering no longer bumps `click_count`.
 
 ### Event cancellation (epic #821)
 One action, `cancel_event(id, source)` (source `admin`, `tickets` or `google`), for every place that ends an event.
