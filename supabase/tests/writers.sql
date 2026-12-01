@@ -91,8 +91,9 @@ SELECT pg_temp.ok('the approved holder has a role admission in person',
   EXISTS (SELECT 1 FROM ticket_admissions a JOIN ticket_passes p ON p.id = a.pass_id
           WHERE a.event_id = (SELECT room FROM ev) AND p.holder_profile_id = pg_temp.pid('wr-host')
             AND a.admitted_via = 'role' AND a.mode = 'in_person' AND a.status = 'active'));
-SELECT pg_temp.ok('and no guest registration', NOT EXISTS (
-  SELECT 1 FROM guest_registrations WHERE event_id = (SELECT room FROM ev) AND profile_id = pg_temp.pid('wr-host')));
+SELECT pg_temp.ok('and it is the holder''s only place', (
+  SELECT count(*) FROM ticket_admissions a JOIN ticket_passes p ON p.id = a.pass_id
+  WHERE a.event_id = (SELECT room FROM ev) AND p.holder_profile_id = pg_temp.pid('wr-host')) = 1);
 SELECT pg_temp.ok('the holder takes no seat', in_person_seats_taken((SELECT room FROM ev), NULL) = 2);
 SELECT pg_temp.ok('the pass code is in the door format',
   p.unlock_code ~ '^[2-9A-HJ-NP-Z]{8}$' AND length(p.qr_token) = 43)

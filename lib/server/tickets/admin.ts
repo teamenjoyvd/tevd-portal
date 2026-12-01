@@ -489,7 +489,7 @@ async function scrubDeliveryLog(deps: AdminDeps, email: string) {
   if (address === '') return
   const { error } = await deps.supabase
     .from('notification_delivery_log')
-    .update({ recipient: 'anonymised', payload: {}, admission_id: null, registration_id: null })
+    .update({ recipient: 'anonymised', payload: {}, admission_id: null })
     .ilike('recipient', address.replace(/[\\%_]/g, (c) => `\\${c}`))
   if (error) throw error
 }

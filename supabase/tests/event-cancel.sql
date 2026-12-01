@@ -13,18 +13,7 @@ CREATE FUNCTION pg_temp.ev(p_source text DEFAULT 'google') RETURNS uuid LANGUAGE
   VALUES ('cancel test', now() + interval '2 days', now() + interval '2 days 2 hours', 1, p_source::calendar_event_source)
   RETURNING id $$;
 
--- 2612-DEV-934: guest_registrations is frozen. A row left from before the
--- freeze still decides delete vs cancel, so this writes one past the trigger,
--- as only such a row could exist. New sign-ups are free places (pg_temp.place).
-CREATE FUNCTION pg_temp.guest(p_event uuid, p_cancelled timestamptz DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
-BEGIN
-  ALTER TABLE guest_registrations DISABLE TRIGGER trg_00_guest_registrations_frozen;
-  INSERT INTO guest_registrations (event_id, name, email, token, expires_at, cancelled_at)
-  VALUES (p_event, 'Guest', 'guest-' || gen_random_uuid() || '@example.com', gen_random_uuid()::text,
-          now() + interval '30 days', p_cancelled);
-  ALTER TABLE guest_registrations ENABLE TRIGGER trg_00_guest_registrations_frozen;
-END $$;
-
+-- Every sign-up is a free place (2612-DEV-948 dropped the old registrations table).
 CREATE FUNCTION pg_temp.place(p_event uuid) RETURNS void LANGUAGE sql AS $$
   SELECT register_free_admission(p_event, 'Guest', 'place-' || gen_random_uuid() || '@example.com', NULL, 'in_person',
     'registration', NULL, gen_random_uuid()::text, gen_random_uuid()::text) $$;
@@ -55,23 +44,18 @@ END $$;
 DO $$
 DECLARE e uuid := pg_temp.ev();
 BEGIN
-  PERFORM pg_temp.guest(e, now());
   INSERT INTO event_role_requests (event_id, profile_id, role_label, status, cancelled_at)
     SELECT e, id, 'HOST', 'cancelled', now() FROM p;
   INSERT INTO event_role_requests (event_id, profile_id, role_label, status)
     SELECT e, id, 'SPEAKER', 'denied' FROM p2;
-  PERFORM pg_temp.ok('event with only cancelled sign-ups is deleted', cancel_event(e, 'admin') = 'deleted');
-  PERFORM pg_temp.ok('its cancelled registration went with it', NOT EXISTS (SELECT 1 FROM guest_registrations WHERE event_id = e));
+  PERFORM pg_temp.ok('event with only cancelled or denied role requests is deleted', cancel_event(e, 'admin') = 'deleted');
+  PERFORM pg_temp.ok('and the requests went with it', NOT EXISTS (SELECT 1 FROM event_role_requests WHERE event_id = e));
 END $$;
 
 -- Each kind of attachment makes it a cancel, never a delete.
 DO $$
 DECLARE e uuid; v text;
 BEGIN
-  e := pg_temp.ev();
-  PERFORM pg_temp.guest(e);
-  PERFORM pg_temp.ok('active guest: cancelled', cancel_event(e, 'google') = 'cancelled' AND pg_temp.cancelled(e));
-
   e := pg_temp.ev();
   PERFORM pg_temp.place(e);
   PERFORM pg_temp.ok('free place: cancelled', cancel_event(e, 'google') = 'cancelled' AND pg_temp.cancelled(e));
@@ -95,13 +79,13 @@ DO $$
 DECLARE e uuid; r calendar_events;
 BEGIN
   e := pg_temp.ev();
-  PERFORM pg_temp.guest(e);
+  PERFORM pg_temp.place(e);
   PERFORM cancel_event(e, 'google');
   SELECT * INTO r FROM calendar_events WHERE id = e;
   PERFORM pg_temp.ok('google: 30 minute grace', r.cancel_finalise_at = r.cancelled_at + interval '30 minutes' AND r.cancelled_source = 'google');
 
   e := pg_temp.ev();
-  PERFORM pg_temp.guest(e);
+  PERFORM pg_temp.place(e);
   PERFORM cancel_event(e, 'admin');
   SELECT * INTO r FROM calendar_events WHERE id = e;
   PERFORM pg_temp.ok('admin: no grace', r.cancel_finalise_at = r.cancelled_at AND r.cancelled_source = 'admin');
@@ -112,7 +96,7 @@ DO $$
 DECLARE e uuid; r calendar_events;
 BEGIN
   e := pg_temp.ev();
-  PERFORM pg_temp.guest(e);
+  PERFORM pg_temp.place(e);
   PERFORM cancel_event(e, 'google');
   PERFORM pg_temp.ok('restore before finalisation', restore_event(e) = 'restored');
   SELECT * INTO r FROM calendar_events WHERE id = e;
@@ -195,7 +179,7 @@ END $$;
 DO $$
 DECLARE e uuid := pg_temp.ev('portal');
 BEGIN
-  PERFORM pg_temp.guest(e);
+  PERFORM pg_temp.place(e);
   PERFORM cancel_event(e, 'admin');
   UPDATE calendar_events SET cancel_finalised_at = now() WHERE id = e;
   INSERT INTO event_cancel_notices (event_id, recipient, kind, attempts, sent_at) VALUES (e, 'email:x@example.com', 'guest', 1, now());

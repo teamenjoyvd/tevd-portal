@@ -24,12 +24,12 @@ INSERT INTO profiles (clerk_id, first_name, last_name, role, abo_number) VALUES
   ('ad-mem', 'Me', 'Mber', 'member', '9200002');
 CREATE FUNCTION pg_temp.pid(p text) RETURNS uuid LANGUAGE sql AS $$ SELECT id FROM profiles WHERE clerk_id = p $$;
 
--- A Google-synced in-person event with two guest seats, an online event with a
+-- A Google-synced in-person event with two seats, an online event with a
 -- plain meeting URL, and a Zoom event.
-CREATE FUNCTION pg_temp.event(p_source text, p_url text DEFAULT NULL, p_guest_cap integer DEFAULT NULL)
+CREATE FUNCTION pg_temp.event(p_source text, p_url text DEFAULT NULL, p_seats integer DEFAULT NULL)
 RETURNS uuid LANGUAGE sql AS $$
-  INSERT INTO calendar_events (title, start_time, end_time, week_number, source, meeting_url, guest_capacity)
-  VALUES ('admissions test', now() + interval '2 days', now() + interval '2 days 1 hour', 1, p_source::calendar_event_source, p_url, p_guest_cap)
+  INSERT INTO calendar_events (title, start_time, end_time, week_number, source, meeting_url, in_person_capacity)
+  VALUES ('admissions test', now() + interval '2 days', now() + interval '2 days 1 hour', 1, p_source::calendar_event_source, p_url, p_seats)
   RETURNING id $$;
 CREATE TEMP TABLE ev AS SELECT
   pg_temp.event('google', NULL, 2) AS room,
@@ -52,18 +52,30 @@ SELECT pg_temp.ok('the free product was created for the event, once',
 SELECT pg_temp.ok('the journey shows it as registered',
   stage = 'registered' AND exit IS NULL) FROM journey_rows((SELECT room FROM ev)) WHERE name = 'Ann';
 
--- One seat count across both tables: a row left from before the freeze
--- (2612-DEV-934; written past the trigger, as only such a row could be) still
--- takes the second seat.
-ALTER TABLE guest_registrations DISABLE TRIGGER trg_00_guest_registrations_frozen;
-INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
-  SELECT room, 'Legacy', 'legacy@example.com', 'ad-t1', now() + interval '3 days', 'confirmed' FROM ev;
-ALTER TABLE guest_registrations ENABLE TRIGGER trg_00_guest_registrations_frozen;
-SELECT pg_temp.ok('a third in-person admission is refused: full counts both tables',
+-- A second in-person place takes the last seat; a third is refused.
+SELECT pg_temp.reg((SELECT room FROM ev), 'Cara', 'in_person');
+SELECT pg_temp.ok('a third in-person admission is refused: the event is full',
   pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L)', (SELECT room FROM ev), 'Bob', 'in_person')) = 'TK008');
-SELECT pg_temp.ok('and no seat can be taken through the old table: it is frozen',
-  pg_temp.state(format($q$INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
-    VALUES (%L, 'Late', 'late@example.com', 'ad-t2', now() + interval '3 days', 'confirmed')$q$, (SELECT room FROM ev))) = 'GR934');
+
+-- 2612-DEV-948: the old registrations table and what only it used are gone;
+-- the reschedule trigger on calendar_events stays (it now covers admissions only).
+SELECT pg_temp.ok('guest_registrations is dropped', to_regclass('public.guest_registrations') IS NULL);
+SELECT pg_temp.ok('waiting_list and v_member_history are dropped',
+  to_regclass('public.waiting_list') IS NULL AND to_regclass('public.v_member_history') IS NULL);
+SELECT pg_temp.ok('guest_capacity and click_count are dropped', NOT EXISTS (
+  SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+    AND (table_name, column_name) IN (('calendar_events', 'guest_capacity'), ('event_share_links', 'click_count'))));
+SELECT pg_temp.ok('the old functions are dropped', NOT EXISTS (
+  SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
+    AND p.proname IN ('get_event_registrations_for_viewer', 'increment_share_link_click', 'admin_delete_event_with_registrations',
+                      'fn_schedule_guest_reminders', 'fn_schedule_guest_reminders_record', 'enforce_event_guest_capacity',
+                      'guest_registrations_frozen')));
+SELECT pg_temp.ok('no function still names the old table or column', NOT EXISTS (
+  SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname IN ('public', 'private') AND p.prokind = 'f'
+    AND (pg_get_functiondef(p.oid) ILIKE '%guest_registrations%' OR pg_get_functiondef(p.oid) ILIKE '%guest_capacity%')));
+SELECT pg_temp.ok('the reminder reschedule trigger is still on calendar_events', EXISTS (
+  SELECT 1 FROM pg_trigger WHERE tgname = 'trg_reschedule_guest_reminders' AND tgrelid = 'public.calendar_events'::regclass));
 
 -- Role holders take no seat, even on a full event.
 CREATE TEMP TABLE r2 AS SELECT pg_temp.reg((SELECT room FROM ev), 'Host', 'in_person', 'role', pg_temp.pid('ad-host')) AS r;

@@ -30,12 +30,17 @@ FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity;
 
--- Seed one history row so an empty result proves something.
+-- Seed one role-history row so an empty result proves something.
+-- (v_member_history was dropped in 2612-DEV-948.)
 INSERT INTO profiles (clerk_id, first_name, last_name, role, abo_number)
 VALUES ('vw-member', 'Vi', 'Ew', 'member', '9200001');
-UPDATE profiles SET abo_number = '9200002' WHERE clerk_id = 'vw-member';
-SELECT pg_temp.ok('the seed produced history',
-  (SELECT count(*) FROM public.v_member_history h JOIN profiles p ON p.id = h.profile_id WHERE p.clerk_id = 'vw-member') > 0);
+WITH e AS (
+  INSERT INTO calendar_events (title, start_time, end_time, week_number, source)
+  VALUES ('views test', now() - interval '2 days', now() - interval '2 days' + interval '1 hour', 1, 'portal') RETURNING id)
+INSERT INTO event_role_requests (event_id, profile_id, role_label, status)
+SELECT e.id, p.id, 'HOST', 'approved' FROM e, profiles p WHERE p.clerk_id = 'vw-member';
+SELECT pg_temp.ok('the seed produced role history',
+  (SELECT count(*) FROM public.member_roles_history h JOIN profiles p ON p.id = h.profile_id WHERE p.clerk_id = 'vw-member') > 0);
 
 -- Even with a grant restored, anon gets nothing: no rows, or a refusal from
 -- the base tables' RLS (today the tree_nodes policy raises for any non-service
@@ -49,8 +54,7 @@ EXCEPTION WHEN OTHERS THEN
   RAISE NOTICE 'anon read of % refused: %', p_view, SQLERRM;
   RETURN 0;
 END $$;
-GRANT SELECT ON public.v_member_history, public.member_roles_history TO anon;
+GRANT SELECT ON public.member_roles_history TO anon;
 SET LOCAL ROLE anon;
-SELECT pg_temp.ok('anon reads no member history even when granted', pg_temp.anon_rows('v_member_history') = 0);
 SELECT pg_temp.ok('anon reads no role history even when granted', pg_temp.anon_rows('member_roles_history') = 0);
 RESET ROLE;

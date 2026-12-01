@@ -19,17 +19,20 @@ beforeEach(() => {
 })
 
 describe('sendTransactionalEmail log row (ADR-022)', () => {
-  it('names the admission or registration the email was for', async () => {
+  it('names the admission the email was for', async () => {
     await sendTransactionalEmail({ ...base, admissionId: 'adm-1' })
-    await sendTransactionalEmail({ ...base, registrationId: 'reg-1' })
     expect(h.inserted).toEqual([
-      expect.objectContaining({ resend_id: 're_1', status: 'sent', admission_id: 'adm-1', registration_id: null }),
-      expect.objectContaining({ resend_id: 're_1', status: 'sent', admission_id: null, registration_id: 'reg-1' }),
+      expect.objectContaining({ resend_id: 're_1', status: 'sent', admission_id: 'adm-1' }),
     ])
   })
 
-  it('leaves both empty for mail that is not about a person’s place', async () => {
+  it('no longer writes registration_id (2612-DEV-948: the old table is gone)', async () => {
+    await sendTransactionalEmail({ ...base, admissionId: 'adm-1' })
+    expect(h.inserted[0]).not.toHaveProperty('registration_id')
+  })
+
+  it('leaves the admission empty for mail that is not about a person’s place', async () => {
     await sendTransactionalEmail(base)
-    expect(h.inserted[0]).toMatchObject({ admission_id: null, registration_id: null })
+    expect(h.inserted[0]).toMatchObject({ admission_id: null })
   })
 })
