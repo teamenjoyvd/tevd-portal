@@ -2,6 +2,7 @@ import type Stripe from 'stripe'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { alertAdmins } from './alerts'
 import { fulfillOrder } from './fulfill'
+import { formatCurrency } from '@/lib/format'
 
 type Deps = {
   supabase: ReturnType<typeof createServiceClient>
@@ -47,8 +48,12 @@ export async function handleStripeEvent(deps: Deps, event: Stripe.Event): Promis
       const charge = event.data.object
       const orderId = charge.metadata.order_id
       if (!orderId) break
+      await recordRefund(supabase, orderId, charge.amount_refunded ?? 0)
       if (charge.refunded) await voidOrder(deps, orderId, 'refunded')
-      else await alertAdmins(supabase, 'A ticket payment was partly refunded. Its passes are still valid.')
+      else {
+        const amount = formatCurrency((charge.amount_refunded ?? 0) / 100, (charge.currency ?? 'eur').toUpperCase())
+        await alertAdmins(supabase, `A ticket payment was partly refunded (${amount} so far). Its passes are still valid.`)
+      }
       break
     }
     case 'charge.dispute.created': {
@@ -64,6 +69,22 @@ export async function handleStripeEvent(deps: Deps, event: Stripe.Event): Promis
     .from('stripe_events')
     .upsert({ event_id: event.id, type: event.type, processed_at: new Date().toISOString() })
   if (markError) throw markError
+}
+
+/**
+ * 2612-DEV-930: how much went back, on the order. Stripe's amount_refunded is
+ * cumulative, so a late or replayed event carries a smaller or equal number
+ * and is ignored; the amount only grows. An order that is not ours matches
+ * nothing.
+ */
+async function recordRefund(supabase: Deps['supabase'], orderId: string, amountRefunded: number): Promise<void> {
+  if (!(amountRefunded > 0)) return
+  const { error } = await supabase
+    .from('ticket_orders')
+    .update({ refunded_cents: amountRefunded, refunded_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .lt('refunded_cents', amountRefunded)
+  if (error) throw error
 }
 
 /** Voids every pass of the order (2611-DEV-862: a bulk order has several). */

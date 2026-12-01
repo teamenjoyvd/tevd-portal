@@ -2197,6 +2197,8 @@ export type Database = {
           id: string
           product_id: string
           quantity: number
+          refunded_at: string | null
+          refunded_cents: number
           share_link_id: string | null
           status: string
           stripe_checkout_session_id: string | null
@@ -2214,6 +2216,8 @@ export type Database = {
           id?: string
           product_id: string
           quantity?: number
+          refunded_at?: string | null
+          refunded_cents?: number
           share_link_id?: string | null
           status?: string
           stripe_checkout_session_id?: string | null
@@ -2231,6 +2235,8 @@ export type Database = {
           id?: string
           product_id?: string
           quantity?: number
+          refunded_at?: string | null
+          refunded_cents?: number
           share_link_id?: string | null
           status?: string
           stripe_checkout_session_id?: string | null
