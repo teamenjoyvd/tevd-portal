@@ -327,7 +327,9 @@ describe('importSeries with a one-off webinar', () => {
   it('imports its one session under no series, priced at 5 € for that event', async () => {
     const tables: Record<string, Row[]> = {}
     const db = fakeDb(tables)
-    answer(() => json(200, oneOff()), () => json(200, oneOff()))
+    // One fixture for both answers: built twice, a second boundary between them changed start_time.
+    const same = oneOff()
+    answer(() => json(200, same), () => json(200, same))
     expect(await importSeries(db, config)).toMatchObject({ ok: true, recurring: false, created: 1, future: 1 })
     expect(await importSeries(db, config)).toMatchObject({ created: 0, updated: 0 })
     expect(tables.calendar_events).toHaveLength(1)
