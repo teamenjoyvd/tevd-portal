@@ -1038,7 +1038,7 @@ The screens never change while the data underneath moves, and if the move stalls
 ### Alternatives considered
 - **Keep two tables, unify the screens only.** Faster, but every later feature (reminders, refunds, capacity, a new stage) would still be built twice, and the two derivations already drift. Rejected by the owner.
 - **Email open and click tracking from Resend.** Opens fire without the person; tracked clicks rewrite links and fire on scanners. Neither is evidence a person acted.
-- **A table of every Zoom join and leave.** It would duplicate what the participants report gives after the session. The live state needs only the existing `attended_online_at` and `zoom_left_at`.
+- **A table of every Zoom join and leave.** It would duplicate what the participants report gives after the session. The live state needs only the existing `attended_online_at` and `zoom_left_at`. *Amended (2612-DEV-936, §7d):* report rows that match no admission are kept in `zoom_unmatched_participants`, one row per person, because dropping them undercounted attendance. That table is not a join/leave log: it holds summed minutes, is admin-only, and is deleted 90 days after the event.
 
 ### Consequences
 **Benefits:**

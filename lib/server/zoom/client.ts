@@ -223,6 +223,8 @@ const reportSchema = z.object({
       z.object({
         registrant_id: z.string().optional(),
         user_email: z.string().optional(),
+        // The display name; kept for rows no admission matches (2612-DEV-936).
+        name: z.string().optional(),
         // Seconds in this one join; a person who rejoins has several rows.
         duration: z.number().nonnegative().default(0),
       }),
