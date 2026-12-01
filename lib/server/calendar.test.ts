@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const mockCreateServiceClient = vi.fn()
+// 2612-DEV-968: the admin setting; on unless a test turns it off.
+let showCancelled = true
+vi.mock('@/lib/server/site-settings', () => ({ showCancelledEvents: async () => showCancelled }))
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => mockCreateServiceClient(),
 }))
@@ -273,8 +276,9 @@ describe('listEventsForRole projection', () => {
 
 // 2611-DEV-825 (#821): a cancelled event is listed, flagged, until it ends.
 describe('listEventsForRole cancelled events', () => {
-  it('keeps cancelled events only until they end', async () => {
+  function listChain() {
     const or = vi.fn()
+    const is = vi.fn()
     const chain: Record<string, unknown> = {}
     Object.assign(chain, {
       contains: vi.fn().mockReturnValue(chain),
@@ -282,11 +286,38 @@ describe('listEventsForRole cancelled events', () => {
       gte: vi.fn().mockReturnValue(chain),
       lt: vi.fn().mockReturnValue(chain),
       or,
+      is,
       limit: vi.fn().mockReturnValue(chain),
       then: (resolve: (v: unknown) => void) => resolve({ data: [], error: null }),
     })
     or.mockReturnValue(chain)
+    is.mockReturnValue(chain)
     mockCreateServiceClient.mockReturnValue({ from: () => ({ select: () => chain }) })
+    return { or, is }
+  }
+  afterEach(() => { showCancelled = true })
+
+  // 2612-DEV-968
+  it('leaves cancelled events out for members and guests when the setting is off', async () => {
+    showCancelled = false
+    for (const role of ['member', 'guest', 'core']) {
+      const { or, is } = listChain()
+      await listEventsForRole({ role })
+      expect(is).toHaveBeenCalledWith('cancelled_at', null)
+      expect(or).not.toHaveBeenCalled()
+    }
+  })
+
+  it('still shows admins cancelled events when the setting is off', async () => {
+    showCancelled = false
+    const { or, is } = listChain()
+    await listEventsForRole({ role: 'admin' })
+    expect(is).not.toHaveBeenCalled()
+    expect((or.mock.calls[0][0] as string).startsWith('cancelled_at.is.null,end_time.gte.')).toBe(true)
+  })
+
+  it('keeps cancelled events only until they end', async () => {
+    const { or } = listChain()
 
     const before = Date.now()
     await listEventsForRole({ role: 'member' })

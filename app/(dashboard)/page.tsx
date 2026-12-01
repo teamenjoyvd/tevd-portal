@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/service'
+import { showCancelledEvents } from '@/lib/server/site-settings'
 import { auth } from '@clerk/nextjs/server'
 import BentoGrid from '@/components/bento/BentoGrid'
 import BentoCard from '@/components/bento/BentoCard'
@@ -42,6 +43,8 @@ export default async function HomePage() {
   // 21:00 UTC for EEST). To avoid filtering them out the moment Sofia midnight passes,
   // subtract 3h from UTC midnight — covers both EET (+02:00) and EEST (+03:00) offsets.
   const calendarFrom = new Date(new Date().setUTCHours(0, 0, 0, 0) - 3 * 3600 * 1000).toISOString()
+  // 2612-DEV-968: same rule as listEventsForRole.
+  const hideCancelled = role !== 'admin' && !(await showCancelledEvents(supabase))
 
   // Hero "Next Trip": only trips still sign-up-able (not yet ended). `end_date` is a
   // DATE column → compare as YYYY-MM-DD in Europe/Sofia local time (UTC would still
@@ -61,8 +64,8 @@ export default async function HomePage() {
       .select('id, title, start_time, end_time, event_type, is_all_day, cancelled_at')
       .contains('access_roles', [role])
       .gte('start_time', calendarFrom)
-      // Same rule as listEventsForRole (2611-DEV-825).
-      .or(`cancelled_at.is.null,end_time.gte.${new Date().toISOString()}`)
+      // Same rule as listEventsForRole (2611-DEV-825, 2612-DEV-968).
+      .or(hideCancelled ? 'cancelled_at.is.null' : `cancelled_at.is.null,end_time.gte.${new Date().toISOString()}`)
       .order('start_time')
       .limit(5),
   ])

@@ -8,6 +8,7 @@ import { EmailTab } from './components/EmailTab'
 import { NotificationsTab } from './components/NotificationsTab'
 import { RemindersTab, RemindersTabProps } from './components/RemindersTab'
 import { SystemTab } from './components/SystemTab'
+import { showCancelledEvents } from '@/lib/server/site-settings'
 import { SettingsTabs } from './components/SettingsTabs'
 
 const PAGE_SIZE = 50
@@ -109,7 +110,7 @@ export default async function AdminSettingsPage({
           {tab === 'email' && <EmailTab config={emailConfig} />}
           {tab === 'notifications' && <NotificationsTab rows={notificationsData.rows} page={page} count={notificationsData.count} />}
           {tab === 'reminders' && <RemindersTab {...remindersData} />}
-          {tab === 'system' && <SystemTab />}
+          {tab === 'system' && <SystemTab showCancelled={await showCancelledEvents(sb)} />}
         </SettingsTabs>
       </Suspense>
     </div>
