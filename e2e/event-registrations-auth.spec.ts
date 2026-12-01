@@ -3,6 +3,7 @@ import { clerk } from '@clerk/testing/playwright'
 import { gotoProtected } from './auth-helpers'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { clearEventTickets, seedFreePlace } from './ticket-fixtures'
 
 /**
  * D5 tiered Registrations tab (issue 2608-DEV-709, part of epic #702).
@@ -92,26 +93,16 @@ async function seedShareLink(profileId: string): Promise<string> {
   return data.id
 }
 
-/** A member sign-up. email/token/expires_at stay NULL — the guest_xor_member CHECK requires it. */
+const emailOf = (name: string) => `${name.replace(/\s+/g, '-').toLowerCase()}@example.com`
+
+/** A member sign-up: a free place held by their profile (2612-DEV-934). */
 async function seedMemberRegistration(profileId: string, name: string) {
-  const { error } = await sb!
-    .from('guest_registrations')
-    .insert({ event_id: eventId!, profile_id: profileId, name, status: 'confirmed' })
-  if (error) throw new Error(`Failed to seed member registration for ${name}: ${error.message}`)
+  await seedFreePlace(sb!, { eventId: eventId!, name, email: emailOf(name), mode: 'in_person', profileId })
 }
 
 /** An external guest. shareLinkId null == the unattributed, admin-only case. */
 async function seedGuestRegistration(name: string, shareLinkId: string | null) {
-  const { error } = await sb!.from('guest_registrations').insert({
-    event_id: eventId!,
-    name,
-    email: `${name.replace(/\s+/g, '-').toLowerCase()}@example.com`,
-    token: `e2e-guest-${randomUUID()}`,
-    expires_at: new Date(Date.now() + 7 * 24 * 3600_000).toISOString(),
-    share_link_id: shareLinkId,
-    status: 'pending',
-  })
-  if (error) throw new Error(`Failed to seed guest registration for ${name}: ${error.message}`)
+  await seedFreePlace(sb!, { eventId: eventId!, name, email: emailOf(name), mode: 'in_person', shareLinkId })
 }
 
 test.beforeAll(async () => {
@@ -164,9 +155,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (!sb || !eventId) return
-  // guest_registrations.share_link_id would block the share-link delete, so
-  // registrations go first.
-  await sb.from('guest_registrations').delete().eq('event_id', eventId)
+  // A place's share_link_id would block the share-link delete, so places go first.
+  await clearEventTickets(sb, [eventId])
   await sb.from('event_share_links').delete().eq('event_id', eventId)
   await sb.from('calendar_events').delete().eq('id', eventId)
 })
@@ -246,6 +236,12 @@ test.describe('tiered registrations tab @auth', () => {
     // subtree invited.
     await expect(row(dialog, memberDownlineName!)).toHaveCount(0)
     await expect(row(dialog, UNATTRIBUTED_GUEST)).toHaveCount(0)
+
+    // 2612-DEV-934: a member's place stores their address, and event_journey
+    // shows it to admins only. The core sees its downline's row without it,
+    // and its guest's row with one (so the first check is not trivially true).
+    await expect(rowOf(dialog, coreDownlineName!).getByText(/@example\.com/)).toHaveCount(0)
+    await expect(rowOf(dialog, CORE_DOWNLINE_GUEST).getByText(/@example\.com/)).toBeVisible()
   })
 
   test('MEMBER sees only its own sign-up and its own share-link guests', async ({ page }) => {
@@ -296,11 +292,11 @@ test.describe('registrations tab at 390px @auth', () => {
     const memberRow = rowOf(dialog, coreDownlineName!)
     await expect(memberRow).toBeVisible({ timeout: 15_000 })
 
-    // The member badge is there; the email is not. Member rows are email-less
-    // at the DB level (guest_xor_member CHECK), so an address rendered here
-    // would mean the roster invented one.
+    // The member badge is there. 2612-DEV-934: an admin also sees a member's
+    // address now (the place stores it); a non-admin does not, which the CORE
+    // test above checks.
     await expect(memberRow.getByText(/^member$/i)).toBeVisible()
-    await expect(memberRow.getByText(/@example\.com/)).toHaveCount(0)
+    await expect(memberRow.getByText(/@example\.com/)).toBeVisible()
 
     // A guest row still shows one — otherwise the assertion above would pass
     // for the trivial reason that no email renders anywhere.

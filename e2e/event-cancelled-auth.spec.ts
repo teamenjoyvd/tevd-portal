@@ -4,6 +4,7 @@ import { gotoProtected } from './auth-helpers'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 import { isSafeSupabaseTarget } from '../scripts/lib/safe-supabase-target'
+import { clearEventTickets, seedFreePlace } from './ticket-fixtures'
 
 /**
  * 2611-DEV-825: a cancelled event stays on the calendar, marked, at 390px, and
@@ -44,15 +45,8 @@ test.beforeAll(async () => {
   if (error || !event) throw new Error(`seed event: ${error?.message ?? 'no row'}`)
   eventId = event.id
 
-  const guest = await sb.from('guest_registrations').insert({
-    event_id: eventId,
-    name: 'E2E Cancelled Guest',
-    email: `e2e-cancelled-${RUN}@example.com`,
-    token: randomUUID(),
-    expires_at: new Date(now + 30 * 86_400_000).toISOString(),
-    status: 'confirmed',
-  })
-  if (guest.error) throw new Error(`seed guest: ${guest.error.message}`)
+  // 2612-DEV-934: a guest is a free place; it makes cancel_event cancel, not delete.
+  await seedFreePlace(sb, { eventId: event.id, name: 'E2E Cancelled Guest', email: `e2e-cancelled-${RUN}@example.com`, mode: 'online' })
 
   const { data: outcome, error: cancelError } = await sb.rpc('cancel_event', { p_event_id: eventId, p_source: 'admin' })
   if (cancelError) throw new Error(`cancel_event: ${cancelError.message}`)
@@ -61,7 +55,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (!sb || !eventId) return
-  await sb.from('guest_registrations').delete().eq('event_id', eventId)
+  await clearEventTickets(sb, [eventId])
   await sb.from('calendar_events').delete().eq('id', eventId)
 })
 

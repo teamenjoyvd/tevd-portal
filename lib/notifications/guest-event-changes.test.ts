@@ -71,36 +71,31 @@ describe('diffEventFields', () => {
 
 // -- notifyGuestsOfEventUpdate --------------------------------------------------
 
-type Reg = { event_id?: string; email: string | null; name: string; lang: string }
 type Place = { event_id?: string; attendee_email: string | null; attendee_name: string; ticket_passes: { holder_email: string; holder_profile_id: string | null } }
-function buildClient(opts: { title?: string; regs?: Reg[]; places?: Place[] }) {
+const guest = (email: string, name: string, eventId?: string): Place =>
+  ({ event_id: eventId, attendee_email: email, attendee_name: name, ticket_passes: { holder_email: email, holder_profile_id: null } })
+const member = (email: string, name: string, eventId?: string): Place =>
+  ({ event_id: eventId, attendee_email: email, attendee_name: name, ticket_passes: { holder_email: email, holder_profile_id: 'm1' } })
+
+// 2612-DEV-934: every registration is a ticket admission; guest_registrations
+// is frozen and never read, so the fake refuses it.
+function buildClient(opts: { title?: string; places?: Place[] }) {
   const event = { title: opts.title ?? 'Trip Kickoff' }
   // Rows without an event_id belong to event-1, the event the notifier is called for.
-  const regs = (opts.regs ?? [{ email: 'jane@example.com', name: 'Jane Guest', lang: 'en' }]).map(r => ({ event_id: 'event-1', ...r }))
-  const places = (opts.places ?? []).map(p => ({ event_id: 'event-1', ...p }))
-  const forEvents = <T extends { event_id: string }>(rows: T[], ids: string[]) => rows.filter(r => ids.includes(r.event_id))
+  const places = (opts.places ?? [guest('jane@example.com', 'Jane Guest')]).map(p => ({ ...p, event_id: p.event_id ?? 'event-1' }))
   return {
     from: (table: string) => {
       if (table === 'calendar_events') {
         return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: event, error: null }) }) }) }
       }
-      if (table === 'guest_registrations') {
+      if (table === 'ticket_admissions') {
         return {
           select: () => ({
             in: (_col: string, ids: string[]) => ({
-              is: () => ({
-                // Mirrors the real chain since 2608-DEV-705: the expiry filter
-                // is `.or('expires_at.is.null,expires_at.gt.<now>')`, not
-                // `.gt(...)`, so member rows (expires_at NULL) are not treated
-                // as expired.
-                or: () => Promise.resolve({ data: forEvents(regs, ids), error: null }),
-              }),
+              is: () => ({ neq: () => Promise.resolve({ data: places.filter(p => ids.includes(p.event_id)), error: null }) }),
             }),
           }),
         }
-      }
-      if (table === 'ticket_admissions') {
-        return { select: () => ({ in: (_col: string, ids: string[]) => ({ is: () => ({ neq: () => Promise.resolve({ data: forEvents(places, ids), error: null }) }) }) }) }
       }
       throw new Error(`unexpected table ${table}`)
     },
@@ -111,15 +106,12 @@ describe('listEventRecipients (2612-DEV-928)', () => {
   it('lists each event\'s mailed guests, so the admin count matches the email', async () => {
     const { listEventRecipients } = await import('@/lib/notifications/guest-event-changes')
     const client = buildClient({
-      regs: [
-        { event_id: 'e1', email: 'a@example.com', name: 'A', lang: 'en' },
-        { event_id: 'e1', email: null, name: 'Member', lang: 'en' },
-        { event_id: 'e2', email: 'a@example.com', name: 'A', lang: 'en' },
-      ],
       places: [
-        { event_id: 'e1', attendee_email: 'A@example.com', attendee_name: 'A', ticket_passes: { holder_email: 'a@example.com', holder_profile_id: null } },
+        guest('a@example.com', 'A', 'e1'),
+        guest('A@example.com', 'A again', 'e1'),
         { event_id: 'e1', attendee_email: null, attendee_name: 'Pat', ticket_passes: { holder_email: 'pat@example.com', holder_profile_id: null } },
-        { event_id: 'e2', attendee_email: 'mem@example.com', attendee_name: 'Mem', ticket_passes: { holder_email: 'mem@example.com', holder_profile_id: 'm1' } },
+        guest('a@example.com', 'A', 'e2'),
+        member('mem@example.com', 'Mem', 'e2'),
       ],
     })
     const byEvent = await listEventRecipients(client as never, ['e1', 'e2', 'e3'])
@@ -146,10 +138,7 @@ describe('notifyGuestsOfEventUpdate', () => {
 
   it('sends to all active registrants under the daily cap', async () => {
     mockCreateServiceClient.mockReturnValue(buildClient({
-      regs: [
-        { email: 'a@example.com', name: 'A', lang: 'en' },
-        { email: 'b@example.com', name: 'B', lang: 'bg' },
-      ],
+      places: [guest('a@example.com', 'A'), guest('b@example.com', 'B')],
     }))
     const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
 
@@ -160,34 +149,13 @@ describe('notifyGuestsOfEventUpdate', () => {
     expect(sentEmails.every(e => e.template === 'guest_event_updated')).toBe(true)
   })
 
-  it('skips member registrations, whose email is NULL (2608-DEV-705)', async () => {
-    // Member rows now come back from the widened expires_at filter. Their
-    // address lives on profiles, not here — delivering to them is
-    // 2608-DEV-707's job. This helper must drop them, never mail `null`.
+  it('sends once per address, to guests only, never to members (2611-DEV-907, 2612-DEV-934)', async () => {
     mockCreateServiceClient.mockReturnValue(buildClient({
-      regs: [
-        { email: 'guest@example.com', name: 'Guest', lang: 'en' },
-        { email: null, name: 'Member', lang: 'bg' },
-      ],
-    }))
-    const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
-
-    notifyGuestsOfEventUpdate('event-1', [{ field: 'start_time', oldValue: 'old', newValue: 'new' }])
-    // notifyGuestsOfEventUpdate is fire-and-forget: it returns before its `then`
-    // chain awaits sendTransactionalEmail. Poll rather than sleep a fixed 10ms,
-    // which can observe sentEmails before the mail mock resolves.
-    await vi.waitFor(() => expect(sentEmails).toHaveLength(1))
-
-    expect(sentEmails.map(e => e.to)).toEqual(['guest@example.com'])
-  })
-
-  it('also sends to guests holding a booked place, once per address, never to members (2611-DEV-907)', async () => {
-    mockCreateServiceClient.mockReturnValue(buildClient({
-      regs: [{ email: 'Both@example.com', name: 'Both', lang: 'en' }],
       places: [
         { attendee_email: null, attendee_name: 'Pat', ticket_passes: { holder_email: 'pat@example.com', holder_profile_id: null } },
-        { attendee_email: 'both@example.com', attendee_name: 'Both', ticket_passes: { holder_email: 'both@example.com', holder_profile_id: null } },
-        { attendee_email: 'mem@example.com', attendee_name: 'Mem', ticket_passes: { holder_email: 'mem@example.com', holder_profile_id: 'm1' } },
+        guest('Both@example.com', 'Both'),
+        guest('both@example.com', 'Both again'),
+        member('mem@example.com', 'Mem'),
       ],
     }))
     const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
@@ -199,9 +167,7 @@ describe('notifyGuestsOfEventUpdate', () => {
   })
 
   it('skips a recipient over the daily email cap', async () => {
-    mockCreateServiceClient.mockReturnValue(buildClient({
-      regs: [{ email: 'capped@example.com', name: 'Capped', lang: 'en' }],
-    }))
+    mockCreateServiceClient.mockReturnValue(buildClient({ places: [guest('capped@example.com', 'Capped')] }))
     mockConsumeEmailCap.mockResolvedValue(false)
     const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
 
