@@ -14,7 +14,10 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',
+    // The OS paints the splash screen and title bar from these; CSS variables do not reach it.
+    // colour-literal-ok: OS splash colour, read outside CSS (--brand-parchment)
     background_color: '#FAF8F3',
+    // colour-literal-ok: OS title bar colour, the app icon's green (app/icon.svg)
     theme_color: '#1a3c2e',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

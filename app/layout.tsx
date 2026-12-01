@@ -23,8 +23,12 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
+  // The browser paints its own bar from these; CSS variables do not reach it.
+  // Light: --brand-parchment, dark: --brand-void (styles/brand-tokens.css).
   themeColor: [
+    // colour-literal-ok: browser UI colour, read outside CSS (--brand-parchment)
     { media: '(prefers-color-scheme: light)', color: '#FAF8F3' },
+    // colour-literal-ok: browser UI colour, read outside CSS (--brand-void)
     { media: '(prefers-color-scheme: dark)', color: '#1A1F18' },
   ],
 }
