@@ -102,7 +102,8 @@ test.describe('admin insights @auth', () => {
     expect(text.charCodeAt(0)).toBe(0xfeff)
     for (const name of [CAME, MISSED, DIRECT]) expect(text).toContain(`"${name}"`)
     const sharers = await (await page.request.get(await exportRow.getByRole('link').nth(1).getAttribute('href') ?? '')).text()
-    expect(sharers).toMatch(/;1;3;2;"67%";1;1;"50%"\r\n$/)
+    // Not revoked; 3 opens by 3 visitors; 2 registered (67%); 1 in the meeting; 1 participated (50% of registered).
+    expect(sharers).toMatch(/;"no";3;3;2;"67%";1;1;"50%"\r\n$/)
   })
 
   test('/admin/stats counts the event, its no-show and its sharer', async ({ page }) => {
