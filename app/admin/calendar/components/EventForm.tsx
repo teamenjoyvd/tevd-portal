@@ -13,7 +13,7 @@ export const DEFAULT_AVAILABLE_ROLES = ['HOST', 'SPEAKER', 'PRODUCTS']
 
 /** Editable subset of CalendarEventRow, plus form-only string encodings of the
  * datetime-local time fields (converted to/from UTC ISO at submit time). */
-export type EventFormState = Pick<CalendarEventRow, 'week_number' | 'category' | 'event_type' | 'guest_capacity' | 'allow_guest_registration' | 'available_roles'> & {
+export type EventFormState = Pick<CalendarEventRow, 'week_number' | 'category' | 'event_type' | 'in_person_capacity' | 'allow_guest_registration' | 'available_roles'> & {
   title: string
   description: string
   start_time: string
@@ -36,7 +36,7 @@ export function emptyForm(): EventFormState {
     meeting_url: '',
     location: '',
     allow_guest_registration: true,
-    guest_capacity: null,
+    in_person_capacity: null,
     available_roles: [...DEFAULT_AVAILABLE_ROLES],
   }
 }
@@ -210,18 +210,18 @@ export function EventForm({
         </button>
       </div>
 
-      {/* Guest capacity */}
+      {/* In-person seats */}
       <div>
-        <label className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.guestCapacity')}</label>
+        <label className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('admin.calendar.lbl.inPersonCapacity')}</label>
         <input
           type="number"
           min={1}
-          value={f.guest_capacity ?? ''}
+          value={f.in_person_capacity ?? ''}
           onChange={e => {
             const n = e.target.value === '' ? null : Number(e.target.value)
-            setF(p => ({ ...p, guest_capacity: n === null || n < 1 ? null : n }))
+            setF(p => ({ ...p, in_person_capacity: n === null || n < 1 ? null : n }))
           }}
-          placeholder={t('admin.calendar.placeholder.guestCapacity')}
+          placeholder={t('admin.calendar.placeholder.inPersonCapacity')}
           className="w-32 border rounded-xl px-3 py-2.5 text-sm"
           style={{ borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }} />
       </div>

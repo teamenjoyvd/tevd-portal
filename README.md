@@ -13,7 +13,7 @@ Production: <https://www.teamenjoyvd.com> (Vercel).
 | Database | Supabase Postgres + Storage + Edge Functions (`supabase/`) — RLS enforced, migrations in `supabase/migrations/` |
 | Data fetching | TanStack Query v5 |
 | Styling | Tailwind CSS v4 + shadcn/ui primitives |
-| Tests | Vitest (unit), Playwright (390px smoke), `scripts/run-e2e-tests.js` (mock e2e) |
+| Tests | Vitest (unit), Playwright (390px smoke and authenticated e2e), `npm run test:sql` (database functions) |
 | Hosting / CI | Vercel (PR previews + production) + GitHub Actions (`.github/workflows/ci.yml`) |
 
 ## Quickstart

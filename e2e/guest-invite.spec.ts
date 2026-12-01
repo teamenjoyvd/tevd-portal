@@ -7,8 +7,8 @@ import { clearEventTickets } from './ticket-fixtures'
  * Guest-invite event-change/cancel notification suite (issue 2607-DEV-592,
  * part 6/6 of the guest-invite milestone). Covers the public register/join
  * flow end to end plus the tracked email sends, by querying
- * notification_delivery_log directly through a Supabase service client —
- * matches how scripts/seed-guest-test-user.js connects to DEV.
+ * notification_delivery_log directly through a Supabase service client built
+ * from the run's env (Playwright loads the DEV credentials).
  *
  * Seeds its own free online event and two profiles' share links (2612-DEV-926:
  * the register page is the ticket flow). Skips

@@ -73,7 +73,8 @@ Deno.serve(async (req: Request) => {
       continue
     }
 
-    let reminderLang: 'en' | 'bg' = 'en'
+    // Admissions store no language yet, so reminders go out in English.
+    const reminderLang: 'en' | 'bg' = 'en'
 
     try {
       let html = ''
@@ -102,28 +103,15 @@ Deno.serve(async (req: Request) => {
 
         const name = item.payload.name || 'Guest'
 
-        // Guest's stored language preference (2607-DEV-589) + cancellation guard
-        // (2607-DEV-590): a self-cancelled guest (or member — 2608-DEV-706)
-        // must not get a reminder — the schedule trigger only fires on INSERT/
-        // UPDATE OF status,email,name, so cancelling (which only touches
-        // cancelled_at) does not clear the already-queued rows. Skip here
-        // instead. Keyed by registration_id, not recipient email: member rows
-        // have email NULL, so an email-keyed lookup silently never matched them
-        // and a cancelled member kept receiving reminders (2608-DEV-706).
-        if (item.registration_id) {
-          const { data: guestReg } = await sb
-            .from('guest_registrations')
-            .select('lang, cancelled_at')
-            .eq('id', item.registration_id)
-            .maybeSingle()
-          if (guestReg?.lang === 'bg') reminderLang = 'bg'
-          if (guestReg?.cancelled_at != null) {
-            await sb
-              .from('notification_queue')
-              .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null })
-              .eq('id', item.id)
-            continue
-          }
+        // 2612-DEV-946: a reminder queued for the old guest_registrations
+        // table (frozen since 2612-DEV-934) can no longer be checked for a
+        // cancellation, so it is skipped rather than sent.
+        if (item.registration_id && !item.admission_id) {
+          await sb
+            .from('notification_queue')
+            .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null })
+            .eq('id', item.id)
+          continue
         }
 
         // 2611-DEV-907: a ticket admission. Skip a place that ended (the

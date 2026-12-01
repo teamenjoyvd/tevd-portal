@@ -17,8 +17,7 @@ const issued: Issued[] = []
 
 /**
  * Chainable stub. `resolve` decides the result from the table and the ops seen,
- * which is what distinguishes the three guest_registrations/calendar_events
- * queries this handler makes from each other.
+ * which is what distinguishes the queries this handler makes from each other.
  */
 function chainable(table: string, resolve: (c: Issued) => Result): Record<string, unknown> {
   const call: Issued = { table, ops: [] }

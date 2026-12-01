@@ -13,10 +13,10 @@ export type AttendMode = 'online' | 'in_person'
  */
 export function attendModes(e: {
   source: string; zoom_event_ref: string | null; meeting_url: string | null
-  location: string | null; in_person_capacity: number | null; guest_capacity: number | null
+  location: string | null; in_person_capacity: number | null
 }): AttendMode[] {
   const online = e.source === 'zoom' || e.zoom_event_ref !== null || (e.meeting_url ?? '').trim() !== ''
-  const room = (e.location ?? '').trim() !== '' || e.in_person_capacity !== null || e.guest_capacity !== null
+  const room = (e.location ?? '').trim() !== '' || e.in_person_capacity !== null
   return online && room ? ['online', 'in_person'] : online ? ['online'] : ['in_person']
 }
 
@@ -38,7 +38,7 @@ export async function getTicketFlow(supabase: ServiceClient, eventId: string): P
   if (!UUID.test(eventId)) return null
   const { data: event, error } = await supabase
     .from('calendar_events')
-    .select('id, title, start_time, end_time, source, series_key, allow_guest_registration, tickets_cancelled_at, cancelled_at, zoom_event_ref, meeting_url, location, in_person_capacity, guest_capacity')
+    .select('id, title, start_time, end_time, source, series_key, allow_guest_registration, tickets_cancelled_at, cancelled_at, zoom_event_ref, meeting_url, location, in_person_capacity')
     .eq('id', eventId)
     .maybeSingle()
   if (error) throw error

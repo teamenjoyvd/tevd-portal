@@ -3,8 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 /**
  * 2608-DEV-749. Nothing covered this route before — the `event_role_requests`
- * references in lib/server/member-registration.test.ts and
- * lib/actions/guest-registration.test.ts are capacity fixtures only.
+ * references in lib/server/member-registration.test.ts are capacity fixtures
+ * only.
  *
  * Same fake-Supabase shape as app/api/admin/members/[id]/route.test.ts, with one
  * addition it did not need: this route issues SEVERAL distinct queries against

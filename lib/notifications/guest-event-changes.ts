@@ -13,9 +13,8 @@ import { formatDateTime } from '@/lib/format'
 
 type Lang = 'en' | 'bg'
 
-// Same daily cap shape as lib/actions/guest-registration.ts's
-// GUEST_EMAIL_DAILY_CAP — keeps admin-triggered notification email volume
-// under the same per-recipient abuse guard as guest self-service sends.
+// At most this many notification emails to one address a day: keeps
+// admin-triggered email volume under a per-recipient abuse guard.
 const GUEST_EMAIL_DAILY_CAP = 10
 const GUEST_EMAIL_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000
 

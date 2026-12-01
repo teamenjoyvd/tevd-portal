@@ -5,30 +5,23 @@ flowchart TD
     AUTH -- No --> PUBLIC
     subgraph PUBLIC["Public Surface (no auth)"]
         P1["/ . /about . /calendar . /trips"]
-        P2["registerGuest() server action\nlib/actions/guest-registration.ts\nname + email (+ optional shareToken)"]
+        P2["/events/[eventId]/register\nregisterFree() / requestPlace(), lib/actions/tickets.ts\nor Stripe checkout for a paid place\nname + email (+ optional ?share= link)"]
     end
 
-    P2 --> P2CHK{shareToken present?}
-    P2CHK -- yes --> SHARELOOKUP["Resolve token to event_share_links.id"]
-    P2CHK -- no --> GR
-    SHARELOOKUP --> CLICKRPC["RPC increment_share_link_click"]
-    CLICKRPC --> GR
-
-    GR[("guest_registrations\nUPSERT on (event_id, email)\nstatus: pending to confirmed\n+ share_link_id (nullable)")]
-    GR --> ML["GuestEventMagicLinkEmail\nvia sendTransactionalEmail"]
-    GR -. "trigger: trg_schedule_guest_reminders" .-> SR
-    SR[("scheduled_reminders\n1_hour + 15_min,\nUNIQUE per (registration,type)")]
+    P2 --> ADM[("ticket_passes + ticket_admissions\nshare_link_id on the admission or order\n(guest_registrations frozen since 2612-DEV-934)")]
+    ADM --> ML["Ticket email: code + join link\nvia sendTransactionalEmail"]
+    ADM -. "trigger: trg_schedule_admission_reminders" .-> SR
+    SR[("notification_queue\nreminders per admission_id")]
     SR --> CRON5["pg_cron - every 5 min, only when a row is due\ndeliver-email-notifications edge fn"]
     CRON5 --> RESEND_REM["Resend API"]
-    RESEND_REM --> EL5[("email_log")]
+    RESEND_REM --> EL5[("notification_delivery_log")]
 
-    SHARELOOKUP -. "fire-and-forget" .-> SHAREREG["notifySharerOfRegistration()\nlib/notifications/share-events.ts"]
+    ADM -. "fire-and-forget, when share_link_id" .-> SHAREREG["notifySharerOfRegistration()\nlib/notifications/share-events.ts"]
     SHAREREG --> SGR["ShareGuestRegisteredEmail\nto sharer's email"]
 
-    ML --> JOIN["Guest clicks magic link\n/events/[eventId]/join"]
-    JOIN --> CONFIRM["Load: status confirmed only\n(scanners load links too)"]
-    JOIN --> ATTEND["Join button: recordJoinClick()\njoin_clicked_at + legacy attended_at, once"]
-    ATTEND -. if share_link_id .-> SHAREATT["notifySharerOfAttendance()"]
+    ML --> JOIN["Attendee opens /events/[eventId]/join"]
+    JOIN --> ATTEND["Join button: join_clicked_at, once\n(loading the page stamps nothing)"]
+    ADM -. "in the meeting: Zoom webhook or door check-in" .-> SHAREATT["notifySharerOfAttendance()"]
     SHAREATT --> SGA["ShareGuestAttendedEmail\nto sharer's email"]
 
     AUTH -- Yes --> WH["/api/webhooks/clerk\nsvix-verified, user.created/updated"]

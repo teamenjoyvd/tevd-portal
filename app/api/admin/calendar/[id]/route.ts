@@ -20,7 +20,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const allowed = [
     'title', 'description', 'start_time', 'end_time', 'category',
     'event_type', 'meeting_url', 'location', 'access_roles', 'available_roles',
-    'allow_guest_registration', 'guest_capacity', 'week_number',
+    'allow_guest_registration', 'in_person_capacity', 'week_number',
     'reminders_enabled',
   ]
   const requested: Record<string, unknown> = {}
