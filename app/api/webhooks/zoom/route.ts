@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { after } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { notifyArrived } from '@/lib/server/tickets/sharer'
+import { onWebinarChange, type WebinarChange } from '@/lib/server/zoom/webinar-events'
 
 const MAX_SKEW_S = 300
 
@@ -23,6 +24,12 @@ const participantEvent = z.object({
   }),
 })
 
+// 2612-DEV-972: a webinar was created, changed or deleted in Zoom.
+const webinarEvent = z.object({
+  event: z.enum(['webinar.created', 'webinar.updated', 'webinar.deleted']),
+  payload: z.object({ object: z.object({ id: z.union([z.string(), z.number()]) }) }),
+})
+
 const hmac = (secret: string, text: string) => createHmac('sha256', secret).update(text).digest('hex')
 
 function signatureValid(secret: string, req: Request, raw: string): boolean {
@@ -37,7 +44,7 @@ const validTime = (value: string | undefined): string | null =>
   value !== undefined && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : null
 
 /**
- * Presence only. Both writes are conditional, so a redelivery changes nothing
+ * Webinar changes (2612-DEV-972) and presence. Presence writes are conditional, so a redelivery changes nothing
  * and no dedupe table is needed.
  */
 export async function POST(req: Request) {
@@ -58,6 +65,24 @@ export async function POST(req: Request) {
   if (validation.success) {
     const { plainToken } = validation.data.payload
     return Response.json({ plainToken, encryptedToken: hmac(secret, plainToken) })
+  }
+
+  const webinar = webinarEvent.safeParse(body)
+  if (webinar.success) {
+    const id = String(webinar.data.payload.object.id)
+    const change = webinar.data.event.slice('webinar.'.length) as WebinarChange
+    // Zoom wants an answer within seconds; the Zoom calls happen afterwards.
+    // A failure is logged; the daily check (zoom-import-sessions) catches up.
+    if (/^\d{9,12}$/.test(id)) {
+      after(async () => {
+        try {
+          await onWebinarChange(createServiceClient(), id, change)
+        } catch (err) {
+          console.error('[zoom] webinar event', change, id, err instanceof Error ? err.name : 'error')
+        }
+      })
+    }
+    return Response.json({ ok: true })
   }
 
   const parsed = participantEvent.safeParse(body)

@@ -1065,3 +1065,34 @@ The screens never change while the data underneath moves, and if the move stalls
 - Backfilled admissions carry the old token, so links already sent keep working until the event ends.
 - The report job is built and proven on DEV before it is scheduled, the same rule as `tickets-release-left`. Without the scope, "participated" falls back to "joined" and the hub says so.
 - Both new webhook endpoints (Resend, Zoom) are configured per environment, and their secrets are set in the matching Vercel scope (#787).
+
+---
+
+## ADR-023 — Zoom Is the Source for Webinar Events
+
+**Date:** 2026-12-01
+**Status:** Accepted. Built in steps (ZOOM-APP-PLAN Z1–Z3); 2612-DEV-972 is the first.
+
+### Context
+The portal registered people with Zoom, but heard about webinars only from a daily check at 05:15 Sofia time and from Google Calendar. Zoom's calendar integration copies every webinar into the Google Calendar the portal syncs. That copy:
+- became a portal event of its own when the webinar was not imported;
+- did not follow renames made in Zoom;
+- carried Zoom's host start link (`zoom.us/s/<id>?pwd=…`), which the portal showed to everyone.
+
+The owner wants the flow to be portal ↔ Zoom, with Zoom → Google Calendar on Zoom's side only.
+
+### Decision
+1. **Zoom's webhook drives webinar changes.** `/api/webhooks/zoom` accepts `webinar.created`, `webinar.updated` and `webinar.deleted`.
+   - A linked webinar is re-read at once, through the same import as the daily check.
+   - A linked webinar deleted in Zoom keeps its events, because people may hold places, and admins are told.
+   - An unlinked webinar refreshes its Needs attention entry.
+   - The webhook answers Zoom at once and works in `after()`. The daily check stays as the safety net for missed deliveries.
+2. **Importing stays an admin's tap** (owner, 01.12). Nothing imports itself: the account may host webinars not meant for the portal.
+3. **The portal sets the Zoom settings it needs** (Z2). On import it switches the webinar to registration required, manual approval and, for a recurring one, registration per session, instead of refusing it.
+4. **A Google Calendar entry that points at a Zoom webinar is not an event of its own** (Z3). Once the webinar is imported the Google copy is absorbed (as today) and later syncs skip it. A `zoom.us/s/` host link is never shown to anyone but admins.
+5. **People register on the portal.** Calendar entries and portal pages send people to the portal's Register button, not to Zoom's registration page, because a registration made on Zoom's page carries no share credit, reminders or journey stages.
+
+### Consequences
+- The Zoom app needs the event subscriptions *Webinar created*, *Webinar updated* and *Webinar deleted* on the existing endpoint. Without them nothing breaks: the daily check still runs.
+- Re-delivery is harmless. Every step converges on Zoom's current state: re-read, upsert, or delete.
+- In DEV, `ZOOM_ALLOWED_EVENT_IDS` still limits which webinars the portal reads. An event for any other webinar is logged and ignored.
