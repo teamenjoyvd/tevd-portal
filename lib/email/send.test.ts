@@ -26,7 +26,7 @@ describe('sendTransactionalEmail log row (ADR-022)', () => {
     ])
   })
 
-  it('no longer writes registration_id (2612-DEV-948: the old table is gone)', async () => {
+  it('writes no registration_id (2612-DEV-950: the column is gone)', async () => {
     await sendTransactionalEmail({ ...base, admissionId: 'adm-1' })
     expect(h.inserted[0]).not.toHaveProperty('registration_id')
   })

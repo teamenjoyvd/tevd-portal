@@ -1,8 +1,6 @@
 export interface NotificationQueueItem {
   id: string;
   profile_id: string | null;
-  /** Always NULL since 2612-DEV-948 (the old table is gone); the column is dropped next. */
-  registration_id?: string | null;
   /** 2611-DEV-907: an event reminder for a ticket admission. */
   admission_id: string | null;
   event_id: string | null;

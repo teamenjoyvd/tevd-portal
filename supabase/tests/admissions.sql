@@ -77,6 +77,17 @@ SELECT pg_temp.ok('no function still names the old table or column', NOT EXISTS 
 SELECT pg_temp.ok('the reminder reschedule trigger is still on calendar_events', EXISTS (
   SELECT 1 FROM pg_trigger WHERE tgname = 'trg_reschedule_guest_reminders' AND tgrelid = 'public.calendar_events'::regclass));
 
+-- 2612-DEV-950: the registration_id columns are gone, and enqueue_notification
+-- still upserts one pending row per profile, type and channel on the rebuilt index.
+SELECT pg_temp.ok('the registration_id columns are dropped', NOT EXISTS (
+  SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+    AND table_name IN ('notification_queue', 'notification_delivery_log') AND column_name = 'registration_id'));
+SELECT enqueue_notification(pg_temp.pid('ad-host'), 'doc_expiry', 'email', '{"n": 1}', now() + interval '1 day');
+SELECT enqueue_notification(pg_temp.pid('ad-host'), 'doc_expiry', 'email', '{"n": 2}', now() + interval '2 days');
+SELECT pg_temp.ok('enqueue_notification upserts: one row, the latest payload', (
+  SELECT count(*) = 1 AND bool_and(payload->>'n' = '2') FROM notification_queue
+  WHERE profile_id = pg_temp.pid('ad-host') AND type = 'doc_expiry' AND channel = 'email'));
+
 -- Role holders take no seat, even on a full event.
 CREATE TEMP TABLE r2 AS SELECT pg_temp.reg((SELECT room FROM ev), 'Host', 'in_person', 'role', pg_temp.pid('ad-host')) AS r;
 SELECT pg_temp.ok('a role holder is admitted on a full event', (r->>'created')::boolean AND r->'admission'->>'admitted_via' = 'role') FROM r2;
