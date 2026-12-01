@@ -3122,6 +3122,7 @@ export type Database = {
         Args: never
         Returns: Database["public"]["Enums"]["user_role"]
       }
+      get_my_tree_path: { Args: never; Returns: unknown }
       get_payable_beneficiaries: {
         Args: { p_target?: string; p_viewer: string }
         Returns: {
