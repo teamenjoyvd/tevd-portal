@@ -57,41 +57,12 @@ export const events = {
   // join page — can't-attend / cancel (T4, 2607-DEV-590)
   'event.join.cantAttend':         { en: "Can't attend?",                                            bg: 'Не можете да присъствате?'                                      },
   'event.join.cancelConfirmTitle': { en: 'Cancel your registration?',                                bg: 'Отказ от регистрацията?'                                        },
-  'event.join.cancelConfirmDesc':  { en: "We'll let the person who invited you know you can't make it.", bg: 'Ще уведомим поканилия ви, че не можете да присъствате.'      },
-  'event.join.cancelSuccess':      { en: "You're marked as unable to attend. See you next time!",    bg: 'Отбелязани сте като неприсъстващ. До скоро!'                    },
-  'event.join.cancelError':        { en: 'Could not cancel. Please try again.',                       bg: 'Отказът не бе успешен. Моля, опитайте отново.'                 },
 
-  // join/components/JoinActions
-  'event.join.copyLinkHint':       { en: "If the button above doesn't open, copy this link directly:", bg: 'Ако бутонът не работи, копирайте тази връзка директно:'         },
+  // add to calendar (components/AddToCalendarMenu)
   'event.join.addToCalendar':      { en: 'Add to calendar',                                          bg: 'Добави в календар'                                              },
   'event.join.googleCalendar':     { en: 'Google Calendar',                                          bg: 'Google Calendar'                                                },
   'event.join.outlook':            { en: 'Outlook',                                                  bg: 'Outlook'                                                        },
   'event.join.downloadIcs':        { en: 'Download .ics (Apple Calendar & others)',                  bg: 'Изтегли .ics (Apple Calendar и др.)'                            },
-
-  // register page
-  'event.register.registerToGet':  { en: 'Register to get your access link',                         bg: 'Регистрирайте се за достъп'                                     },
-  'event.register.eventEnded':     { en: 'This event has already ended. Registration is closed.',   bg: 'Това събитие вече приключи. Регистрацията е затворена.'         },
-  'event.register.linkNoLongerActive': { en: 'This share link is no longer active.',                bg: 'Тази връзка за споделяне вече не е активна.'                     },
-  'event.register.full':           { en: 'This event has reached its guest capacity.',               bg: 'Това събитие достигна максималния брой гости.'                   },
-
-  // register — recognised member panel (2608-DEV-708)
-  'event.register.signedInAs':      { en: 'Signed in as {name}',        bg: 'Влезли сте като {name}'         },
-  'event.register.attendOneTap':    { en: 'Attend this event',          bg: 'Присъствам на събитието'        },
-  'event.register.invitedBy':       { en: 'Invited by {name}',          bg: 'Поканени от {name}'             },
-  'event.register.attendingAlready': { en: "You're attending this event.", bg: 'Ще присъствате на това събитие.' },
-  'event.register.attendError':     { en: 'Could not attend. Please try again.', bg: 'Записването не бе успешно. Моля, опитайте отново.' },
-
-  // register/components/RegisterForm
-  'event.register.checkInbox':     { en: 'Check your inbox',                                         bg: 'Проверете пощата си'                                            },
-  'event.register.sentLink':       { en: "We've sent your access link. The link expires after the event ends.", bg: 'Изпратихме ви връзка за достъп. Тя изтича след края на събитието.' },
-  'event.register.fullName':       { en: 'Full Name',                                                bg: 'Пълно име'                                                      },
-  'event.register.yourName':       { en: 'Your name',                                                bg: 'Вашето име'                                                     },
-  'event.register.emailAddress':   { en: 'Email Address',                                            bg: 'Имейл адрес'                                                    },
-  'event.register.emailPlaceholder': { en: 'you@example.com',                                        bg: 'you@example.com'                                                },
-  'event.register.sendingLink':    { en: 'Sending link…',                                            bg: 'Изпращане…'                                                     },
-  'event.register.getAccessLink':  { en: 'Get access link',                                          bg: 'Получете връзка за достъп'                                      },
-  'event.register.noAccountDesc':  { en: 'No account needed.',                                       bg: 'Не е нужен акаунт.'                                             },
-  'event.register.emailDesc':      { en: "We'll email you a personal link to join",                  bg: 'Ще ви изпратим личен линк за присъединяване към'                },
 
   // roles page quarters and view controls
   'event.roles.view.history': { en: 'History', bg: 'История' },
@@ -152,15 +123,6 @@ export const events = {
   'event.roles.notUsed':           { en: 'Not used at this event', bg: 'Не се използва на това събитие' },
   'event.roles.requestSent':   { en: 'Request sent for approval', bg: 'Заявката е изпратена за одобрение' },
 
-  // register/join page — event-ended-closed state (T3, 2607-DEV-589)
-  'event.register.closed': { en: 'This event has ended and registration is closed.', bg: 'Това събитие приключи и регистрацията е затворена.' },
-
   // resend link (T3, 2607-DEV-589)
-  'event.resend.title':     { en: "Didn't get the link?",                              bg: 'Не получихте връзката?' },
-  'event.resend.button':    { en: 'Resend access link',                                 bg: 'Изпрати отново връзката' },
-  'event.resend.sending':   { en: 'Sending…',                                           bg: 'Изпращане…' },
-  'event.resend.sent':      { en: "If that email is registered, we've sent a new link.", bg: 'Ако имейлът е регистриран, изпратихме нова връзка.' },
-  'event.resend.emailPlaceholder': { en: 'you@example.com',                             bg: 'you@example.com' },
 } as const
-
 

@@ -30,7 +30,7 @@ const fail = (code: TicketError): Fail => ({ ok: false, code })
 
 /** Everyone joining one evening shares an event, so this bounds abuse, not a full house. */
 const REGISTRATIONS_PER_HOUR = 300
-/** Matches the guest form's per-link throttle (lib/actions/guest-registration.ts). */
+/** Per share link: one link shared widely still can't flood an event. */
 const REGISTRATIONS_PER_LINK_PER_HOUR = 30
 
 const uuid = z.uuid()

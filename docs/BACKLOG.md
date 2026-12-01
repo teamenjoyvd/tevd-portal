@@ -11,9 +11,6 @@ Known issues not yet filed or fixed. When you pick one up, open a GitHub issue f
 
 ## Events and registrations
 - `fn_schedule_guest_reminders_record`'s `ON CONFLICT ... DO UPDATE SET status = 'pending', attempts = 0` has no `WHERE`, so attend → cancel → attend resets an already-sent reminder to pending.
-- `lib/server/event-capacity.ts:41-45` excludes approved role holders from the guest headcount; after a role cancel the person starts counting, so an at-capacity event can go one over. Accepted for now.
-- A signed-in member blocked by a FULL event still gets `ResendLinkForm` at `app/events/[eventId]/register/page.tsx:179` and `:216`.
-- `app/events/[eventId]/join/components/JoinActions.tsx:30-39` (`downloadIcs`) still uses the detached-anchor + synchronous `revokeObjectURL` pattern fixed in `components/AddToCalendarMenu.tsx`.
 - `app/api/calendar/feed-token/route.ts:21,45,81` and `app/api/profile/spouse-link/route.ts:138` call `await getBaseUrl()` unguarded.
 - `types/supabase.ts:2370` types five `get_event_registrations_for_viewer` return fields as non-nullable `string`; all five are NULL in normal operation.
 
@@ -28,6 +25,5 @@ Known issues not yet filed or fixed. When you pick one up, open a GitHub issue f
 - `scripts/local-gate.js:160` warns falsely when a local `.git/hooks/pre-push` hands off to `.githooks/pre-push`, because it reads only `core.hooksPath`.
 - `scripts/claude-hooks/dispatch.js:136` checks an Edit to a migration against the replacement text only, so it warns "migration lacks a -- ROLLBACK: comment" even when the file has one. It should read the file from disk.
 - `e2e/server-watchdog-reporter.ts:57` calls `process.exit(1)`, skipping `test.afterAll`; seeded rows can be left in the shared DEV project.
-- `npm run test:mock` enforces no foreign keys (`scripts/run-e2e-tests.js` in-memory mock), so it cannot catch FK-cascade bugs.
 - `deno check` cannot run on the edge functions (`npm:openai` resolution via `jsr:@supabase/functions-js`), and `tsconfig.json` excludes `supabase/functions`, so the edge functions have no type gate.
 - Moving the Supabase CLI from the 2.122.1 pin to v3 needs `db push --yes` and `--remote` in `.github/workflows/migrate-prod.yml`, in its own PR.

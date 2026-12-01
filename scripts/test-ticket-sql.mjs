@@ -147,7 +147,7 @@ try {
   // 906: one seat left, two in-person registrations at once. 2612-DEV-934: the
   // old table is frozen, so the race is between two first registrations on an
   // event with no product yet; each would create the free product.
-  await must(`INSERT INTO calendar_events (id, title, start_time, end_time, week_number, source, guest_capacity)
+  await must(`INSERT INTO calendar_events (id, title, start_time, end_time, week_number, source, in_person_capacity)
     VALUES ('${evRoom}', 'seat race', now() + interval '1 day', now() + interval '1 day 1 hour', 1, 'google', 1)`)
   const admit = (email) => `SELECT register_free_admission('${evRoom}', 'Race', '${email}', NULL, 'in_person', 'registration', NULL, '${uuid()}', '${uuid()}')`
   const cross = await race(admit('race@example.com'), admit('race2@example.com'))
@@ -163,7 +163,6 @@ try {
     DELETE FROM ticket_admissions WHERE event_id IN ('${ev}', '${evOpen}', '${evOpen2}', '${evRoom}');
     DELETE FROM ticket_passes WHERE product_id IN (SELECT id FROM ticket_products WHERE event_id = '${evRoom}');
     DELETE FROM ticket_products WHERE event_id = '${evRoom}';
-    DELETE FROM guest_registrations WHERE event_id = '${evRoom}';
     DELETE FROM ticket_passes WHERE id IN ('${passes.join("','")}') OR order_id = '${order}';
     DELETE FROM ticket_orders WHERE id = '${order}';
     DELETE FROM calendar_events WHERE id IN ('${ev}', '${evOpen}', '${evOpen2}', '${evRoom}');`)

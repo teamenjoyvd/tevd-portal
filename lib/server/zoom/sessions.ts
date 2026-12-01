@@ -163,7 +163,7 @@ export async function importSeries(supabase: ServiceClient, input: SeriesConfig)
         in_person_capacity: config.inPersonCapacity,
         online_capacity: config.onlineCapacity,
         access_roles: [...ALL_ROLES],
-        // Ticketed events never use the guest-registration flow.
+        // Zoom sessions take registrations through their ticket product.
         allow_guest_registration: false,
       })
     } else if (
