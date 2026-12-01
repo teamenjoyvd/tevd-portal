@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdmin, getCallerContext } from '@/lib/supabase/guards'
 import type { Database } from '@/types/supabase'
+import { listEventRecipients } from '@/lib/notifications/guest-event-changes'
 
 type CategoryFilter = 'N21' | 'Personal'
 
@@ -42,44 +43,17 @@ export async function GET(req: Request): Promise<Response> {
   const { data, error } = await query
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
-  // Attach active guest_registration_count per event — cheap for an admin
-  // list (bounded page of events); drives the "N registered guests will be
-  // notified" confirm-dialog copy in AdminCalendarClient.
-  const eventIds = (data ?? []).map(ev => ev.id)
+  // guest_registration_count per event drives the "N registered guests will be
+  // notified" confirm-dialog copy in AdminCalendarClient. It is the length of
+  // the very list the event-change and cancellation emails go to (2612-DEV-928):
+  // guest registrations and guest ticket admissions with an address. Members
+  // are not mailed there (2608-DEV-707), so they are not counted.
   const countByEventId = new Map<string, number>()
-  if (eventIds.length > 0) {
-    // Member registrations (2608-DEV-705) carry expires_at NULL, so the
-    // is.null branch is what keeps them in scope as ACTIVE registrations.
-    //
-    // They are then excluded again by the email filter, and that is deliberate:
-    // this count feeds `admin.calendar.confirm.guestWarning` — "{{count}}
-    // registered guest(s) will be notified." — and
-    // lib/notifications/guest-event-changes.ts:86-97 still drops null-email
-    // rows from event-change emails. Counting a recipient who will not be
-    // mailed would make the dialog lie.
-    //
-    // This is deliberately NOT routed through
-    // lib/server/event-capacity.ts#countAttendeesForCapacity (2608-DEV-710
-    // correction A): this is a "who gets mailed" number, not a capacity count.
-    // Approved role holders are already excluded here for free — a D2 approval
-    // row is a member row with email NULL — while the helper would ADD every
-    // member attendee to a total that nobody actually mails.
-    //
-    // Making the two numbers agree requires member delivery on event-change
-    // emails; that is separate work, adjacent to #713. Delete the .not() line
-    // then, and the count becomes correct again on its own.
-    const nowIso = new Date().toISOString()
-    const { data: regs, error: regsError } = await supabase
-      .from('guest_registrations')
-      .select('event_id')
-      .in('event_id', eventIds)
-      .is('cancelled_at', null)
-      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-      .not('email', 'is', null)
-    if (regsError) console.error('Failed to fetch guest_registration_count, defaulting to 0:', regsError)
-    for (const r of regs ?? []) {
-      countByEventId.set(r.event_id, (countByEventId.get(r.event_id) ?? 0) + 1)
-    }
+  try {
+    const recipients = await listEventRecipients(supabase, (data ?? []).map(ev => ev.id))
+    for (const [eventId, list] of recipients) countByEventId.set(eventId, list.length)
+  } catch (err) {
+    console.error('Failed to count event recipients, defaulting to 0:', err)
   }
   const withCounts = (data ?? []).map(ev => ({
     ...ev,

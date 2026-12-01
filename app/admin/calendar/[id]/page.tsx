@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { formatDateTime, formatTime } from '@/lib/format'
+import { REMINDER_COLUMNS, withRecipient } from '@/lib/reminders'
 import ReminderTable from './components/ReminderTable'
 import { EventHub } from './components/EventHub'
 import { HubText } from './components/HubText'
@@ -33,11 +34,7 @@ export default async function AdminCalendarEventPage({
 
   const { data: reminders } = await sb
     .from('notification_queue')
-    .select(
-      `id, type, send_at, sent_at, status,
-       registration_id,
-       guest_registrations!registration_id ( name, email )`,
-    )
+    .select(REMINDER_COLUMNS)
     .eq('event_id', id)
     .order('send_at', { ascending: true })
 
@@ -66,7 +63,7 @@ export default async function AdminCalendarEventPage({
           <HubText k="admin.hub.reminders" />
         </h2>
         <ReminderTable
-          reminders={reminders ?? []}
+          reminders={(reminders ?? []).map(withRecipient)}
           eventId={id}
           remindersEnabled={event.reminders_enabled}
         />
