@@ -40,6 +40,7 @@ const EVENT_TYPES = [
 const ERROR_KEYS: Record<string, TranslationKey> = {
   not_recurring: 'admin.zoom.error.notRecurring',
   wrong_settings: 'admin.zoom.error.wrongSettings',
+  has_registrants: 'admin.zoom.error.hasRegistrants',
   other_series: 'admin.zoom.error.otherSeries',
   needs_series: 'admin.zoom.error.needsSeries',
   not_allowed: 'admin.zoom.error.notAllowed',

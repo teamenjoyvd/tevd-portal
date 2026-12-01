@@ -47,7 +47,7 @@ vi.mock('./client', () => ({
 }))
 
 const { discoverWebinars, setIgnored, markImported } = await import('./discovery')
-const { refusalReason } = await import('./refusal')
+const { refusalReason, settingsFix } = await import('./refusal')
 const supabase = { from: table } as never
 
 const ok = { registration_type: 2, approval_type: 1 }
@@ -67,6 +67,20 @@ describe('refusalReason', () => {
     expect(refusalReason({ type: 9, settings: { registration_type: 1, approval_type: 1 } })).toBe('registration')
     expect(refusalReason({ type: 9, settings: { registration_type: 2, approval_type: 0 } })).toBe('approval')
     expect(refusalReason({ type: 5, settings: { approval_type: 0 } })).toBe('approval')
+  })
+})
+
+describe('settingsFix (2612-DEV-976)', () => {
+  it('names only the settings an import must write', () => {
+    expect(settingsFix({ type: 9, settings: ok })).toBeNull()
+    expect(settingsFix({ type: 9, settings: { registration_type: 1, approval_type: 1 } })).toEqual({ registration_type: 2 })
+    expect(settingsFix({ type: 9, settings: {} })).toEqual({ registration_type: 2, approval_type: 1 })
+    expect(settingsFix({ type: 5, settings: { approval_type: 0 } })).toEqual({ approval_type: 1 })
+    expect(settingsFix({ type: 5, settings: { approval_type: 2 } })).toEqual({ approval_type: 1 })
+  })
+
+  it('has nothing for a webinar no setting can fix', () => {
+    expect(settingsFix({ type: 6, settings: {} })).toBeNull()
   })
 })
 
