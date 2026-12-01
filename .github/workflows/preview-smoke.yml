@@ -22,8 +22,14 @@ permissions:
 # status events cancelled the smoke Vercel's deploy had started, and the smoke
 # that survived was the one the migrate job's success started — which tests
 # the live domain before Vercel's build is up if Migrate finishes first.
+#
+# And by who posted the status (2612-DEV-962): since #955, migrate-prod.yml's
+# functions-prod job can open the commit's Production deployment before Vercel
+# does, and Vercel then posts its statuses onto that same deployment. Keyed by
+# deployment alone, a later status from the workflow would cancel the smoke
+# Vercel's "ready" started.
 concurrency:
-  group: preview-smoke-${{ github.event.deployment.id }}
+  group: preview-smoke-${{ github.event.deployment.id }}-${{ github.event.deployment_status.creator.login }}
   cancel-in-progress: true
 
 jobs:
@@ -81,11 +87,15 @@ jobs:
   # deployment ready, the read-only public-route smoke runs against the live
   # domain. Navigation only (mobile-smoke.spec.ts): no seeding, no writes, no
   # credentials, so nothing here can touch production data.
+  #
+  # Gated on the STATUS's creator, not the deployment's (2612-DEV-962): when the
+  # workflow opened the Production deployment first, Vercel's success status is
+  # the only signal that the live domain serves the new build.
   production-smoke:
     name: 390px smoke vs production
     if: >
       github.event.deployment_status.state == 'success' &&
-      github.event.deployment.creator.login == 'vercel[bot]' &&
+      github.event.deployment_status.creator.login == 'vercel[bot]' &&
       github.event.deployment.environment == 'Production'
     runs-on: ubuntu-latest
     steps:
