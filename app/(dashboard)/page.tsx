@@ -15,6 +15,7 @@ import AboutTile from '@/app/(dashboard)/components/tiles/AboutTile'
 import AnnouncementTile from '@/app/(dashboard)/components/tiles/AnnouncementTile'
 import TripHeroTile from '@/app/(dashboard)/components/tiles/TripHeroTile'
 import VerifyNudgeDialog from '@/app/(dashboard)/components/VerifyNudgeDialog'
+import InstallHint from '@/app/(dashboard)/components/InstallHint'
 import { todayInSofia } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
@@ -235,6 +236,7 @@ export default async function HomePage() {
           decides for itself whether the signed-in user is in a state worth
           interrupting (2608-DEV-742). */}
       <VerifyNudgeDialog />
+      {userId && role !== 'guest' && <InstallHint />}
 
     </div>
   )
