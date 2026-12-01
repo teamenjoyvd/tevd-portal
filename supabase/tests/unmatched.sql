@@ -81,11 +81,36 @@ SELECT pg_temp.ok('the purge removes the old event''s row only',
 
 -- Access: RLS on, admin-only reads, no writes for clients; the function is service-only.
 SELECT pg_temp.ok('RLS is on', (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.zoom_unmatched_participants'::regclass));
-SELECT pg_temp.ok('anon cannot read', NOT has_table_privilege('anon', 'public.zoom_unmatched_participants', 'SELECT'));
-SELECT pg_temp.ok('authenticated cannot write',
-  NOT has_table_privilege('authenticated', 'public.zoom_unmatched_participants', 'INSERT')
-  AND NOT has_table_privilege('authenticated', 'public.zoom_unmatched_participants', 'UPDATE')
-  AND NOT has_table_privilege('authenticated', 'public.zoom_unmatched_participants', 'DELETE'));
+-- Supabase grants table privileges back after migrations (a from-scratch
+-- replay shows it), so these check what RLS lets through, with the grants in
+-- place: that is the real gate.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.zoom_unmatched_participants TO anon, authenticated;
+CREATE FUNCTION pg_temp.as_client(p_role text, p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE n bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claims', json_build_object('role', p_role, 'user_id', 'nobody-' || p_role)::text, true);
+  BEGIN
+    EXECUTE format('SET LOCAL ROLE %I', p_role);
+    EXECUTE p_sql;
+    GET DIAGNOSTICS n = ROW_COUNT;
+  EXCEPTION WHEN insufficient_privilege THEN
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+    RETURN 'refused';
+  END;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  RETURN n::text;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.as_client(text, text) TO anon, authenticated;
+SELECT pg_temp.ok('anon reads no rows', pg_temp.as_client('anon', 'SELECT * FROM public.zoom_unmatched_participants') IN ('0', 'refused'));
+SELECT pg_temp.ok('a non-admin reads no rows', pg_temp.as_client('authenticated', 'SELECT * FROM public.zoom_unmatched_participants') IN ('0', 'refused'));
+SELECT pg_temp.ok('a client cannot add a row', pg_temp.as_client('authenticated',
+  format('INSERT INTO public.zoom_unmatched_participants (event_id, person_key, name, minutes) VALUES (%L, ''name:x'', ''X'', 1)', (SELECT e1 FROM ev))) = 'refused');
+SELECT pg_temp.ok('a client changes no row', pg_temp.as_client('authenticated', 'UPDATE public.zoom_unmatched_participants SET minutes = 999') IN ('0', 'refused'));
+SELECT pg_temp.ok('a client deletes no row', pg_temp.as_client('authenticated', 'DELETE FROM public.zoom_unmatched_participants') IN ('0', 'refused'));
+SELECT pg_temp.ok('the rows are all still there', (SELECT count(*) FROM zoom_unmatched_participants WHERE event_id = (SELECT e1 FROM ev)) = 3
+  AND NOT EXISTS (SELECT 1 FROM zoom_unmatched_participants WHERE minutes = 999));
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 DO $$
 BEGIN
