@@ -50,7 +50,7 @@ jobs:
           node-version-file: .nvmrc
           cache: 'npm'
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: bash scripts/playwright-install.sh
       # e2e/calendar.spec.ts asserts the CURRENT Sofia month has at least one
       # guest-visible event, and fails loudly rather than skipping when it does
       # not. DEV held no rolling fixture, so the check expired the moment Sofia
@@ -108,7 +108,7 @@ jobs:
           node-version-file: .nvmrc
           cache: 'npm'
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: bash scripts/playwright-install.sh
       - run: npx playwright test --project=mobile-390 e2e/mobile-smoke.spec.ts
         env:
           BASE_URL: https://www.teamenjoyvd.com
