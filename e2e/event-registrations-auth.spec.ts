@@ -278,17 +278,18 @@ test.describe('registrations tab at 390px @auth', () => {
   test('member rows carry a Member badge and no email, with no horizontal overflow', async ({ page }) => {
     skipIfUnseeded()
 
+    // 2612-DEV-934: a member's place stores their address and only an admin
+    // sees it (event_journey masks it for everyone else), so the leak this
+    // checks is to a non-admin: the core, who sees both rows below.
     await page.goto('/')
-    await clerk.signIn({ page, emailAddress: ADMIN_EMAIL })
+    await clerk.signIn({ page, emailAddress: CORE_EMAIL })
 
     const dialog = await openRegistrationsTab(page)
 
     const memberRow = rowOf(dialog, coreDownlineName!)
     await expect(memberRow).toBeVisible({ timeout: 15_000 })
 
-    // The member badge is there; the email is not. Member rows are email-less
-    // at the DB level (guest_xor_member CHECK), so an address rendered here
-    // would mean the roster invented one.
+    // The member badge is there; the email is not.
     await expect(memberRow.getByText(/^member$/i)).toBeVisible()
     await expect(memberRow.getByText(/@example\.com/)).toHaveCount(0)
 
