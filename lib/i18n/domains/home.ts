@@ -56,4 +56,12 @@ export const home = {
   'home.time.minutesAgo':    { en: 'm ago',                bg: 'м назад'                 },
   'home.time.hoursAgo':      { en: 'h ago',                bg: 'ч назад'                 },
   'home.time.daysAgo':       { en: 'd ago',                bg: 'д назад'                 },
+  // InstallHint (2612-DEV-978)
+  'home.install.title':     { en: 'Install the app',      bg: 'Инсталирайте приложението' },
+  'home.install.body':      { en: 'Open the portal from your home screen, full screen, like any app.', bg: 'Отваряйте портала от началния екран, на цял екран, като всяко приложение.' },
+  'home.install.button':    { en: 'Install',              bg: 'Инсталирай'              },
+  'home.install.iosBefore': { en: 'Tap',                  bg: 'Докоснете'               },
+  'home.install.iosAfter':  { en: 'then "Add to Home Screen".', bg: 'и после „Добавяне към начален екран“.' },
+  'home.install.share':     { en: 'Share',                bg: 'Споделяне'               },
+  'home.install.dismiss':   { en: 'Not now',              bg: 'Не сега'                 },
 } as const
