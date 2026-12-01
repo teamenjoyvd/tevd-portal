@@ -96,3 +96,24 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE NOTICE 'ok authenticated is refused (permission denied)';
 END $$;
 RESET ROLE;
+
+-- 2612-DEV-939: the hub export reads the same view, plus product and refund.
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+CREATE TEMP TABLE hx AS SELECT * FROM hub_export_rows((SELECT e1 FROM ev));
+SELECT pg_temp.ok('the export has every place on the event', (SELECT count(*) FROM hx) = (SELECT count(*) FROM private.journey_rows_all WHERE event_id = (SELECT e1 FROM ev)));
+SELECT pg_temp.ok('the export names the product', (SELECT product_kind FROM hx WHERE name = 'Pack one') = 'pack' AND (SELECT product_kind FROM hx WHERE name = 'Free') = 'free_registration');
+SELECT pg_temp.ok('the export carries the view''s revenue and the order''s refund',
+  (SELECT revenue_cents FROM hx WHERE name = 'Pack one') = 750 AND (SELECT refunded_cents FROM hx WHERE name = 'Pack one') = 1000
+  AND (SELECT order_total_cents FROM hx WHERE name = 'Pack one') = 4000);
+SELECT pg_temp.ok('a comp pass has no order', (SELECT order_id FROM hx WHERE name = 'Comp') IS NULL);
+SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+DO $$
+BEGIN
+  PERFORM hub_export_rows(gen_random_uuid());
+  RAISE EXCEPTION 'FAIL: authenticated ran the export';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM NOT LIKE '%service_role only%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok the export is service_role only';
+END $$;
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+SELECT pg_temp.ok('clients cannot execute the export', NOT has_function_privilege('authenticated', 'public.hub_export_rows(uuid)', 'EXECUTE'));
