@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { ClerkProvider } from '@clerk/nextjs'
 import { cookies } from 'next/headers'
 import type { Lang } from '@/lib/i18n/translations'
@@ -18,6 +18,19 @@ import '../styles/brand-tokens.css'
 export const metadata: Metadata = {
   title: 'teamenjoyvd',
   description: 'Team Portal for teamenjoyVD',
+  // 2612-DEV-978: Add to Home Screen on iPhone opens full screen.
+  appleWebApp: { capable: true, title: 'teamenjoyVD', statusBarStyle: 'default' },
+}
+
+export const viewport: Viewport = {
+  // The browser paints its own bar from these; CSS variables do not reach it.
+  // Light: --brand-parchment, dark: --brand-void (styles/brand-tokens.css).
+  themeColor: [
+    // colour-literal-ok: browser UI colour, read outside CSS (--brand-parchment)
+    { media: '(prefers-color-scheme: light)', color: '#FAF8F3' },
+    // colour-literal-ok: browser UI colour, read outside CSS (--brand-void)
+    { media: '(prefers-color-scheme: dark)', color: '#1A1F18' },
+  ],
 }
 
 // SEQ277: 'sm' removed, 'xl' added to match useFontSize.ts ALLOWED array.

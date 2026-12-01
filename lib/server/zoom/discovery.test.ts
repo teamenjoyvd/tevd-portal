@@ -12,6 +12,7 @@ function table(name: string) {
   const filters: ((r: Row) => boolean)[] = []
   let patch: Row | null = null
   let upsert: Row[] | null = null
+  let remove = false
   let single = false
   const rows = () => (db[name] ??= [])
   const q: Record<string, unknown> = {
@@ -20,6 +21,7 @@ function table(name: string) {
     in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
     update: (p: Row) => ((patch = p), q),
     upsert: (input: Row[]) => ((upsert = input), q),
+    delete: () => ((remove = true), q),
     maybeSingle: () => ((single = true), q),
     then: (resolve: (v: unknown) => void) => {
       if (upsert) {
@@ -31,6 +33,10 @@ function table(name: string) {
         return resolve({ data: null, error: null })
       }
       const hit = rows().filter((r) => filters.every((f) => f(r)))
+      if (remove) {
+        db[name] = rows().filter((r) => !hit.includes(r))
+        return resolve({ data: null, error: null })
+      }
       if (patch) hit.forEach((r) => Object.assign(r, patch))
       resolve({ data: single ? (hit[0] ?? null) : hit, error: null })
     },
@@ -46,7 +52,7 @@ vi.mock('./client', () => ({
   getWebinar: (id: string) => getWebinar(id),
 }))
 
-const { discoverWebinars, setIgnored, markImported } = await import('./discovery')
+const { discoverWebinars, setIgnored, markImported, discoverOne, forgetWebinar } = await import('./discovery')
 const { refusalReason, settingsFix } = await import('./refusal')
 const supabase = { from: table } as never
 
@@ -155,5 +161,40 @@ describe('setIgnored and markImported', () => {
     db.zoom_webinar_discoveries = [{ webinar_id: '111111111', status: 'new', reason: null }]
     await markImported(supabase, '111111111')
     expect(db.zoom_webinar_discoveries[0]).toMatchObject({ status: 'imported' })
+  })
+})
+
+// 2612-DEV-972: one webinar, when Zoom says it was created, changed or deleted.
+describe('discoverOne and forgetWebinar', () => {
+  beforeEach(() => {
+    db = { zoom_webinar_discoveries: [] }
+    getWebinar.mockClear()
+  })
+
+  it('writes a new webinar as new, with its topic and time', async () => {
+    details['71234567890'] = { type: 5, settings: { approval_type: 1 } }
+    getWebinar.mockResolvedValueOnce({ topic: 'Среща DreamTeam', type: 5, start_time: '2026-12-08T17:30:00Z', settings: { approval_type: 1 }, occurrences: [] } as never)
+    expect(await discoverOne({ from: table } as never, '71234567890')).toBe('new')
+    expect(db.zoom_webinar_discoveries[0]).toMatchObject({ webinar_id: '71234567890', topic: 'Среща DreamTeam', status: 'new', reason: null, start_time: '2026-12-08T17:30:00Z' })
+  })
+
+  it('writes a webinar Zoom settings keep out as refused, with the reason', async () => {
+    details['71234567891'] = { type: 5, settings: { approval_type: 0 } }
+    expect(await discoverOne({ from: table } as never, '71234567891')).toBe('refused')
+    expect(db.zoom_webinar_discoveries[0]).toMatchObject({ status: 'refused', reason: 'approval' })
+  })
+
+  it('leaves an ignored webinar ignored', async () => {
+    db.zoom_webinar_discoveries.push({ webinar_id: '71234567892', status: 'ignored', reason: null })
+    details['71234567892'] = { type: 5, settings: { approval_type: 0 } }
+    expect(await discoverOne({ from: table } as never, '71234567892')).toBe('ignored')
+    expect(db.zoom_webinar_discoveries[0]).toMatchObject({ status: 'ignored', reason: null })
+  })
+
+  it('forgets a deleted webinar unless it was imported', async () => {
+    db.zoom_webinar_discoveries.push({ webinar_id: 'a', status: 'new' }, { webinar_id: 'b', status: 'imported' })
+    await forgetWebinar({ from: table } as never, 'a')
+    await forgetWebinar({ from: table } as never, 'b')
+    expect(db.zoom_webinar_discoveries.map((r) => r.webinar_id)).toEqual(['b'])
   })
 })

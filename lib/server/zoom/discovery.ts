@@ -74,3 +74,45 @@ export async function markImported(supabase: ServiceClient, webinarId: string): 
     .eq('webinar_id', webinarId)
   if (error) throw error
 }
+
+/**
+ * 2612-DEV-972: Zoom said a webinar nobody has linked was created or changed.
+ * Its Needs attention entry is written at once instead of at the next daily
+ * run. An ignored one stays ignored (only its topic and time follow Zoom).
+ */
+export async function discoverOne(supabase: ServiceClient, webinarId: string, now = new Date()): Promise<DiscoveryStatus> {
+  const { data: known, error: knownError } = await supabase
+    .from('zoom_webinar_discoveries')
+    .select('status')
+    .eq('webinar_id', webinarId)
+    .maybeSingle()
+  if (knownError) throw knownError
+  const webinar = await getWebinar(webinarId)
+  const ignored = known?.status === 'ignored'
+  const reason = ignored ? null : refusalReason(webinar)
+  const status: DiscoveryStatus = ignored ? 'ignored' : reason === null ? 'new' : 'refused'
+  const { error } = await supabase.from('zoom_webinar_discoveries').upsert(
+    [{
+      webinar_id: webinarId,
+      topic: webinar.topic,
+      webinar_type: webinar.type,
+      start_time: webinar.start_time ?? webinar.occurrences[0]?.start_time ?? null,
+      status,
+      reason,
+      last_seen_at: now.toISOString(),
+    }],
+    { onConflict: 'webinar_id' },
+  )
+  if (error) throw error
+  return status
+}
+
+/** Deleted in Zoom before anyone linked it: nothing left to import or ignore. */
+export async function forgetWebinar(supabase: ServiceClient, webinarId: string): Promise<void> {
+  const { error } = await supabase
+    .from('zoom_webinar_discoveries')
+    .delete()
+    .eq('webinar_id', webinarId)
+    .in('status', ['new', 'refused', 'ignored'])
+  if (error) throw error
+}

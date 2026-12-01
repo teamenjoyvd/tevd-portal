@@ -293,20 +293,7 @@ export async function importAllSeries(supabase: ServiceClient): Promise<{ series
   }
 
   const messages: string[] = []
-  for (const config of series.values()) {
-    const name = config.seriesKey ?? `webinar ${config.eventRef}`
-    try {
-      const result = await importSeries(supabase, config)
-      if (!result.ok) messages.push(`${name}: Zoom settings no longer allow tickets (${result.code}).`)
-      else {
-        if (result.recurring && result.future < LOW_SESSIONS) messages.push(`${name}: only ${result.future} future Zoom sessions left.`)
-        if (result.vanished.length > 0) messages.push(`${name}: ${result.vanished.length} session(s) no longer exist in Zoom.`)
-      }
-    } catch (err) {
-      console.error('[zoom] import failed', name, err instanceof Error ? err.name : 'error')
-      messages.push(`${name}: the Zoom import failed${err instanceof ZoomError ? ` (${err.status})` : ''}.`)
-    }
-  }
+  for (const config of series.values()) messages.push(...(await reimport(supabase, config)))
 
   // 2612-DEV-917: webinars nobody has linked yet. A failure here never stops the import.
   try {
@@ -316,19 +303,63 @@ export async function importAllSeries(supabase: ServiceClient): Promise<{ series
     console.error('[zoom] discovery failed', err instanceof Error ? err.name : 'error')
   }
 
-  if (messages.length > 0) {
-    const { data: admins, error: adminsError } = await supabase.from('profiles').select('id').eq('role', 'admin')
-    if (adminsError) throw adminsError
-    const { error: notifyError } = await supabase.from('member_notifications').insert(
-      admins.map((a) => ({
-        profile_id: a.id,
-        type: 'ticket_alert' as const,
-        title: 'Zoom sessions need attention',
-        message: messages.join(' '),
-        action_url: '/admin/calendar',
-      })),
-    )
-    if (notifyError) throw notifyError
-  }
+  await alertAdmins(supabase, messages)
   return { series: series.size, problems: messages.length }
+}
+
+/** Re-reads one linked webinar from Zoom; returns what needs a person, if anything. */
+export async function reimport(supabase: ServiceClient, config: SeriesConfig): Promise<string[]> {
+  const name = config.seriesKey ?? `webinar ${config.eventRef}`
+  try {
+    const result = await importSeries(supabase, config)
+    if (!result.ok) return [`${name}: Zoom settings no longer allow tickets (${result.code}).`]
+    const messages: string[] = []
+    if (result.recurring && result.future < LOW_SESSIONS) messages.push(`${name}: only ${result.future} future Zoom sessions left.`)
+    if (result.vanished.length > 0) messages.push(`${name}: ${result.vanished.length} session(s) no longer exist in Zoom.`)
+    return messages
+  } catch (err) {
+    console.error('[zoom] import failed', name, err instanceof Error ? err.name : 'error')
+    return [`${name}: the Zoom import failed${err instanceof ZoomError ? ` (${err.status})` : ''}.`]
+  }
+}
+
+/**
+ * 2612-DEV-972: the series settings of a linked webinar, from its newest row
+ * (which carries the current type and capacities). Null when not linked.
+ */
+export async function linkedConfig(supabase: ServiceClient, eventRef: string): Promise<SeriesConfig | null> {
+  const { data, error } = await supabase
+    .from('calendar_events')
+    .select('zoom_event_ref, series_key, event_type, in_person_capacity, online_capacity')
+    .eq('source', 'zoom')
+    .eq('zoom_event_ref', eventRef)
+    .order('start_time', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  if (data === null) return null
+  return {
+    eventRef,
+    seriesKey: data.series_key,
+    eventType: data.event_type ?? 'hybrid',
+    inPersonCapacity: data.in_person_capacity,
+    onlineCapacity: data.online_capacity,
+  }
+}
+
+/** One in-app notice to every admin. Nothing when there is nothing to say. */
+export async function alertAdmins(supabase: ServiceClient, messages: string[]): Promise<void> {
+  if (messages.length === 0) return
+  const { data: admins, error: adminsError } = await supabase.from('profiles').select('id').eq('role', 'admin')
+  if (adminsError) throw adminsError
+  const { error: notifyError } = await supabase.from('member_notifications').insert(
+    admins.map((a) => ({
+      profile_id: a.id,
+      type: 'ticket_alert' as const,
+      title: 'Zoom sessions need attention',
+      message: messages.join(' '),
+      action_url: '/admin/calendar',
+    })),
+  )
+  if (notifyError) throw notifyError
 }
