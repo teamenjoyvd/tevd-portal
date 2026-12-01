@@ -23,7 +23,7 @@ Violation = immediate stop, no exceptions.
 - **NEVER mark Done on static analysis alone.** Vercel PR preview must be READY and CI green.
 - **Preview deployments use the DEV Supabase project** (Pre-Production-scoped Vercel env vars). Writes from a preview land in the shared DEV DB. Production-scoped vars hold prod credentials; never copy them to other scopes.
 - **390px mobile-first.** Every new UI surface must render correctly at 390px.
-- **RLS policies use Pattern A helpers only** — `is_admin()`, `get_my_role()`, `get_my_profile_id()`, `get_my_clerk_id()`. Never raw `auth.jwt()`.
+- **RLS policies use Pattern A helpers only** — `is_admin()`, `get_my_role()`, `get_my_profile_id()`, `get_my_clerk_id()`, and `get_my_tree_path()` for anything reading `tree_nodes`. Never raw `auth.jwt()`.
 - **NEVER introduce a Clerk JWT Supabase client on the server.** All server DB access uses `createServiceClient()` (service role, fresh client per call, no singleton); a JWT client requires a ticket explicitly scoping it (ADR-002/ADR-011).
 - **shadcn/ui for all interactive primitives** — dialog, popover, dropdown, sheet, tooltip, select, combobox, alert dialog.
 - **Component co-location** — components scoped to one route go in `app/[route]/components/`. Promote to `/components` only when used by 2+ unrelated routes.

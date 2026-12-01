@@ -42,9 +42,8 @@ SELECT e.id, p.id, 'HOST', 'approved' FROM e, profiles p WHERE p.clerk_id = 'vw-
 SELECT pg_temp.ok('the seed produced role history',
   (SELECT count(*) FROM public.member_roles_history h JOIN profiles p ON p.id = h.profile_id WHERE p.clerk_id = 'vw-member') > 0);
 
--- Even with a grant restored, anon gets nothing: no rows, or a refusal from
--- the base tables' RLS (today the tree_nodes policy raises for any non-service
--- reader of profiles, which also fails closed).
+-- Even with a grant restored, anon gets nothing: no rows, or a refusal
+-- because anon has no grant on a base table (which also fails closed).
 CREATE FUNCTION pg_temp.anon_rows(p_view text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE n bigint;
 BEGIN
