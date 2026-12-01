@@ -7,7 +7,7 @@ import { isSafeSupabaseTarget } from '../scripts/lib/safe-supabase-target'
 
 /**
  * What the admin learns from an event, at 390px: the hub's invite funnel
- * (2612-DEV-938). One finished in-person event: a link opened by three
+ * (2612-DEV-938) and its CSV export (2612-DEV-939). One finished in-person event: a link opened by three
  * visitors, two places through it (one checked in, one never came), one place
  * without a link.
  */
@@ -87,5 +87,21 @@ test.describe('admin insights @auth', () => {
     await expect(funnel.getByTestId('funnel-participated')).toContainText('1')
     await expect(funnel.getByTestId('funnel-participated')).toContainText('100%')
     await noOverflow(page)
+  })
+
+  test('the hub exports people and invite links as CSV', async ({ page }) => {
+    test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
+    await signInAndGoto(page, ADMIN_EMAIL, `/admin/calendar/${eventId}`)
+    const exportRow = page.getByTestId('hub-export')
+    await expect(exportRow).toBeVisible({ timeout: 15_000 })
+    await expect(exportRow.getByRole('link')).toHaveCount(2) // no Zoom: no unmatched sheet
+    const people = await page.request.get(await exportRow.getByRole('link').first().getAttribute('href') ?? '')
+    expect(people.headers()['content-disposition']).toContain('-people.csv')
+    const text = await people.text()
+    expect(text.charCodeAt(0)).toBe(0xfeff)
+    for (const name of [CAME, MISSED, DIRECT]) expect(text).toContain(`"${name}"`)
+    const sharers = await (await page.request.get(await exportRow.getByRole('link').nth(1).getAttribute('href') ?? '')).text()
+    // Not revoked; 3 opens by 3 visitors; 2 registered (67%); 1 in the meeting; 1 participated (50% of registered).
+    expect(sharers).toMatch(/;"no";3;3;2;"67%";1;1;"50%"\r\n$/)
   })
 })

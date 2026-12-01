@@ -30,6 +30,10 @@ export const tickets = {
   'admin.hub.zoomNone': { en: 'No Zoom webinar', bg: 'Без Zoom уебинар' },
   'admin.hub.cancelled': { en: 'Cancelled', bg: 'Отменено' },
   'admin.hub.reminders': { en: 'Reminders', bg: 'Напомняния' },
+  'admin.hub.export.title': { en: 'Export CSV', bg: 'Експорт в CSV' },
+  'admin.hub.export.people': { en: 'People', bg: 'Хора' },
+  'admin.hub.export.sharers': { en: 'Invite links', bg: 'Покани' },
+  'admin.hub.export.unmatched': { en: 'Not matched in Zoom', bg: 'Неразпознати в Zoom' },
   // 2612-DEV-936: Zoom report rows no registration matched.
   'admin.hub.unmatched.title': { en: 'In Zoom, not matched', bg: 'В Zoom, без съвпадение' },
   'admin.hub.unmatched.hint': { en: "Zoom's report lists these people, but no registration matches them. Attach each to a person, count a walk-in, or ignore.", bg: 'Отчетът на Zoom показва тези хора, но никоя регистрация не съвпада с тях. Прикачете всеки към човек, брой като присъствал или пренебрегнете.' },
