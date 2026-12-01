@@ -68,3 +68,29 @@ export function extractMeetingUrl(
   if (known) return known
   return candidates.length === 1 ? candidates[0] : null
 }
+
+/**
+ * [2612-DEV-974] Zoom's calendar integration writes the host start link
+ * (`https://<host>/s/<webinar id>?pwd=…`) into the Google entry. It opens a
+ * "sign in to start" page meant for hosts, so it is never stored: it becomes
+ * the attendee link `https://<host>/j/<webinar id>`, without the passcode.
+ * The webinar id stays in the text, so imported Zoom sessions still match.
+ */
+const HOST_START_LINK = /https?:\/\/((?:[a-z0-9-]+\.)*(?:zoom\.us|zoomgov\.com))\/s\/(\d{9,12})[^\s"'<>]*/gi
+
+export function hideHostLinks(text: string): string
+export function hideHostLinks(text: string | null): string | null
+export function hideHostLinks(text: string | null): string | null {
+  if (text === null) return null
+  return text.replace(HOST_START_LINK, (_link, host: string, id: string) => `https://${host.toLowerCase()}/j/${id}`)
+}
+
+/**
+ * [2612-DEV-974] Whether the entry's text names one of the given Zoom webinar
+ * ids (Zoom prints them with spaces, so whitespace is removed first). Used to
+ * skip a Google copy of a webinar the portal has imported.
+ */
+export function mentionsWebinar(texts: (string | null)[], webinarIds: readonly string[]): boolean {
+  const text = texts.filter((t): t is string => t !== null).join(' ').replace(/\s+/g, '')
+  return webinarIds.filter((id) => /^\d+$/.test(id)).some((id) => new RegExp(`(^|\\D)${id}(\\D|$)`).test(text))
+}
