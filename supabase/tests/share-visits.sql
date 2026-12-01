@@ -74,35 +74,28 @@ SELECT pg_temp.ok('three visitors in all', pg_temp.visits() = 3);
 SELECT pg_temp.ok('a revoked link does not count', NOT record_share_link_visit('sv-revoked', '1.2.3.4', 'Firefox', NULL));
 SELECT pg_temp.ok('an unknown token does not count', NOT record_share_link_visit('no-such-token', '1.2.3.4', 'Firefox', NULL));
 
--- Reads. The policy lets admins and the link's owner read. Under the
--- authenticated role any read of profiles currently errors (the tree_nodes
--- policy recurses, 2612-DEV-922), so a member read is
--- counted as 0 rows on error: it must never return rows. The owner half is
--- pinned by the policy's text.
+-- Reads. The policy lets admins and the link's owner read. No exception
+-- handler: since 2612-DEV-964 a member read runs without the tree_nodes
+-- recursion, so an error fails the test.
 CREATE FUNCTION pg_temp.seen_as(p_clerk text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE n bigint;
 BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'user_id', p_clerk)::text, true);
-  BEGIN
-    SET LOCAL ROLE authenticated;
-    SELECT count(*) INTO n FROM public.share_link_visits;
-  EXCEPTION WHEN OTHERS THEN n := 0;
-  END;
+  SET LOCAL ROLE authenticated;
+  SELECT count(*) INTO n FROM public.share_link_visits;
   RESET ROLE;
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   RETURN n;
 END $$;
 SELECT pg_temp.ok('another member sees no visits', pg_temp.seen_as('sv-other') = 0);
+SELECT pg_temp.ok('the link owner sees the visits to their link', pg_temp.seen_as('sv-owner') = pg_temp.visits());
 GRANT SELECT ON public.share_link_visits TO anon;
 CREATE FUNCTION pg_temp.anon_rows() RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE n bigint;
 BEGIN
   PERFORM set_config('request.jwt.claims', '{"role":"anon"}', true);
-  BEGIN
-    SET LOCAL ROLE anon;
-    SELECT count(*) INTO n FROM public.share_link_visits;
-  EXCEPTION WHEN OTHERS THEN n := 0;
-  END;
+  SET LOCAL ROLE anon;
+  SELECT count(*) INTO n FROM public.share_link_visits;
   RESET ROLE;
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   RETURN n;

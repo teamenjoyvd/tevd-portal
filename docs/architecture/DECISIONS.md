@@ -416,6 +416,8 @@ get_my_role()                       -- reads request.jwt.claims -> 'user_role'
 -- Identity check
 get_my_profile_id()                 -- subselect: profiles.clerk_id = get_my_clerk_id()
 get_my_clerk_id()                   -- reads request.jwt.claims -> 'user_id'
+-- Tree scope (2612-DEV-964)
+get_my_tree_path()                  -- SECURITY DEFINER: the caller's own tree_nodes.path
 ```
 These functions read the `user_id` claim from `request.jwt.claims`, which is the Clerk user ID passed via the custom JWT template.
 
@@ -440,6 +442,9 @@ auth.jwt() ->> 'sub'                -- reads Supabase Auth subject (WRONG for Cl
 | `get_my_profile_id()` | via `get_my_clerk_id()` → profiles lookup | `uuid` (profiles.id) |
 | `get_my_role()` | `request.jwt.claims -> 'user_role'` | `user_role` enum |
 | `is_admin()` | via `get_my_role()` | `boolean` |
+| `get_my_tree_path()` | via `get_my_clerk_id()` → own `tree_nodes` row | `ltree` (NULL when the caller has no node) |
+
+**Policies on `tree_nodes`, or that read it, use `get_my_tree_path()`** (2612-DEV-964). A `tree_nodes` policy that selects from `tree_nodes` re-applies itself and raises "infinite recursion detected in policy". The helper is SECURITY DEFINER so its own lookup skips RLS; it returns only the caller's row.
 
 ### Consequences
 
