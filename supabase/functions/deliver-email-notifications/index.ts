@@ -204,7 +204,6 @@ Deno.serve(async (req: Request) => {
         payload: item.payload,
         // The person this went to, so the Resend webhook's delivery or bounce lands on their journey.
         admission_id: item.admission_id ?? null,
-        registration_id: item.registration_id ?? null,
       })
 
       sentCount++

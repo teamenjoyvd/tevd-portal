@@ -199,7 +199,6 @@ export type Database = {
           end_time: string
           event_type: Database["public"]["Enums"]["event_type"] | null
           google_event_id: string | null
-          guest_capacity: number | null
           id: string
           in_person_capacity: number | null
           is_all_day: boolean
@@ -232,7 +231,6 @@ export type Database = {
           end_time: string
           event_type?: Database["public"]["Enums"]["event_type"] | null
           google_event_id?: string | null
-          guest_capacity?: number | null
           id?: string
           in_person_capacity?: number | null
           is_all_day?: boolean
@@ -265,7 +263,6 @@ export type Database = {
           end_time?: string
           event_type?: Database["public"]["Enums"]["event_type"] | null
           google_event_id?: string | null
-          guest_capacity?: number | null
           id?: string
           in_person_capacity?: number | null
           is_all_day?: boolean
@@ -443,7 +440,6 @@ export type Database = {
       }
       event_share_links: {
         Row: {
-          click_count: number
           created_at: string
           event_id: string
           id: string
@@ -454,7 +450,6 @@ export type Database = {
           token: string
         }
         Insert: {
-          click_count?: number
           created_at?: string
           event_id: string
           id?: string
@@ -465,7 +460,6 @@ export type Database = {
           token: string
         }
         Update: {
-          click_count?: number
           created_at?: string
           event_id?: string
           id?: string
@@ -495,86 +489,6 @@ export type Database = {
             columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      guest_registrations: {
-        Row: {
-          attended_at: string | null
-          cancelled_at: string | null
-          created_at: string
-          email: string | null
-          event_id: string
-          expires_at: string | null
-          id: string
-          join_clicked_at: string | null
-          lang: string
-          name: string
-          profile_id: string | null
-          share_link_id: string | null
-          status: Database["public"]["Enums"]["guest_registration_status"]
-          token: string | null
-        }
-        Insert: {
-          attended_at?: string | null
-          cancelled_at?: string | null
-          created_at?: string
-          email?: string | null
-          event_id: string
-          expires_at?: string | null
-          id?: string
-          join_clicked_at?: string | null
-          lang?: string
-          name: string
-          profile_id?: string | null
-          share_link_id?: string | null
-          status?: Database["public"]["Enums"]["guest_registration_status"]
-          token?: string | null
-        }
-        Update: {
-          attended_at?: string | null
-          cancelled_at?: string | null
-          created_at?: string
-          email?: string | null
-          event_id?: string
-          expires_at?: string | null
-          id?: string
-          join_clicked_at?: string | null
-          lang?: string
-          name?: string
-          profile_id?: string | null
-          share_link_id?: string | null
-          status?: Database["public"]["Enums"]["guest_registration_status"]
-          token?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "guest_registrations_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "calendar_events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guest_registrations_profile_id_fkey"
-            columns: ["profile_id"]
-            isOneToOne: false
-            referencedRelation: "member_roles_history"
-            referencedColumns: ["profile_id"]
-          },
-          {
-            foreignKeyName: "guest_registrations_profile_id_fkey"
-            columns: ["profile_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guest_registrations_share_link_id_fkey"
-            columns: ["share_link_id"]
-            isOneToOne: false
-            referencedRelation: "event_share_links"
             referencedColumns: ["id"]
           },
         ]
@@ -1195,13 +1109,6 @@ export type Database = {
             referencedRelation: "notification_queue"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "notification_delivery_log_registration_id_fkey"
-            columns: ["registration_id"]
-            isOneToOne: false
-            referencedRelation: "guest_registrations"
-            referencedColumns: ["id"]
-          },
         ]
       }
       notification_preferences: {
@@ -1327,13 +1234,6 @@ export type Database = {
             columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "notification_queue_registration_id_fkey"
-            columns: ["registration_id"]
-            isOneToOne: false
-            referencedRelation: "guest_registrations"
             referencedColumns: ["id"]
           },
         ]
@@ -2760,24 +2660,6 @@ export type Database = {
         }
         Relationships: []
       }
-      waiting_list: {
-        Row: {
-          created_at: string
-          email: string
-          id: string
-        }
-        Insert: {
-          created_at?: string
-          email: string
-          id?: string
-        }
-        Update: {
-          created_at?: string
-          email?: string
-          id?: string
-        }
-        Relationships: []
-      }
       zoom_unmatched_participants: {
         Row: {
           admission_id: string | null
@@ -2867,25 +2749,9 @@ export type Database = {
         }
         Relationships: []
       }
-      v_member_history: {
-        Row: {
-          changed_at: string | null
-          changed_by: string | null
-          event_type: string | null
-          field: string | null
-          new_value: string | null
-          old_value: string | null
-          profile_id: string | null
-        }
-        Relationships: []
-      }
     }
     Functions: {
       abo_to_ltree_label: { Args: { abo: string }; Returns: string }
-      admin_delete_event_with_registrations: {
-        Args: { p_event_id: string }
-        Returns: number
-      }
       admit_waitlisted: {
         Args: { p_actor: string; p_admission_id: string }
         Returns: Database["public"]["Tables"]["ticket_admissions"]["Row"]
@@ -3083,14 +2949,6 @@ export type Database = {
           ticket_rows: number
         }[]
       }
-      fn_schedule_guest_reminders_record: {
-        Args: {
-          p_event_title: string
-          p_registration_id: string
-          p_start_time: string
-        }
-        Returns: undefined
-      }
       fulfill_ticket_order: {
         Args: {
           p_order_id: string
@@ -3236,21 +3094,6 @@ export type Database = {
           stage: string
         }[]
       }
-      get_event_registrations_for_viewer: {
-        Args: { p_event_id: string; p_viewer: string }
-        Returns: {
-          attended_at: string
-          cancelled_at: string
-          created_at: string
-          email: string
-          id: string
-          is_member: boolean
-          profile_id: string
-          registrant: string
-          sharer_name: string
-          status: string
-        }[]
-      }
       get_event_years: {
         Args: never
         Returns: {
@@ -3311,10 +3154,6 @@ export type Database = {
       import_los_members:
         | { Args: { p_imported_by?: string; p_rows: Json }; Returns: Json }
         | { Args: { rows: Json }; Returns: Json }
-      increment_share_link_click: {
-        Args: { link_id: string }
-        Returns: undefined
-      }
       is_admin: { Args: never; Returns: boolean }
       issue_complimentary_pass: {
         Args: {

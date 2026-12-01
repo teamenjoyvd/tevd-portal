@@ -10,9 +10,7 @@ Known issues not yet filed or fixed. When you pick one up, open a GitHub issue f
 - **Null `contact_email` is skipped silently** at `lib/abo/verifyAbo.ts:226`, both spouse-link routes, `app/api/admin/members/verify/[id]/route.ts:99`, and `lib/server/member-registration.ts`. A shared `resolveProfileEmail()` would fix all of them.
 
 ## Events and registrations
-- `fn_schedule_guest_reminders_record`'s `ON CONFLICT ... DO UPDATE SET status = 'pending', attempts = 0` has no `WHERE`, so attend → cancel → attend resets an already-sent reminder to pending.
 - `app/api/calendar/feed-token/route.ts:21,45,81` and `app/api/profile/spouse-link/route.ts:138` call `await getBaseUrl()` unguarded.
-- `types/supabase.ts:2370` types five `get_event_registrations_for_viewer` return fields as non-nullable `string`; all five are NULL in normal operation.
 
 ## UI
 - **#746** Radius Phase 2: `app/admin/**` still uses `rounded-full` / `rounded-lg` / `rounded-xl` instead of `rounded-control` / `rounded-container`.

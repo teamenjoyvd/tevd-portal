@@ -8,7 +8,7 @@ flowchart TD
         P2["/events/[eventId]/register\nregisterFree() / requestPlace(), lib/actions/tickets.ts\nor Stripe checkout for a paid place\nname + email (+ optional ?share= link)"]
     end
 
-    P2 --> ADM[("ticket_passes + ticket_admissions\nshare_link_id on the admission or order\n(guest_registrations frozen since 2612-DEV-934)")]
+    P2 --> ADM[("ticket_passes + ticket_admissions\nshare_link_id on the admission or order")]
     ADM --> ML["Ticket email: code + join link\nvia sendTransactionalEmail"]
     ADM -. "trigger: trg_schedule_admission_reminders" .-> SR
     SR[("notification_queue\nreminders per admission_id")]
@@ -91,7 +91,7 @@ flowchart TD
     ERR -. "trigger: on_event_role_request_status_change" .-> NRRSC["notify_role_request_status_change\nin-app notif, requester"]
     ERR --> ERREMAIL["EventRoleRequestEmail"]
 
-    M2e --> SHARELINK[("event_share_links\nUPSERT per (profile_id,event_id)\nclick_count, share_method")]
+    M2e --> SHARELINK[("event_share_links\nUPSERT per (profile_id,event_id)\nshare_method; opens in share_link_visits")]
 
     ROLE -- admin --> AP["Admin panel"]
     AP --> ADMIN

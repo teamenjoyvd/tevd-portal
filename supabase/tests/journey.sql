@@ -105,13 +105,6 @@ CREATE TEMP TABLE b AS SELECT
 FROM ev;
 UPDATE ticket_admissions SET join_clicked_at = now() WHERE id = (SELECT down_guest FROM b);
 
--- A row left in the frozen table from before 2612-DEV-934 (written past the
--- freeze, as only a migration-era row could be) is no longer read.
-ALTER TABLE guest_registrations DISABLE TRIGGER trg_00_guest_registrations_frozen;
-INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
-  SELECT long_ev, 'Legacy Left', 'll@example.com', 'jt-t1', now() + interval '1 day', 'confirmed' FROM ev;
-ALTER TABLE guest_registrations ENABLE TRIGGER trg_00_guest_registrations_frozen;
-
 CREATE TEMP TABLE j_admin AS SELECT * FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-admin'));
 CREATE FUNCTION pg_temp.row_of(p_name text) RETURNS text LANGUAGE sql AS $$
   SELECT stage || '/' || coalesce(exit, '-') FROM j_admin WHERE name = p_name $$;
@@ -139,7 +132,6 @@ SELECT pg_temp.ok('no email logged: no exit', pg_temp.row_of('Direct') = 'regist
 SELECT pg_temp.ok('a member''s own sign-up: registered', pg_temp.row_of('Out Sider') = 'registered/-');
 -- Sources and credit
 SELECT pg_temp.ok('every row is an admission', (SELECT array_agg(DISTINCT source) FROM j_admin) = ARRAY['admission']);
-SELECT pg_temp.ok('the frozen table is not read', NOT EXISTS (SELECT 1 FROM j_admin WHERE name = 'Legacy Left'));
 SELECT pg_temp.ok('admin sees every row', (SELECT count(*) FROM j_admin) = 18);
 SELECT pg_temp.ok('sharer named on credited admission',
   (SELECT sharer_name FROM j_admin WHERE name = 'Clicked') = 'Down Line');
@@ -167,19 +159,6 @@ SELECT pg_temp.ok('journey_rows agrees with event_journey on stage and exit',
               WHERE j.stage IS DISTINCT FROM a.stage OR j.exit IS DISTINCT FROM a.exit));
 SELECT pg_temp.ok('journey_rows does not mask a member email',
   (SELECT email FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = 'Holder') IS NOT NULL);
-
--- The freeze: inserts and updates are refused, deletes still work.
-CREATE FUNCTION pg_temp.state(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
-BEGIN EXECUTE p_sql; RETURN 'none'; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE; END $$;
-SELECT pg_temp.ok('the frozen table refuses an insert',
-  pg_temp.state(format($q$INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
-    VALUES (%L, 'New', 'new@example.com', 'jt-t2', now() + interval '1 day', 'confirmed')$q$, (SELECT long_ev FROM ev))) = 'GR934');
-SELECT pg_temp.ok('the frozen table refuses an update',
-  pg_temp.state($q$UPDATE guest_registrations SET status = 'pending' WHERE token = 'jt-t1'$q$) = 'GR934');
-SELECT pg_temp.ok('the frozen table still allows a delete',
-  pg_temp.state($q$DELETE FROM guest_registrations WHERE token = 'jt-t1'$q$) = 'none');
--- A separate statement: one snapshot would not see the delete.
-SELECT pg_temp.ok('and the row is gone', NOT EXISTS (SELECT 1 FROM guest_registrations WHERE token = 'jt-t1'));
 
 -- Guard
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);

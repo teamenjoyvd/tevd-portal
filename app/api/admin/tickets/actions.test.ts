@@ -422,12 +422,12 @@ describe('session and person', () => {
   it('scrubs the person from the email log, and nobody else (2611-DEV-887)', async () => {
     h.rpc.mockResolvedValue({ data: [], error: null })
     h.tables.notification_delivery_log = [
-      { id: 'l1', recipient: 'Ann@Example.com', payload: { name: 'Ann' }, admission_id: 'a1', registration_id: null, delivered_at: 'x' },
-      { id: 'l2', recipient: 'ann_x@example.com', payload: { name: 'Other' }, admission_id: null, registration_id: 'r2', delivered_at: null },
+      { id: 'l1', recipient: 'Ann@Example.com', payload: { name: 'Ann' }, admission_id: 'a1', delivered_at: 'x' },
+      { id: 'l2', recipient: 'ann_x@example.com', payload: { name: 'Other' }, admission_id: 'a2', delivered_at: null },
     ]
     await anonymise.POST(request({ email: 'ann@example.com' }))
-    expect(h.tables.notification_delivery_log[0]).toMatchObject({ recipient: 'anonymised', payload: {}, admission_id: null, registration_id: null })
-    expect(h.tables.notification_delivery_log[1]).toMatchObject({ recipient: 'ann_x@example.com', registration_id: 'r2' })
+    expect(h.tables.notification_delivery_log[0]).toMatchObject({ recipient: 'anonymised', payload: {}, admission_id: null })
+    expect(h.tables.notification_delivery_log[1]).toMatchObject({ recipient: 'ann_x@example.com', admission_id: 'a2' })
   })
   it('deletes the person\'s unmatched Zoom rows, and nobody else\'s (2612-DEV-936)', async () => {
     h.rpc.mockResolvedValue({ data: [], error: null })

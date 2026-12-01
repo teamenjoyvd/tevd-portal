@@ -149,8 +149,8 @@ stateDiagram-v2
 
 | Stage | Target source | Today |
 |---|---|---|
-| Link sent | `event_share_links` (per link) | Same. Despite its name, `click_count` counts registrations through the link (guest form, free ticket, paid order), not opens |
-| Registered | the admission | `ticket_admissions`, the only place a registration lives (2612-DEV-926); `journey_rows` stopped reading `guest_registrations` when it was frozen (2612-DEV-934) |
+| Link sent | `event_share_links` (per link) | Same. Opens come from `share_link_visits` (2612-DEV-921); registrations through a link are admissions and orders carrying its `share_link_id` (`click_count` was dropped in 2612-DEV-948) |
+| Registered | the admission | `ticket_admissions`, the only place a registration lives (2612-DEV-926); the old `guest_registrations` table was frozen in 2612-DEV-934 and dropped in 2612-DEV-948 |
 | Email received | `notification_delivery_log.delivered_at` from the Resend webhook | Unknown: only sent or failed is logged |
 | Clicked join | `join_clicked_at`, set by the Join button | Built (#885): guests' Join button and the ticket `joinAdmission` stamp it once; loading the page writes nothing |
 | In the meeting | `attended_online_at` (Zoom webhook) or `checked_in_at` (door) | Ticket admissions only; never shown on the invites page |
@@ -175,8 +175,8 @@ stateDiagram-v2
   - **One-tap Join for members.** In the calendar popup a member's Join registers them (`POST /api/events/[id]/attend`) and opens `/events/[id]/join`, where pressing Join enters the meeting. The meeting URL itself is never sent to the popup or a calendar entry: Add to calendar carries the join page. A signed-in member finds their own online place on the join page from any device; pressing Join there claims the device, or asks for a one-time code. Can't attend revokes the place (Zoom registrant cancelled).
   - **Request a place.** When the event is full the form offers Request a place: an admission with status `waitlisted`, which takes no seat and shows as the exit "Waiting for a place". In the event hub an admin can Let in (`admit_waitlisted`, past capacity if need be; then Zoom and the usual email) or decline it with Revoke.
   - **Roles.** Approving a role admits the holder (`admitted_via = 'role'`, no seat). Giving the role up, or an admin revoking it, revokes that place; a place the holder registered for themselves stays.
-  - **Seat limit.** The event drawer's In-person seats field is `calendar_events.in_person_capacity`, the limit `ticket_admit` enforces (2612-DEV-946 copied any old `guest_capacity` into it; the column goes with part 2 of the cleanup).
-  - The old guest form, member panel and their server actions were deleted in 2612-DEV-946. Since 2612-DEV-934 `guest_registrations` is frozen: `trg_00_guest_registrations_frozen` refuses any INSERT or UPDATE with SQLSTATE `GR934` (DELETE still works, for event deletion). Nothing reads it for a person any more: the join page answers an old `?token=` link with "link not valid", and cancellation and change notices read only free places. The table is dropped in part 2 of the cleanup (R10); until then the reminder edge function skips any queue row that points only at it. Opens are counted by the register page's beacon (2612-DEV-921), so registering no longer bumps `click_count`.
+  - **Seat limit.** The event drawer's In-person seats field is `calendar_events.in_person_capacity`, the limit `ticket_admit` enforces (2612-DEV-946 copied any old `guest_capacity` into it; 2612-DEV-948 dropped that column).
+  - The old guest form, member panel and their server actions were deleted in 2612-DEV-946. `guest_registrations` was frozen in 2612-DEV-934 and dropped in 2612-DEV-948, with its triggers, `get_event_registrations_for_viewer`, `increment_share_link_click`, `click_count` and `guest_capacity`. The join page answers an old `?token=` link with "link not valid". `notification_queue.registration_id` and `notification_delivery_log.registration_id` stay, always NULL, until the next PR drops them; the reminder edge function skips any queue row that has only a `registration_id`. Opens are counted by the register page's beacon (2612-DEV-921).
 
 ### Event cancellation (epic #821)
 One action, `cancel_event(id, source)` (source `admin`, `tickets` or `google`), for every place that ends an event.
