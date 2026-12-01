@@ -93,8 +93,9 @@ export default function EventPopupShell({
   // A cancelled event (2611-DEV-825) keeps its header and meta but offers no
   // action: no attend, share, QR or ticket link.
   const cancelled = Boolean(header?.cancelled_at)
+  // 2612-DEV-926: share stays on ticketed events too; attending is the ticket line there.
   const showActions =
-    event !== undefined && event.allow_guest_registration === true && isGuest === false && !event.ticketed && !cancelled
+    event !== undefined && event.allow_guest_registration === true && isGuest === false && !cancelled
 
   return (
     <>
@@ -236,12 +237,14 @@ export default function EventPopupShell({
                 )}
                 {event.ticketed && !cancelled && event.ticket && (
                   <div className={showMeta ? 'mt-3' : ''}>
-                    <TicketBox eventId={event.id} ticket={event.ticket} t={t} />
+                    <TicketBox eventId={event.id} ticket={event.ticket} t={t}
+                      calendar={{ title: event.title, startTime: event.start_time, endTime: event.end_time }}
+                      {...(!isGuest && !isEventEnded ? { onAttend, onCancelAttend, attendPending } : {})} />
                   </div>
                 )}
                 {showActions && (
                   <div className={showMeta ? 'mt-3 space-y-3' : 'space-y-3'}>
-                    {!isAdmin && (
+                    {!isAdmin && !event.ticketed && (
                       <AttendSection
                         isRegistered={event.caller_registration !== null}
                         isEnded={isEventEnded}

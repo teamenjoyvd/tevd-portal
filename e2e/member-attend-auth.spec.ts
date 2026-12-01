@@ -3,11 +3,13 @@ import { clerk } from '@clerk/testing/playwright'
 import { gotoProtected, signInAndWaitForSession } from './auth-helpers'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { clearEventTickets } from './ticket-fixtures'
 
 /**
- * D1/D3 one-tap attend + meeting-link gating (issue 2608-DEV-706, part of
- * epic #702): link absent -> Attend -> link appears -> cancel -> link absent,
- * against a real seeded event and a real Clerk-authenticated member.
+ * One-tap Join for members (2612-DEV-926, replacing 2608-DEV-706's Attend): on a
+ * free online event the popup's Join registers the member as a ticket admission
+ * and opens the join page, where the next press enters the meeting. Against a
+ * real seeded event and a real Clerk-authenticated member.
  *
  * Runs under the 'authenticated' project (see playwright.config.ts) — same
  * reason as payments-guest.spec.ts: mobile-390/desktop run in preview-smoke.yml
@@ -73,11 +75,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (!sb) return
   if (eventId) {
-    // By event_id alone, and before the event: guest_registrations is
-    // ON DELETE RESTRICT since 2608-DEV-764, so any row left behind — one
-    // this spec did not expect, or one from a half-finished run — pins the
-    // event forever and leaks it into every later run.
-    await sb.from('guest_registrations').delete().eq('event_id', eventId)
+    await clearMemberPlaces()
     await sb.from('calendar_events').delete().eq('id', eventId)
   }
 })
@@ -97,165 +95,123 @@ function visible(page: Page, locator: Locator): Locator {
   return locator.and(page.locator(':visible'))
 }
 
-/**
- * Put the member in the "attending" state without going through the UI.
- * Deletes first: `guest_registrations_event_profile_uniq` (event_id, profile_id)
- * makes a bare insert fail once an earlier test in this file has registered
- * this member — a soft cancel leaves the row in place.
- */
-async function clearMemberRegistration() {
-  const { error } = await sb!
-    .from('guest_registrations')
-    .delete()
+type Place = { id: string; status: string; mode: string; admitted_via: string; zoom_join_link: string | null; join_clicked_at: string | null; pass_id: string }
+
+/** The member's places for the event, newest last. */
+async function memberPlaces(): Promise<Place[]> {
+  const { data, error } = await sb!
+    .from('ticket_admissions')
+    .select('id, status, mode, admitted_via, zoom_join_link, join_clicked_at, pass_id, ticket_passes!inner(holder_profile_id)')
     .eq('event_id', eventId!)
-    .eq('profile_id', memberProfileId!)
-  // Fail loudly, like the insert below: a silent cleanup failure leaves the
-  // member registered, and the caller then fails much later on a missing
-  // Attend button — a symptom that looks nothing like its cause.
-  if (error) throw new Error(`Failed to clear member registration: ${error.message}`)
+    .eq('ticket_passes.holder_profile_id', memberProfileId!)
+    .order('created_at')
+  if (error) throw new Error(`Failed to read member places: ${error.message}`)
+  return data as unknown as Place[]
 }
 
-async function seedMemberRegistration() {
-  await clearMemberRegistration()
-  const { error } = await sb!
-    .from('guest_registrations')
-    .insert({
-      event_id: eventId!,
-      profile_id: memberProfileId!,
-      name: 'E2E Member',
-      status: 'confirmed',
-    })
-  if (error) throw new Error(`Failed to seed member registration: ${error.message}`)
+/**
+ * Removes every place on the event, so each test starts with the member
+ * unregistered. Fails loudly: a silent cleanup failure leaves the member
+ * registered and the caller fails much later on a missing button.
+ */
+async function clearMemberPlaces() {
+  await clearEventTickets(sb!, [eventId!])
+}
+
+/** Registers the member without the UI, as the attend route would. */
+async function seedMemberPlace() {
+  await clearMemberPlaces()
+  const { data: codes, error: codeError } = await sb!.rpc('new_pass_codes')
+  if (codeError) throw new Error(`Failed to make pass codes: ${codeError.message}`)
+  const c = (Array.isArray(codes) ? codes[0] : codes) as { unlock_code: string; qr_token: string }
+  const { error } = await sb!.rpc('register_free_admission', {
+    p_event_id: eventId!,
+    p_name: 'E2E Member',
+    p_email: MEMBER_EMAIL,
+    p_profile_id: memberProfileId!,
+    p_mode: 'online',
+    p_admitted_via: 'registration',
+    p_actor: null,
+    p_unlock_code: c.unlock_code,
+    p_qr_token: c.qr_token,
+  })
+  if (error) throw new Error(`Failed to seed member place: ${error.message}`)
 }
 
 async function openEventPopup(page: Page) {
   // gotoProtected, not page.goto: /calendar is authorised server-side, and a
   // goto issued right after clerk.signIn() can be decided against a cookie the
-  // browser has not finished writing — landing on /sign-in, where the event
-  // button below is simply absent (2608-DEV-734, e2e/auth-helpers.ts).
+  // browser has not finished writing (2608-DEV-734, e2e/auth-helpers.ts).
   await gotoProtected(page, '/calendar')
   const eventButton = visible(page, page.locator('[role="row"] button', { hasText: EVENT_TITLE })).first()
   await expect(eventButton, `seeded event "${EVENT_TITLE}" not visible on the current month view`).toBeVisible({ timeout: 15_000 })
   await eventButton.click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
-  // The dialog turns visible BEFORE the event detail resolves: EventPopupShell
-  // renders '…' placeholders for the category and title while isLoading. On a
-  // cold dev server that fetch can outlast a caller's 5s default expect
-  // timeout, so a caller asserting on popup CONTENT races the loading state
-  // (observed 2026-08-12: the failure snapshot was literally `dialog: text: …`).
-  // Waiting for the real title here fixes it once for every caller.
+  // The dialog turns visible BEFORE the event detail resolves; wait for the
+  // real title so callers never race the loading state.
   await expect(dialog).toContainText(EVENT_TITLE, { timeout: 15_000 })
 }
 
-test.describe('member one-tap attend @auth', () => {
-  test('link absent -> Attend -> link appears -> cancel -> link absent', async ({ page }) => {
+test.describe('member one-tap Join @auth', () => {
+  test('Join registers and opens the join page; only the press there is a click; Can\'t attend ends the place', async ({ page }) => {
     skipIfUnseeded()
+    await clearMemberPlaces()
 
     await page.goto('/')
     await clerk.signIn({ page, emailAddress: MEMBER_EMAIL })
-
     await openEventPopup(page)
 
-    // Not yet registered: the meeting link is gated (D3), the hint explains why.
-    await expect(page.getByText(/attend to see the meeting link/i)).toBeVisible()
-    await expect(page.locator(`a[href="${MEETING_URL}"]`)).toHaveCount(0)
+    // The meeting itself never reaches the popup (ADR-022).
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.locator(`a[href="${MEETING_URL}"]`)).toHaveCount(0)
+    await dialog.getByTestId('ticket-attend').click()
 
-    await page.getByRole('button', { name: /^attend$/i }).click()
+    // One tap: registered, and on the join page.
+    await page.waitForURL(`**/events/${eventId}/join`, { timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible({ timeout: 15_000 })
+    const [place] = await memberPlaces()
+    expect(place).toMatchObject({ status: 'active', mode: 'online', admitted_via: 'registration', zoom_join_link: MEETING_URL })
+    // Loading the page is not a click.
+    expect(place.join_clicked_at).toBeNull()
 
-    // D1: one-tap, no confirmation step — the link appears directly.
-    await expect(page.locator(`a[href="${MEETING_URL}"]`)).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText(/^attending$/i)).toBeVisible()
+    await page.context().route(MEETING_URL, (route) => route.fulfill({ status: 200, body: 'meeting' }))
+    await page.getByRole('button', { name: /join the meeting/i }).first().click()
+    await page.waitForURL(MEETING_URL, { timeout: 15_000 })
+    await expect.poll(async () => (await memberPlaces())[0]?.join_clicked_at ?? null, { timeout: 10_000 }).not.toBeNull()
 
-    const { data: afterAttend } = await sb!
-      .from('guest_registrations')
-      .select('status, cancelled_at')
-      .eq('event_id', eventId!)
-      .eq('profile_id', memberProfileId!)
-      .single()
-    expect(afterAttend?.status).toBe('confirmed')
-    expect(afterAttend?.cancelled_at).toBeNull()
-
-    await page.getByRole('button', { name: /can't attend/i }).click()
+    // Back in the popup: the place, its Join, and the way out.
+    await openEventPopup(page)
+    await expect(dialog.getByText(/you have a place/i)).toBeVisible({ timeout: 15_000 })
+    await expect(dialog.getByRole('link', { name: /^join$/i })).toHaveAttribute('href', `/events/${eventId}/join`)
+    await dialog.getByRole('button', { name: /can't attend/i }).click()
     await expect(page.getByText(/cancel your attendance\?/i)).toBeVisible()
     await page.getByRole('button', { name: /can't attend/i }).last().click()
 
-    // Cancelled: the link is gated again.
-    await expect(page.getByText(/attend to see the meeting link/i)).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator(`a[href="${MEETING_URL}"]`)).toHaveCount(0)
-
-    const { data: afterCancel } = await sb!
-      .from('guest_registrations')
-      .select('status, cancelled_at')
-      .eq('event_id', eventId!)
-      .eq('profile_id', memberProfileId!)
-      .single()
-    expect(afterCancel?.cancelled_at).not.toBeNull()
+    await expect.poll(async () => (await memberPlaces())[0]?.status, { timeout: 15_000 }).toBe('revoked')
+    await expect(dialog.getByTestId('ticket-attend')).toBeVisible({ timeout: 15_000 })
   })
 })
 
-// -- D4: token-free member join + attendance stamp (2608-DEV-707) --------------
-
-test.describe('member token-free join @auth', () => {
-  test('/events/[id]/join with no token stamps nothing on load, and the Join press once', async ({ page }) => {
+test.describe('member join page on any device @auth', () => {
+  test('a signed-in member sees their own place without a link, and loading it stamps nothing', async ({ page }) => {
     skipIfUnseeded()
+    await seedMemberPlace()
 
-    // Seeded directly rather than through the popup: this test is about the
-    // join route, and the attend loop itself is already covered above.
-    await seedMemberRegistration()
-
-    // gotoProtected cannot be used for the navigation below: /events/(.*) is in
-    // PUBLIC_ROUTE_PATTERNS, so proxy.ts never redirects it and "did I land on
-    // the path" proves nothing. Without a server-side session the page still
-    // renders — as InvalidState reason="missing", the same screen the anonymous
-    // test below asserts on. So the wait happens before the navigation, on the
-    // session itself (2608-DEV-734).
+    // /events/(.*) is public, so the wait happens on the session itself (2608-DEV-734).
     await signInAndWaitForSession(page, MEMBER_EMAIL)
-
-    const readReg = async () => {
-      const { data } = await sb!
-        .from('guest_registrations')
-        .select('attended_at, join_clicked_at, status')
-        .eq('event_id', eventId!)
-        .eq('profile_id', memberProfileId!)
-        .single()
-      return data
-    }
-
-    // No ?token= — the member is resolved through Clerk instead.
     await page.goto(`/events/${eventId}/join`)
     await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible({ timeout: 15_000 })
-    const link = page.locator(`a[href="${MEETING_URL}"]:visible`).first()
-    await expect(link).toBeVisible()
-
-    // 2611-DEV-885 (ADR-022): loading the page is not attendance.
-    const loaded = await readReg()
-    expect(loaded?.join_clicked_at).toBeNull()
-    expect(loaded?.attended_at).toBeNull()
-
-    await page.context().route(MEETING_URL, (route) => route.fulfill({ status: 200, body: 'meeting' }))
-    const firstPopup = page.waitForEvent('popup')
-    await link.click()
-    await (await firstPopup).close()
-    await expect.poll(async () => (await readReg())?.join_clicked_at ?? null, { timeout: 10_000 }).not.toBeNull()
-    const first = await readReg()
-    expect(first?.attended_at).toBe(first?.join_clicked_at)
-    expect(first?.status).toBe('confirmed')
-
-    // A second press keeps the first time.
-    const secondPopup = page.waitForEvent('popup')
-    await link.click()
-    await (await secondPopup).close()
-    await page.reload()
-    await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible()
-    expect((await readReg())?.join_clicked_at).toBe(first?.join_clicked_at)
+    await expect(page.getByRole('button', { name: /join the meeting/i }).first()).toBeVisible()
+    expect((await memberPlaces())[0]?.join_clicked_at).toBeNull()
   })
 
-  test('anonymous visitor with no token still gets the invalid-link screen', async ({ page }) => {
+  test('an anonymous visitor gets no place to join, only the way to register', async ({ page }) => {
     skipIfUnseeded()
-
     await page.goto(`/events/${eventId}/join`)
-    await expect(page.getByText(/this link is invalid/i).first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: EVENT_TITLE })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: /join the meeting/i })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: /^register$/i })).toHaveAttribute('href', `/events/${eventId}/register`)
   })
 })
 
@@ -264,37 +220,26 @@ test.describe('member token-free join @auth', () => {
 test.describe('popup actions survive the Registrations tab @auth', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('Attend and Share stay visible while the Registrations tab is open', async ({ page }) => {
+  test('Join and Share stay visible while the Registrations tab is open', async ({ page }) => {
     skipIfUnseeded()
-
-    // The regression is about a member who has NOT attended yet: they open the
-    // roster to see who is coming, and then cannot get back to the button.
-    await clearMemberRegistration()
+    // A member who has NOT registered yet opens the roster, then wants the button back.
+    await clearMemberPlaces()
 
     await page.goto('/')
     await clerk.signIn({ page, emailAddress: MEMBER_EMAIL })
     await openEventPopup(page)
 
     const dialog = page.getByRole('dialog')
-    const attend = dialog.getByRole('button', { name: /^attend$/i })
+    const join = dialog.getByTestId('ticket-attend')
     const share = dialog.getByRole('button', { name: /share event/i })
-    await expect(attend).toBeVisible({ timeout: 15_000 })
+    await expect(join).toBeVisible({ timeout: 15_000 })
     await expect(share).toBeVisible()
 
-    // role="tab", not "button": EventActionsTabs sets an explicit role="tab" on
-    // these, which overrides <button>'s implicit one, so getByRole('button')
-    // matches nothing.
+    // role="tab", not "button": EventActionsTabs sets an explicit role="tab".
     await dialog.getByRole('tab', { name: /registrations/i }).click()
     await expect(dialog.getByRole('tabpanel')).toBeVisible()
-
-    // Before 2608-DEV-726 both vanished with the meta block, leaving the tab
-    // with no way to attend and no affordance explaining why.
-    await expect(attend).toBeVisible()
+    await expect(join).toBeVisible()
     await expect(share).toBeVisible()
-
-    // The meta itself IS still tab-scoped — this asserts the gate was split,
-    // not simply deleted.
-    await expect(dialog.getByText(/attend to see the meeting link/i)).toHaveCount(0)
 
     // html { overflow-x: hidden } clips visually without shrinking scrollWidth,
     // so this still detects a real 390px overflow from the extra row.
@@ -303,30 +248,30 @@ test.describe('popup actions survive the Registrations tab @auth', () => {
   })
 })
 
-// -- D4: the popup's attending-state CTA row at 390px ---------------------------
+// -- The popup's held-place row at 390px ---------------------------------------
 
-test.describe('attending CTA row at 390px @auth', () => {
+test.describe('held place row at 390px @auth', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('Join meeting + Add to calendar render inside the popup', async ({ page }) => {
+  test('Join + Add to calendar render inside the popup, and the calendar entry carries the join page', async ({ page }) => {
     skipIfUnseeded()
-
-    await seedMemberRegistration()
+    await seedMemberPlace()
 
     await page.goto('/')
     await clerk.signIn({ page, emailAddress: MEMBER_EMAIL })
     await openEventPopup(page)
 
-    const joinCta = page.getByRole('link', { name: /join meeting/i })
-    await expect(joinCta).toBeVisible({ timeout: 15_000 })
-    await expect(joinCta).toHaveAttribute('href', `/events/${eventId}/join`)
-    await expect(page.getByText(/records your attendance/i)).toBeVisible()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('link', { name: /^join$/i })).toHaveAttribute('href', `/events/${eventId}/join`, { timeout: 15_000 })
 
-    // The dropdown is portaled to the body — assert it actually opens above the
-    // dialog rather than merely existing in the DOM.
+    // The dropdown is portaled to the body — assert it actually opens above the dialog.
     await page.getByRole('button', { name: /add to calendar/i }).click()
-    await expect(page.getByRole('menuitem', { name: /google calendar/i })).toBeVisible()
+    const google = page.getByRole('menuitem', { name: /google calendar/i })
+    await expect(google).toBeVisible()
     await expect(page.getByRole('menuitem', { name: /outlook/i })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: /\.ics/i })).toBeVisible()
+    const href = (await google.getAttribute('href')) ?? ''
+    expect(decodeURIComponent(href)).toContain(`/events/${eventId}/join`)
+    expect(decodeURIComponent(href)).not.toContain(MEETING_URL)
   })
 })

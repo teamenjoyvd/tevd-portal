@@ -2841,6 +2841,10 @@ export type Database = {
         Args: { p_event_id: string }
         Returns: number
       }
+      admit_waitlisted: {
+        Args: { p_actor: string; p_admission_id: string }
+        Returns: Database["public"]["Tables"]["ticket_admissions"]["Row"]
+      }
       anonymise_ticket_holder: {
         Args: { p_actor: string; p_email: string }
         Returns: {
@@ -3287,6 +3291,18 @@ export type Database = {
       record_share_link_visit: {
         Args: { p_ip: string; p_profile_id: string | null; p_token: string; p_user_agent: string }
         Returns: boolean
+      }
+      request_free_place: {
+        Args: {
+          p_email: string
+          p_event_id: string
+          p_mode: string
+          p_name: string
+          p_profile_id: string
+          p_qr_token: string
+          p_unlock_code: string
+        }
+        Returns: Json
       }
       redeem_pass_entries: {
         Args: {

@@ -4,8 +4,28 @@ import { fromSofiaLocalInput, toSofiaLocalInput } from '@/lib/format'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
+export type AttendMode = 'online' | 'in_person'
+
+/**
+ * 2612-DEV-926: online when the event has Zoom or a meeting URL; in person when
+ * it has a location or a seat limit. Neither: in person. Online first, since
+ * most events are webinars. approve_event_role_request uses the same signals.
+ */
+export function attendModes(e: {
+  source: string; zoom_event_ref: string | null; meeting_url: string | null
+  location: string | null; in_person_capacity: number | null; guest_capacity: number | null
+}): AttendMode[] {
+  const online = e.source === 'zoom' || e.zoom_event_ref !== null || (e.meeting_url ?? '').trim() !== ''
+  const room = (e.location ?? '').trim() !== '' || e.in_person_capacity !== null || e.guest_capacity !== null
+  return online && room ? ['online', 'in_person'] : online ? ['online'] : ['in_person']
+}
+
 export type TicketFlow = {
-  event: { id: string; title: string; start_time: string; end_time: string; cancelled: boolean }
+  event: {
+    id: string; title: string; start_time: string; end_time: string; cancelled: boolean
+    /** 2612-DEV-926: how a free registration can attend, preferred first; never empty. */
+    modes: AttendMode[]
+  }
   /** Decided by the products, never by the weekday. */
   kind: 'free' | 'code' | 'closed'
   selling: boolean
@@ -18,7 +38,7 @@ export async function getTicketFlow(supabase: ServiceClient, eventId: string): P
   if (!UUID.test(eventId)) return null
   const { data: event, error } = await supabase
     .from('calendar_events')
-    .select('id, title, start_time, end_time, source, series_key, tickets_cancelled_at, cancelled_at')
+    .select('id, title, start_time, end_time, source, series_key, allow_guest_registration, tickets_cancelled_at, cancelled_at, zoom_event_ref, meeting_url, location, in_person_capacity, guest_capacity')
     .eq('id', eventId)
     .maybeSingle()
   if (error) throw error
@@ -37,8 +57,12 @@ export async function getTicketFlow(supabase: ServiceClient, eventId: string): P
       end_time: event.end_time,
       // 2611-DEV-824: a cancelled event counts like a cancelled ticket session.
       cancelled: event.tickets_cancelled_at !== null || Boolean(event.cancelled_at),
+      modes: attendModes(event),
     },
     kind: products.some((p) => p.kind === 'free_registration' && p.active) ? 'free'
+      // 2612-DEV-926: open for registration with no product yet; the first
+      // registration makes the free one (register_free_admission).
+      : products.length === 0 && event.allow_guest_registration === true ? 'free'
       // Passes already sold stay valid after sales stop.
       : paid.length > 0 ? 'code'
       : 'closed',

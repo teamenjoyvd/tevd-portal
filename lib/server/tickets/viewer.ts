@@ -14,6 +14,10 @@ export type ViewerTicket = {
   price_cents: number | null
   /** The viewer already holds an active admission for this event. */
   admitted: boolean
+  /** 2612-DEV-926: how that admission attends; null when there is none. In person has nothing to join. */
+  admitted_mode: 'online' | 'in_person' | null
+  /** 2612-DEV-926: the viewer asked for a place on a full event and is waiting to be let in. */
+  requested: boolean
   /** Entries left on the viewer's own active, unexpired passes valid for this event. */
   pass_entries_left: number
 }
@@ -25,9 +29,10 @@ type Pass = {
   status: string
   expires_at: string
   entries_total: number
-  admissions: { event_id: string; status: string }[]
+  admissions: { event_id: string; status: string; mode?: string }[]
 }
-type EventKey = { id: string; series_key: string | null; ended: boolean; cancelled: boolean }
+/** `open`: free registration is on with no product yet; the first one creates it (2612-DEV-926). */
+type EventKey = { id: string; series_key: string | null; ended: boolean; cancelled: boolean; open?: boolean }
 
 const LIVE = new Set(['pending_zoom', 'active'])
 
@@ -40,20 +45,32 @@ export function describeViewerTicket(event: EventKey, products: Product[], passe
   const forEvent = new Set(mine.map((p) => p.id))
 
   let admitted = false
+  let admittedMode: ViewerTicket['admitted_mode'] = null
+  let requested = false
   let left = 0
   for (const pass of passes) {
     if (!forEvent.has(pass.product_id) || pass.status !== 'active') continue
     const live = pass.admissions.filter((a) => LIVE.has(a.status))
-    if (live.some((a) => a.event_id === event.id)) admitted = true
-    if (Date.parse(pass.expires_at) > now) left += Math.max(0, pass.entries_total - live.length)
+    const here = live.find((a) => a.event_id === event.id)
+    if (here !== undefined) {
+      admitted = true
+      admittedMode = here.mode === 'in_person' ? 'in_person' : 'online'
+    }
+    if (pass.admissions.some((a) => a.event_id === event.id && a.status === 'waitlisted')) requested = true
+    // A free pass is one registration, not entries to spend: a request or a
+    // cancelled place must not read as "use your pass" (2612-DEV-926).
+    const isPaid = paid.some((p) => p.id === pass.product_id)
+    if (isPaid && Date.parse(pass.expires_at) > now) left += Math.max(0, pass.entries_total - live.length)
   }
 
   const single = activePaid.find((p) => p.kind === 'single')
   return {
-    kind: free ? 'free' : paid.length > 0 ? 'code' : 'closed',
+    kind: free || (mine.length === 0 && event.open === true) ? 'free' : paid.length > 0 ? 'code' : 'closed',
     selling: activePaid.length > 0 && !event.ended && !event.cancelled,
     price_cents: (single ?? activePaid[0])?.price_cents ?? null,
     admitted,
+    admitted_mode: admittedMode,
+    requested: requested && !admitted,
     pass_entries_left: left,
   }
 }
@@ -61,7 +78,10 @@ export function describeViewerTicket(event: EventKey, products: Product[], passe
 /** Loads the rows for describeViewerTicket. `profileId` null: an anonymous viewer, no passes. */
 export async function getViewerTicket(
   supabase: ServiceClient,
-  event: { id: string; series_key: string | null; end_time: string; cancelled_at: string | null; tickets_cancelled_at: string | null },
+  event: {
+    id: string; series_key: string | null; end_time: string; cancelled_at: string | null; tickets_cancelled_at: string | null
+    allow_guest_registration: boolean | null
+  },
   profileId: string | null,
   now = Date.now(),
 ): Promise<ViewerTicket> {
@@ -76,7 +96,7 @@ export async function getViewerTicket(
   if (profileId !== null && products.length > 0) {
     const { data, error: passError } = await supabase
       .from('ticket_passes')
-      .select('id, product_id, status, expires_at, entries_total, admissions:ticket_admissions(event_id, status)')
+      .select('id, product_id, status, expires_at, entries_total, admissions:ticket_admissions(event_id, status, mode)')
       .eq('holder_profile_id', profileId)
       .in('product_id', products.map((p) => p.id))
     if (passError) throw passError
@@ -90,6 +110,7 @@ export async function getViewerTicket(
       // Sales end 30 minutes after the end, as getSale decides.
       ended: now >= Date.parse(event.end_time) + 30 * 60_000,
       cancelled: event.cancelled_at !== null || event.tickets_cancelled_at !== null,
+      open: event.allow_guest_registration === true,
     },
     products,
     passes,

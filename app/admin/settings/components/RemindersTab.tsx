@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Drawer } from '@/components/ui/drawer'
 import { Database } from '@/types/supabase'
+import type { ReminderRecipient } from '@/lib/reminders'
 
 type ReminderType = 'event_reminder_1h' | 'event_reminder_15m' | 'doc_expiry'
 
@@ -34,9 +35,8 @@ type ReminderRow = {
   sent_at: string | null
   status: string
   calendar_events: { id: string; title: string; start_time: string; reminders_enabled: boolean } | null
-  // email is NULL for member registrations (2608-DEV-705); the render sites
-  // already fall back via `?.email ?? …`.
-  guest_registrations: { name: string; email: string | null } | null
+  // Who the email goes to, from the queue row (2612-DEV-928); either may be unknown.
+  recipient: ReminderRecipient
 }
 
 type EventGroup = {
@@ -180,7 +180,7 @@ function ReminderRowActions({ reminder }: { reminder: ReminderRow }) {
               <AlertDialogTitle>Cancel reminder?</AlertDialogTitle>
               <AlertDialogDescription>
                 This will permanently delete the pending reminder for{' '}
-                <strong>{reminder.guest_registrations?.name ?? 'this guest'}</strong>. It cannot be undone.
+                <strong>{reminder.recipient.name ?? 'this guest'}</strong>. It cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -237,7 +237,7 @@ function ReminderRowActions({ reminder }: { reminder: ReminderRow }) {
             <div className="space-y-4">
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                 Set a new send time for{' '}
-                <strong>{reminder.guest_registrations?.name ?? 'this guest'}</strong>&apos;s{' '}
+                <strong>{reminder.recipient.name ?? 'this guest'}</strong>&apos;s{' '}
                 {REMINDER_LABEL[reminder.type]} reminder.
               </p>
               <div className="space-y-1">
@@ -365,8 +365,8 @@ export function RemindersTab({ globalToggles, reminders, truncated }: RemindersT
                     {event.reminders.map(r => (
                       <tr key={r.id} style={{ backgroundColor: 'var(--bg-card)' }}>
                         <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>
-                          <div>{r.guest_registrations?.name ?? '—'}</div>
-                          <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>{r.guest_registrations?.email ?? ''}</div>
+                          <div>{r.recipient.name ?? '—'}</div>
+                          <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>{r.recipient.email ?? ''}</div>
                         </td>
                         <td className="px-4 py-3 text-xs" style={{ color: 'var(--text-secondary)' }}>{REMINDER_LABEL[r.type] ?? r.type}</td>
                         <td className="px-4 py-3 tabular-nums text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -387,10 +387,10 @@ export function RemindersTab({ globalToggles, reminders, truncated }: RemindersT
                 {event.reminders.map(r => (
                   <div key={r.id} className="p-4 space-y-2" style={{ backgroundColor: 'var(--bg-card)' }}>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{r.guest_registrations?.name ?? '—'}</span>
+                      <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{r.recipient.name ?? '—'}</span>
                       <StatusPill status={r.status} />
                     </div>
-                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{r.guest_registrations?.email ?? '—'}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{r.recipient.email ?? '—'}</p>
                     <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-secondary)' }}>
                       <span>{REMINDER_LABEL[r.type] ?? r.type}</span>
                       <span className="tabular-nums">{new Date(r.send_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>

@@ -14,7 +14,8 @@ const db = (products: Record<string, string | null>[], error: unknown = null) =>
     }),
   }) as unknown as SupabaseClient
 
-const event = (source: string, series_key: string | null = null) => ({ id: 'e1', source, series_key, meeting_url: 'https://meet' })
+const event = (source: string, series_key: string | null = null, allow_guest_registration = false) =>
+  ({ id: 'e1', source, series_key, allow_guest_registration, meeting_url: 'https://meet' })
 
 // Both copies must agree on every row.
 describe.each([
@@ -30,6 +31,9 @@ describe.each([
     ['portal with its own product', event('portal'), [{ event_id: 'e1' }], true],
     ['portal in a ticketed series', event('portal', 'tuesday'), [{ series_key: 'tuesday' }], true],
     ['another event’s product', event('portal'), [{ event_id: 'e2' }], false],
+    // 2612-DEV-926: open for registration means every registration is an admission.
+    ['open for guests, no product yet', event('portal', null, true), [], true],
+    ['a Google event open for guests', event('google', null, true), [], true],
   ])('%s', async (_label, e, products, expected) => {
     expect(await ticketed(db(products), e)).toBe(expected)
   })

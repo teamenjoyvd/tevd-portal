@@ -178,7 +178,7 @@ describe('free registration', () => {
 
   it('claims this device and emails a portal link, never a Zoom link', async () => {
     answer(true, h.tables.ticket_admissions[0])
-    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: A1, ready: true })
+    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: A1, ready: true, mode: 'online' })
     await runAfter()
     expect(sentText()).toContain(`https://portal.example/events/${EV}/join?a=${A1}`)
     expect(sentText()).not.toContain('zoom.example')
@@ -189,7 +189,7 @@ describe('free registration', () => {
 
   it('shows nothing to someone who typed an address that is already registered', async () => {
     answer(false, admission())
-    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: null, ready: false })
+    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: null, ready: false, mode: 'online' })
     expect(h.jar.size).toBe(0)
     expect(h.send).toHaveBeenCalledOnce()
   })
@@ -197,7 +197,7 @@ describe('free registration', () => {
   it('keeps the place when Zoom fails', async () => {
     h.zoom.register.mockRejectedValue(new Error('down'))
     answer(true, h.tables.ticket_admissions[0])
-    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: A1, ready: false })
+    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: A1, ready: false, mode: 'online' })
     expect(h.tables.ticket_admissions[0].status).toBe('pending_zoom')
   })
 
@@ -234,11 +234,11 @@ describe('free registration', () => {
       ]
     })
 
-    it('credits the link, counts the registration and tells the sharer', async () => {
+    it('credits the link and tells the sharer; opens are the beacon\'s, so no click is counted (2612-DEV-926)', async () => {
       answer(true, h.tables.ticket_admissions[0])
       expect(await actions.registerFree({ ...input, shareToken: TOKEN })).toMatchObject({ ok: true, admissionId: A1 })
       expect(h.tables.ticket_admissions[0].share_link_id).toBe('link-1')
-      expect(linkCount()).toEqual([['increment_share_link_click', { link_id: 'link-1' }]])
+      expect(linkCount()).toEqual([])
       expect(h.notify).toHaveBeenCalledWith('link-1', 'Ann Lee')
       // Its own throttle bucket, as on the guest form.
       expect(slotKeys()).toContain('guest-reg:link:link-1')

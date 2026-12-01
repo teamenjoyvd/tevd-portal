@@ -117,16 +117,19 @@ async function handle(t: ServerTiming, id: string): Promise<Response> {
   // for guest sharing (the only case the gate below can restrict visibility),
   // and folded into this response so the popup can render attend state
   // without a second round-trip.
+  // 2612-DEV-926: registrations are ticket admissions held under the profile.
   let caller_registration: { id: string; status: string } | null = null
   if (event.allow_guest_registration === true) {
     const { data: reg } = await t.time('registration', () => supabase
-      .from('guest_registrations')
-      .select('id, status')
+      .from('ticket_admissions')
+      .select('id, status, ticket_passes!inner(holder_profile_id)')
       .eq('event_id', id)
-      .eq('profile_id', callerProfile.id)
-      .is('cancelled_at', null)
+      .eq('ticket_passes.holder_profile_id', callerProfile.id)
+      .in('status', ['pending_zoom', 'active'])
+      .order('created_at')
+      .limit(1)
       .maybeSingle())
-    caller_registration = reg ?? null
+    caller_registration = reg === null ? null : { id: reg.id, status: reg.status }
   }
 
   const meeting_url = canSeeMeetingUrl({
