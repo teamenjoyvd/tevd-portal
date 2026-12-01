@@ -266,7 +266,8 @@ export async function revokeAdmission(deps: SessionDeps, id: string) {
     // 2611-DEV-906: when and by whom; an attendee ending their own place has no actor.
     .update({ status: 'revoked', zoom_join_link: null, device_token_hash: null, cancelled_at: new Date().toISOString(), cancelled_by: deps.adminId })
     .eq('id', id)
-    .in('status', ['pending_zoom', 'active'])
+    // 2612-DEV-926: a request for a place is declined the same way.
+    .in('status', ['pending_zoom', 'active', 'waitlisted'])
     .select()
     .maybeSingle()
   if (error) throw error
@@ -384,6 +385,25 @@ export async function retryAdmission(deps: AdminDeps, id: string) {
   )
   if (active !== null) await emailJoinLink(active)
   return { registered: active !== null }
+}
+
+/**
+ * 2612-DEV-926: lets in someone who asked for a place on a full event. The
+ * admin is the capacity rule here (canvas answer 1). Online with Zoom then
+ * registers like any place; everything else is active at once. Either way the
+ * person gets the usual email.
+ */
+export async function admitWaitlisted(deps: AdminDeps, id: string) {
+  const row = await admissionById(deps.supabase, id)
+  if (row.status !== 'waitlisted') throw new AdminActionError('not_waiting')
+  const { data, error } = await deps.supabase.rpc('admit_waitlisted', { p_admission_id: id, p_actor: deps.adminId })
+  if (error) throw error
+  const admitted = data as unknown as TicketAdmission | null
+  if (admitted === null || admitted.id === null) throw new AdminActionError('not_waiting')
+  await audit(deps, 'admit_waitlisted', { admission_id: id }, { status: 'waitlisted' }, { status: admitted.status })
+  const active = admitted.status === 'active' ? admitted : await registerWithZoom(deps, admitted, ADMIN_ZOOM_ATTEMPTS)
+  if (active !== null) await emailJoinLink(active)
+  return { admitted: true, registered: active !== null }
 }
 
 // ── Session and person ─────────────────────────────────────────────────────

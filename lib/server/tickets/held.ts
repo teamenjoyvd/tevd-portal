@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers'
+import { auth } from '@clerk/nextjs/server'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { holdsDevice } from './device'
 
@@ -40,4 +41,27 @@ export async function findJoinable(supabase: ServiceClient, eventId: string, adm
   if (!UUID.test(admissionId)) return null
   const row = (await joinable(supabase, eventId, [admissionId]))[0]
   return row === undefined ? null : { id: row.id, name: row.attendee_name }
+}
+
+/**
+ * 2612-DEV-926: a signed-in member's own online places for the event, on any
+ * device. Pressing Join still claims the device, or asks for a one-time code
+ * when another device holds the place.
+ */
+export async function memberPlaces(supabase: ServiceClient, eventId: string): Promise<JoinablePlace[]> {
+  const { userId } = await auth()
+  if (!userId) return []
+  const { data: profile, error } = await supabase.from('profiles').select('id').eq('clerk_id', userId).maybeSingle()
+  if (error) throw error
+  if (profile === null) return []
+  const { data, error: placeError } = await supabase
+    .from('ticket_admissions')
+    .select('id, attendee_name, ticket_passes!inner(holder_profile_id)')
+    .eq('event_id', eventId)
+    .eq('ticket_passes.holder_profile_id', profile.id)
+    .eq('mode', 'online')
+    .in('status', ['pending_zoom', 'active'])
+    .order('created_at')
+  if (placeError) throw placeError
+  return data.map((r) => ({ id: r.id, name: r.attendee_name }))
 }

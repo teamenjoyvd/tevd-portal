@@ -61,7 +61,7 @@ async function placeInOrder(supabase: ServiceClient, pass: TicketPass): Promise<
 }
 
 /** Sends the pass to its own address again. The caller limits it. */
-export async function sendPassCopy(supabase: ServiceClient, pass: TicketPass): Promise<boolean> {
+export async function sendPassCopy(supabase: ServiceClient, pass: TicketPass, admissionId?: string): Promise<boolean> {
   const place = await placeInOrder(supabase, pass)
   const qr = await QRCode.toBuffer(pass.qr_token, { width: 320, margin: 2 })
   const html = await renderEmailTemplate(
@@ -80,7 +80,8 @@ export async function sendPassCopy(supabase: ServiceClient, pass: TicketPass): P
     subject: place === null ? 'Вашият билет / Your ticket' : `Вашият билет / Your ticket (${place.n}/${place.of})`,
     html,
     template: 'ticket_pass',
-    meta: { pass_id: pass.id },
+    meta: admissionId === undefined ? { pass_id: pass.id } : { pass_id: pass.id, admission_id: admissionId },
+    admissionId,
     attachments: [{ filename: 'ticket-qr.png', content: qr.toString('base64'), contentId: QR_CONTENT_ID }],
   })
   return result.sent

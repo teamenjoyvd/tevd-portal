@@ -3,6 +3,7 @@ import { clerk } from '@clerk/testing/playwright'
 import { gotoProtected } from './auth-helpers'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { clearEventTickets } from './ticket-fixtures'
 
 /**
  * 2608-DEV-749 — a member can give up a role they already hold, and the slot
@@ -87,12 +88,24 @@ test.afterAll(async () => {
   if (sb === null || eventId === null) return
   // event_role_requests.event_id has no ON DELETE CASCADE (baseline.sql:158),
   // unlike event_role_slots — so the requests must go first or the event delete
-  // fails on the FK. Approval also leaves a guest_registrations row behind
-  // (2608-DEV-710); cancelling a role deliberately does not remove it.
+  // fails on the FK. Approval also admits the holder (2612-DEV-926): its ticket
+  // rows go before the event too.
   await sb.from('event_role_requests').delete().eq('event_id', eventId)
-  await sb.from('guest_registrations').delete().eq('event_id', eventId)
+  await clearEventTickets(sb, [eventId])
   await sb.from('calendar_events').delete().eq('id', eventId)
 })
+
+/** The member's places on the event that came with a role. */
+async function rolePlaces() {
+  const { data, error } = await sb!
+    .from('ticket_admissions')
+    .select('status, cancelled_at, cancelled_by, ticket_passes!inner(holder_profile_id)')
+    .eq('event_id', eventId!)
+    .eq('ticket_passes.holder_profile_id', memberProfileId!)
+    .eq('admitted_via', 'role')
+  if (error) throw new Error(`Failed to read role places: ${error.message}`)
+  return data
+}
 
 function skipIfUnseeded() {
   test.skip(
@@ -166,6 +179,8 @@ test.describe('member role withdraw @auth', () => {
     })
     expect(approveError).toBeNull()
     expect((await readRequest())?.status).toBe('approved')
+    // Approval admits the holder: one place, given by the role.
+    expect(await rolePlaces()).toEqual([expect.objectContaining({ status: 'active' })])
 
     // 3. Reopen the popup so the client sees the approved state.
     await page.reload()
@@ -203,15 +218,12 @@ test.describe('member role withdraw @auth', () => {
     const roleButton = dialog.getByRole('button', { name: ROLE_LABEL })
     await expect(roleButton).toBeEnabled()
 
-    // 7. Decision 2: cancelling the ROLE does not cancel event attendance.
-    const { data: registration } = await sb!
-      .from('guest_registrations')
-      .select('status, cancelled_at')
-      .eq('event_id', eventId!)
-      .eq('profile_id', memberProfileId!)
-      .maybeSingle()
-    expect(registration?.status).toBe('confirmed')
-    expect(registration?.cancelled_at).toBeNull()
+    // 7. The place came with the role, so it goes with it (2611-DEV-910,
+    //    2612-DEV-926): revoked, and by the holder themself.
+    const places = await rolePlaces()
+    expect(places).toHaveLength(1)
+    expect(places[0]).toMatchObject({ status: 'revoked', cancelled_by: null })
+    expect(places[0].cancelled_at).not.toBeNull()
 
     // html { overflow-x: hidden } clips visually without shrinking scrollWidth,
     // so this still detects a real 390px overflow.

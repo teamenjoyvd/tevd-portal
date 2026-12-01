@@ -102,10 +102,16 @@ export default function EventPopup({
   })
 
   const attendMutation = useMutation({
-    mutationFn: () => apiClient<{ registrationId: string; emailed: boolean }>(
+    mutationFn: () => apiClient<{ admissionId: string; mode: 'online' | 'in_person'; ready: boolean; emailed: boolean }>(
       `/api/events/${eventId}/attend`, { method: 'POST', body: JSON.stringify({}) },
     ),
     onSuccess: (data) => {
+      // 2612-DEV-926: one tap on Join registers and opens the join page, where
+      // the next press enters the meeting. In person has nothing to join.
+      if (data.mode === 'online') {
+        window.location.assign(`/events/${eventId}/join`)
+        return
+      }
       // Only promise an email when one actually went out (2608-DEV-707) — a
       // member with no contact_email attends successfully and silently.
       toast.success(t(data.emailed === true ? 'cal.attendSuccessEmailed' : 'cal.attendSuccess'))

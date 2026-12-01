@@ -67,6 +67,7 @@ type JoinedEvent = {
   id:          string
   source:      string
   series_key:  string | null
+  allow_guest_registration: boolean | null
   title:       string
   meeting_url: string | null
   start_time:  string
@@ -96,7 +97,7 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
   if (token !== undefined) {
     const { data: reg } = await supabase
       .from('guest_registrations')
-      .select('id, name, event_id, expires_at, cancelled_at, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
+      .select('id, name, event_id, expires_at, cancelled_at, calendar_events(id, source, series_key, allow_guest_registration, title, meeting_url, start_time, end_time, cancelled_at)')
       .eq('token', token)
       .single()
 
@@ -150,7 +151,7 @@ export default async function GuestJoinPage({ params, searchParams }: Props) {
 
     const { data: reg } = await supabase
       .from('guest_registrations')
-      .select('id, name, calendar_events(id, source, series_key, title, meeting_url, start_time, end_time, cancelled_at)')
+      .select('id, name, calendar_events(id, source, series_key, allow_guest_registration, title, meeting_url, start_time, end_time, cancelled_at)')
       .eq('event_id', eventId)
       .eq('profile_id', profile.id)
       .is('cancelled_at', null)

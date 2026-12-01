@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
  * Copied for Deno in supabase/functions/_shared/ticketed-event.ts: change both.
  */
 
-type EventIdentity = { id: string; source: string; series_key: string | null }
+type EventIdentity = { id: string; source: string; series_key: string | null; allow_guest_registration: boolean | null }
 
 /**
  * A ticketed event is reached only through a personal link per admission.
@@ -13,10 +13,16 @@ type EventIdentity = { id: string; source: string; series_key: string | null }
  * event is 'portal', so a portal event also needs a product. An inactive
  * product counts, because passes sold earlier stay valid.
  *
+ * An event open for guest registration is ticketed too (2612-DEV-926): every
+ * registration is an admission, and the free product is made on the first one.
+ *
  * Fails closed: if the lookup fails the event counts as ticketed.
  */
 export async function isTicketedEvent(supabase: SupabaseClient, event: EventIdentity): Promise<boolean> {
   if (event.source === 'zoom') return true
+  // 2612-DEV-926: an event open for registration takes registrations as
+  // ticket admissions, whatever its source, so it is reached the same way.
+  if (event.allow_guest_registration === true) return true
   if (event.source !== 'portal') return false
   const product = (column: 'event_id' | 'series_key', value: string) =>
     supabase.from('ticket_products').select('id').eq(column, value).limit(1)

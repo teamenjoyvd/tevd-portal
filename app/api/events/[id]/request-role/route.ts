@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerProfile } from '@/lib/supabase/guards'
 import { isRoleWindowClosed } from '@/lib/events/role-cutoff'
 import { alertAdminsRoleGivenUp } from '@/lib/server/role-give-up'
+import { revokeRoleAdmission } from '@/lib/server/tickets/role-admission'
 
 /**
  * Machine-readable failure discriminants (2608-DEV-749), mirroring the
@@ -247,8 +248,12 @@ export async function DELETE(
     )
   }
 
-  // A held role reopened: tell the admins. Never fails the cancel.
-  if (gaveUp) await alertAdminsRoleGivenUp(supabase, { eventId: event_id, profileId: profile.id, roleLabel: data.role_label })
+  // A held role reopened: its place goes with it (2612-DEV-926), and the admins
+  // are told. Neither fails the cancel.
+  if (gaveUp) {
+    await revokeRoleAdmission(supabase, { eventId: event_id, profileId: profile.id, actorId: null })
+    await alertAdminsRoleGivenUp(supabase, { eventId: event_id, profileId: profile.id, roleLabel: data.role_label })
+  }
 
   return Response.json({ cancelled: true, id: data.id })
 }

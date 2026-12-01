@@ -28,6 +28,38 @@ export function randomIp(): string {
 }
 
 /** Everything a run creates hangs off its own events and email addresses, and `cleanup` removes it. */
+/**
+ * Deletes every ticket row of the events (audit, admissions, passes, orders,
+ * products), in the order the RESTRICT foreign keys need, so the events
+ * themselves can then be deleted. Returns the admission ids it removed.
+ */
+export async function clearEventTickets(sb: SupabaseClient, eventIds: string[]): Promise<{ admissions: string[] }> {
+  const ok = async (step: PromiseLike<{ error: unknown }>) => {
+    const { error } = await step
+    if (error) throw error
+  }
+  const select = async (table: string, column: string, values: string[]) => {
+    if (values.length === 0) return [] as string[]
+    const { data, error } = await sb.from(table).select('id').in(column, values)
+    if (error) throw error
+    return data.map((r) => r.id as string)
+  }
+  const products = await select('ticket_products', 'event_id', eventIds)
+  const admissions = await select('ticket_admissions', 'event_id', eventIds)
+  const { data: held, error } = admissions.length === 0
+    ? { data: [] as { pass_id: string }[], error: null }
+    : await sb.from('ticket_admissions').select('pass_id').in('id', admissions)
+  if (error) throw error
+  const passes = [...new Set([...(await select('ticket_passes', 'product_id', products)), ...held.map((r) => r.pass_id)])]
+  if (admissions.length > 0) await ok(sb.from('ticket_audit').delete().in('admission_id', admissions))
+  if (passes.length > 0) await ok(sb.from('ticket_audit').delete().in('pass_id', passes))
+  if (admissions.length > 0) await ok(sb.from('ticket_admissions').delete().in('id', admissions))
+  if (passes.length > 0) await ok(sb.from('ticket_passes').delete().in('id', passes))
+  if (products.length > 0) await ok(sb.from('ticket_orders').delete().in('product_id', products))
+  if (products.length > 0) await ok(sb.from('ticket_products').delete().in('id', products))
+  return { admissions }
+}
+
 export class TicketRun {
   readonly id = randomUUID().slice(0, 8)
   readonly sb: SupabaseClient
@@ -116,21 +148,7 @@ export class TicketRun {
       if (error) throw error
     }
     const ids = this.events.map((e) => e.id)
-    const select = async (table: string, column: string, values: string[]) => {
-      if (values.length === 0) return [] as string[]
-      const { data, error } = await this.sb.from(table).select('id').in(column, values)
-      if (error) throw error
-      return data.map((r) => r.id as string)
-    }
-    const products = await select('ticket_products', 'event_id', ids)
-    const passes = await select('ticket_passes', 'product_id', products)
-    const admissions = await select('ticket_admissions', 'event_id', ids)
-    if (admissions.length > 0) await ok(this.sb.from('ticket_audit').delete().in('admission_id', admissions))
-    if (passes.length > 0) await ok(this.sb.from('ticket_audit').delete().in('pass_id', passes))
-    if (admissions.length > 0) await ok(this.sb.from('ticket_admissions').delete().in('id', admissions))
-    if (passes.length > 0) await ok(this.sb.from('ticket_passes').delete().in('id', passes))
-    if (products.length > 0) await ok(this.sb.from('ticket_orders').delete().in('product_id', products))
-    if (products.length > 0) await ok(this.sb.from('ticket_products').delete().in('id', products))
+    const { admissions } = await clearEventTickets(this.sb, ids)
     if (ids.length > 0) await ok(this.sb.from('calendar_events').delete().in('id', ids))
     await ok(this.sb.from('notification_delivery_log').delete().like('recipient', `e2e-ticket-${this.id}-%`))
     // Rate-limit slots the run consumed: its recipients, IPs, events and admissions.
