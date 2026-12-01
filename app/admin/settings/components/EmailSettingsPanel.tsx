@@ -23,6 +23,8 @@ const TEMPLATES = [
   { id: 'share_guest_registered' },
   { id: 'share_guest_attended' },
   { id: 'share_guest_cancelled' },
+  // 2612-DEV-960: the admins' daily Needs attention email.
+  { id: 'admin_attention_digest' },
 ]
 
 export function EmailSettingsPanel({ initialConfig }: { initialConfig: EmailConfig }) {
