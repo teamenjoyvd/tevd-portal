@@ -8,6 +8,8 @@ const writes = vi.fn()
 const arrivals = vi.fn()
 const afters: (() => unknown)[] = []
 vi.mock('next/server', () => ({ after: (f: () => unknown) => afters.push(f) }))
+const changes = vi.fn()
+vi.mock('@/lib/server/zoom/webinar-events', () => ({ onWebinarChange: (_db: unknown, id: string, change: string) => changes(id, change) }))
 vi.mock('@/lib/server/tickets/sharer', () => ({ notifyArrived: (_db: unknown, rows: unknown) => arrivals(rows) }))
 
 vi.mock('@/lib/supabase/service', () => ({
@@ -124,5 +126,45 @@ describe('POST /api/webhooks/zoom', () => {
   it('asks Zoom to retry when the write fails', async () => {
     failWrites = true
     expect((await send(joined('2026-11-24T18:00:00Z'))).status).toBe(500)
+  })
+})
+
+// 2612-DEV-972: webinar created, updated, deleted.
+describe('webinar events', () => {
+  it('answers at once and handles the change afterwards', async () => {
+    changes.mockReset()
+    for (const [event, change] of [['webinar.created', 'created'], ['webinar.updated', 'updated'], ['webinar.deleted', 'deleted']]) {
+      afters.length = 0
+      const res = await send({ event, payload: { object: { id: 81234567890 } } })
+      expect(res.status).toBe(200)
+      expect(changes).not.toHaveBeenCalledWith('81234567890', change)
+      await Promise.all(afters.map((f) => f()))
+      expect(changes).toHaveBeenCalledWith('81234567890', change)
+    }
+  })
+
+  it('ignores an id that is not a webinar id', async () => {
+    changes.mockReset()
+    afters.length = 0
+    expect((await send({ event: 'webinar.updated', payload: { object: { id: 'x' } } })).status).toBe(200)
+    expect(afters).toHaveLength(0)
+  })
+
+  it('refuses an unsigned webinar event', async () => {
+    changes.mockReset()
+    afters.length = 0
+    const res = await send({ event: 'webinar.deleted', payload: { object: { id: 81234567890 } } }, { secret: 'wrong' })
+    expect(res.status).toBe(401)
+    expect(afters).toHaveLength(0)
+  })
+
+  it('logs a failure instead of throwing; the daily check catches up', async () => {
+    changes.mockReset().mockRejectedValueOnce(new Error('zoom down'))
+    afters.length = 0
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await send({ event: 'webinar.updated', payload: { object: { id: 81234567890 } } })
+    await expect(Promise.all(afters.map((f) => f()))).resolves.toBeDefined()
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
   })
 })
