@@ -1,4 +1,5 @@
 import type { LOSMember } from './types/members'
+import { csvQuote } from './csv'
 
 // ── Bulgarian date formatter ──────────────────────────────────────────────────
 
@@ -76,28 +77,8 @@ const EXPORT_COLUMNS: { header: string; value: (m: LOSMember) => string }[] = [
 
 // ── CSV builder ───────────────────────────────────────────────────────────────
 
-export function csvQuote(value: string): string {
-  // Escape any double-quotes inside the value, then wrap in double-quotes
-  return `"${value.replace(/"/g, '""')}"`
-}
-
-/**
- * Neutralises a leading formula character.
- *
- * Excel, LibreOffice and Google Sheets evaluate a cell opening with `=`, `+`,
- * `-`, `@`, TAB or CR as a formula — quoting per RFC 4180 does not stop that,
- * because the quotes are consumed by the CSV parser before the spreadsheet ever
- * sees the value. A leading apostrophe forces the cell to text and is stripped
- * from the display, so the value still reads as written.
- *
- * Lives next to `csvQuote` so the repo's two exports share one rule rather than
- * growing two. Apply to user-controlled TEXT only: prefixing a number would
- * turn a numeric cell into text, which is why `buildMembersCSV`'s numeric
- * columns go through neither this nor `tick`.
- */
-export function csvSafe(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
-}
+// csvQuote and csvSafe live in lib/csv.ts (2612-DEV-931), the one CSV writer.
+export { csvQuote, csvSafe } from './csv'
 
 export function buildMembersCSV(members: LOSMember[]): string {
   const now = new Date()

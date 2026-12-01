@@ -6,16 +6,8 @@
 import { withProfile } from '@/lib/supabase/with-profile'
 import { fetchEventShares } from '@/lib/server/event-shares'
 import { NextRequest } from 'next/server'
-
-function toISODate(d: string | null): string {
-  if (!d) return ''
-  return new Date(d).toISOString().split('T')[0]
-}
-
-function toLocalDateTime(d: string | null): string {
-  if (!d) return ''
-  return new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Sofia' })
-}
+import { toCsv, csvHeaders, type CsvCell } from '@/lib/csv'
+import { formatDate, formatDateTime } from '@/lib/format'
 
 export async function GET(req: NextRequest): Promise<Response> {
   const ctx = await withProfile<{ id: string; first_name: string; last_name: string }>('id, first_name, last_name')
@@ -37,44 +29,22 @@ export async function GET(req: NextRequest): Promise<Response> {
   })
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
-  // ── CSV ────────────────────────────────────────────────────────────────────
-  const rows: string[] = [
-    ['Event Title', 'Event Date', 'Share Method', 'Shared At', 'Opens', 'Unique visitors',
-     'Guest Name', 'Guest Email', 'Stage', 'In the meeting'].join(','),
-  ]
-
+  // ── CSV (lib/csv.ts: BOM, `;`, formula guard on every name) ─────────────────
+  const header = ['Event Title', 'Event Date', 'Share Method', 'Shared At', 'Opens', 'Unique visitors',
+    'Guest Name', 'Guest Email', 'Stage', 'In the meeting']
+  const rows: CsvCell[][] = []
   for (const link of filtered ?? []) {
-    const ev        = link.event
-    const eventTitle = `"${(ev?.title ?? '').replace(/"/g, '""')}"`
-    const eventDate  = toISODate(ev?.start_time ?? null)
-    const sharedAt   = toLocalDateTime(link.created_at)
-
-    if (link.guests.length === 0) {
-      rows.push([
-        eventTitle, eventDate, link.share_method, `"${sharedAt}"`,
-        String(link.opens), String(link.visitors), '', '', '', '',
-      ].join(','))
-    } else {
-      for (const g of link.guests) {
-        const gStatus    = g.exit ?? g.stage
-        const attendedAt = g.attended_at ? toLocalDateTime(g.attended_at) : ''
-        rows.push([
-          eventTitle, eventDate, link.share_method, `"${sharedAt}"`,
-          String(link.opens), String(link.visitors),
-          `"${g.name.replace(/"/g, '""')}"`,
-          `"${(g.email ?? '').replace(/"/g, '""')}"`,
-          gStatus,
-          `"${attendedAt}"`,
-        ].join(','))
-      }
+    const ev = link.event
+    const base: CsvCell[] = [
+      ev?.title ?? '', ev?.start_time ? formatDate(ev.start_time) : '', link.share_method,
+      formatDateTime(link.created_at), link.opens, link.visitors,
+    ]
+    if (link.guests.length === 0) rows.push([...base, '', '', '', ''])
+    for (const g of link.guests) {
+      rows.push([...base, g.name, g.email ?? '', g.exit ?? g.stage, g.attended_at ? formatDateTime(g.attended_at) : ''])
     }
   }
 
-  const filename = `share-history-${toISODate(new Date().toISOString())}.csv`
-  return new Response(rows.join('\n'), {
-    headers: {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${filename}"`,
-    },
-  })
+  const today = new Date().toISOString().slice(0, 10)
+  return new Response(toCsv(header, rows), { headers: csvHeaders(`share-history-${today}.csv`) })
 }
