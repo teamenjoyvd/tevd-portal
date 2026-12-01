@@ -98,6 +98,8 @@ END $$;
 RESET ROLE;
 
 -- 2612-DEV-939: the hub export reads the same view, plus product and refund.
+-- Its gate is the guard in its body (Supabase grants EXECUTE back after
+-- migrations), so that is what is tested.
 SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
 CREATE TEMP TABLE hx AS SELECT * FROM hub_export_rows((SELECT e1 FROM ev));
 SELECT pg_temp.ok('the export has every place on the event', (SELECT count(*) FROM hx) = (SELECT count(*) FROM private.journey_rows_all WHERE event_id = (SELECT e1 FROM ev)));
@@ -116,4 +118,3 @@ EXCEPTION WHEN raise_exception THEN
   RAISE NOTICE 'ok the export is service_role only';
 END $$;
 SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
-SELECT pg_temp.ok('clients cannot execute the export', NOT has_function_privilege('authenticated', 'public.hub_export_rows(uuid)', 'EXECUTE'));
