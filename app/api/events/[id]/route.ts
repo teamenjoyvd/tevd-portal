@@ -1,4 +1,5 @@
 import { auth } from '@clerk/nextjs/server'
+import { hidesCancelled, showCancelledEvents } from '@/lib/server/site-settings'
 import { createServiceClient } from '@/lib/supabase/service'
 import { createClient } from '@/lib/supabase/server'
 import { getCallerProfile } from '@/lib/supabase/guards'
@@ -26,6 +27,10 @@ async function handle(t: ServerTiming, id: string): Promise<Response> {
     if (error?.code === 'PGRST116') return Response.json({ error: 'Not found' }, { status: 404 })
     if (error) return Response.json({ error: error.message }, { status: 500 })
     const service = createServiceClient()
+    // 2612-DEV-968: a hidden cancelled event is not found, as in the listings.
+    if (hidesCancelled(event.cancelled_at, 'guest', await showCancelledEvents(service))) {
+      return Response.json({ error: 'Not found' }, { status: 404 })
+    }
     const ticketed = await t.time('ticketed', () => isTicketedEvent(service, event))
     // 2611-DEV-855: price and what is on sale, so the popup can say Buy or Register.
     const ticket = ticketed ? await t.time('ticket', () => getViewerTicket(service, event, null)) : null
@@ -41,6 +46,9 @@ async function handle(t: ServerTiming, id: string): Promise<Response> {
     supabase.from('calendar_events').select('*').eq('id', id).single())
   if (error?.code === 'PGRST116') return Response.json({ error: 'Not found' }, { status: 404 })
   if (error) return Response.json({ error: error.message }, { status: 500 })
+  if (hidesCancelled(event.cancelled_at, callerProfile.role, await showCancelledEvents(supabase))) {
+    return Response.json({ error: 'Not found' }, { status: 404 })
+  }
 
   const ticketed = await t.time('ticketed', () => isTicketedEvent(supabase, event))
   // 2611-DEV-855: the caller's own ticket state (admitted, pass entries left).

@@ -3,6 +3,7 @@
 // Used by: /api/calendar, /api/calendar/feed.ics, app/(dashboard)/calendar/page.tsx (RSC).
 // Server-only — never import from client components.
 import { createServiceClient } from '@/lib/supabase/service'
+import { showCancelledEvents } from '@/lib/server/site-settings'
 import type { CalendarListEvent } from '@/types/calendar'
 import { icsAllDayRange } from '@/lib/calendar-dates'
 import { ICalEventStatus, type ICalEventData } from 'ical-generator'
@@ -133,8 +134,11 @@ export async function listEventsForRole({
   if (from !== undefined) query = query.gte('end_time', from)
   if (limit !== undefined) query = query.limit(limit)
   // 2611-DEV-825 (#821): a cancelled event is listed, flagged, until it ends;
-  // after that it is gone from member and guest listings.
-  query = query.or(`cancelled_at.is.null,end_time.gte.${new Date().toISOString()}`)
+  // after that it is gone from member and guest listings. 2612-DEV-968: an
+  // admin can turn the flagged listing off; admins still see it.
+  query = role !== 'admin' && !(await showCancelledEvents(supabase))
+    ? query.is('cancelled_at', null)
+    : query.or(`cancelled_at.is.null,end_time.gte.${new Date().toISOString()}`)
 
   const { data, error } = await query
   if (error) throw new Error(error.message)
