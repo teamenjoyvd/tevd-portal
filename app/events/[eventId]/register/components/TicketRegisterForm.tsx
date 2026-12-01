@@ -8,6 +8,8 @@ import { t as translate, type TranslationKey } from '@/lib/i18n'
 import {
   BUTTON_CLASS, BUTTON_STYLE, INPUT_CLASS, INPUT_STYLE, Message, TicketJoinCard, errorText,
 } from '../../components/TicketJoinCard'
+import { useRememberedGuest } from '../../components/useRememberedGuest'
+import { KnownGuest, RememberBox } from '../../components/RememberedGuest'
 
 type Props = {
   eventId: string
@@ -29,9 +31,24 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
   const [name, setName] = useState(member?.name ?? '')
   const [email, setEmail] = useState(member?.email ?? '')
   const [mode, setMode] = useState<AttendMode>(modes[0])
-  const input = () => ({ eventId, name, email, shareToken: share, mode })
-  const register = useMutation({ mutationFn: () => registerFree(input()) })
-  const request = useMutation({ mutationFn: () => requestPlace(input()) })
+  // 2612-DEV-980: a guest who asked to be remembered registers in one tap.
+  const guest = useRememberedGuest(member === null)
+  const who = guest.known ?? { name, email }
+  const input = () => ({ eventId, name: who.name, email: who.email, shareToken: share, mode })
+  const register = useMutation({
+    mutationFn: async () => {
+      const result = await registerFree(input())
+      if (result.ok) guest.keep(who)
+      return result
+    },
+  })
+  const request = useMutation({
+    mutationFn: async () => {
+      const result = await requestPlace(input())
+      if (result.ok) guest.keep(who)
+      return result
+    },
+  })
 
   if (request.data?.ok) {
     return <Message text={t(request.data.created ? 'tickets.register.requested' : 'tickets.register.requestKnown')} />
@@ -74,16 +91,23 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
       else register.mutate()
     }}>
       <Message text={t(modes.includes('online') ? 'tickets.register.intro' : 'tickets.register.introInPerson')} />
-      <div>
-        <label htmlFor="ticket-name" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.name')}</label>
-        <input id="ticket-name" required minLength={2} maxLength={200} autoComplete="name" value={name}
-          readOnly={member !== null && member.name !== ''} onChange={(e) => setName(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
-      </div>
-      <div>
-        <label htmlFor="ticket-email" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.email')}</label>
-        <input id="ticket-email" type="email" required maxLength={320} autoComplete="email" value={email}
-          readOnly={member !== null} onChange={(e) => setEmail(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
-      </div>
+      {guest.known ? (
+        <KnownGuest guest={guest.known} lang={lang} onForget={guest.forget} />
+      ) : (
+        <>
+          <div>
+            <label htmlFor="ticket-name" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.name')}</label>
+            <input id="ticket-name" required minLength={2} maxLength={200} autoComplete="name" value={name}
+              readOnly={member !== null && member.name !== ''} onChange={(e) => setName(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+          </div>
+          <div>
+            <label htmlFor="ticket-email" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.email')}</label>
+            <input id="ticket-email" type="email" required maxLength={320} autoComplete="email" value={email}
+              readOnly={member !== null} onChange={(e) => setEmail(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+          </div>
+          {member === null && <RememberBox checked={guest.remember} lang={lang} onChange={guest.setRemember} />}
+        </>
+      )}
       {modes.length > 1 && (
         <fieldset>
           <legend className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>{t('tickets.register.modeLabel')}</legend>
