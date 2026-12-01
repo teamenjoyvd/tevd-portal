@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ZoomError } from './client'
-import { journeyFinalize, minutesFromReport, minutesFromWebhook, pickInstance, type ParticipationZoom } from './participation'
+import { journeyFinalize, minutesFromReport, minutesFromWebhook, pickInstance, unmatchedFromReport, type ParticipationZoom } from './participation'
 
 // The real job over an in-memory PostgREST subset; Zoom is faked.
 
 type Row = Record<string, unknown>
 let tables: Record<string, Row[]>
+let upsertError: unknown = null
 
 function fakeDb() {
   return {
@@ -16,6 +17,12 @@ function fakeDb() {
       const q = {
         select: () => q,
         update: (p: Row) => { patch = p; return q },
+        // Insert-or-skip on (event_id, person_key), as the unique index does.
+        upsert: (list: Row[]) => {
+          const t = (tables[table] ??= [])
+          for (const r of list) if (!t.some((o) => o.event_id === r.event_id && o.person_key === r.person_key)) t.push({ ...r })
+          return Promise.resolve({ data: null, error: upsertError })
+        },
         eq: (k: string, v: unknown) => keep((r) => r[k] === v),
         is: (k: string, v: unknown) => keep((r) => (r[k] ?? null) === v),
         not: (k: string) => keep((r) => (r[k] ?? null) !== null),
@@ -49,7 +56,9 @@ function zoom(over: Partial<ParticipationZoom> = {}): ParticipationZoom & { inst
 }
 
 beforeEach(() => {
+  upsertError = null
   tables = {
+    zoom_unmatched_participants: [],
     calendar_events: [
       { id: 'ev', zoom_event_ref: '123456789', start_time: at(120), end_time: at(60), participation_settled_at: null },
     ],
@@ -109,6 +118,47 @@ describe('journeyFinalize (2611-DEV-890)', () => {
     const z = zoom()
     expect(await journeyFinalize({ supabase: fakeDb(), zoom: z, now: NOW })).toMatchObject({ settled: 1 })
     expect(z.instances).not.toHaveBeenCalled()
+  })
+})
+
+describe('unmatched participants (2612-DEV-936)', () => {
+  const withStrangers = () => zoom({
+    report: vi.fn(async () => [
+      { registrant_id: 'r1', user_email: 'ann@example.com', duration: 1200 },
+      { user_email: 'Work@Example.com', name: 'Ann at work', duration: 600 },
+      { user_email: 'work@example.com', name: 'Ann at work', duration: 300 }, // rejoined
+      { name: 'Host', duration: 3600 },
+      { name: 'Blip', duration: 20 }, // under a minute
+    ]),
+  })
+
+  it('keeps report rows no admission claims, one per person, after settling', async () => {
+    await journeyFinalize({ supabase: fakeDb(), zoom: withStrangers(), now: NOW })
+    expect(tables.zoom_unmatched_participants).toEqual([
+      { event_id: 'ev', person_key: 'email:work@example.com', name: 'Ann at work', email: 'work@example.com', minutes: 15 },
+      { event_id: 'ev', person_key: 'name:host', name: 'Host', email: null, minutes: 60 },
+    ])
+    expect(tables.calendar_events[0].participation_settled_at).not.toBeNull()
+  })
+
+  it('keeps nothing when the report is refused and the webhook settles', async () => {
+    await journeyFinalize({ supabase: fakeDb(), zoom: zoom({ report: vi.fn(async () => { throw new ZoomError('permanent', 403, 4711) }) }), now: NOW })
+    expect(tables.zoom_unmatched_participants).toEqual([])
+  })
+
+  it('a failed write leaves the session unsettled for the next run', async () => {
+    upsertError = new Error('db down')
+    expect(await journeyFinalize({ supabase: fakeDb(), zoom: withStrangers(), now: NOW })).toMatchObject({ failed: 1, settled: 0 })
+    expect(tables.calendar_events[0].participation_settled_at).toBeNull()
+  })
+
+  it('matches by registrant or email, case-insensitive, like the minutes', () => {
+    const adm = [{ id: 'x', zoom_ref: 'r', attendee_email: 'A@x.com', attended_online_at: null, zoom_left_at: null }]
+    expect(unmatchedFromReport([
+      { registrant_id: 'r', user_email: 'other@x.com', name: 'A', duration: 600 },
+      { user_email: 'a@X.com ', name: 'A', duration: 600 },
+      { duration: 600 },
+    ], adm)).toEqual([])
   })
 })
 
