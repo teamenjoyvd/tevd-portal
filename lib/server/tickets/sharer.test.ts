@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ attended: vi.fn(), registered: vi.fn(), rpc: vi.fn(), passes: [] as Record<string, unknown>[], orders: [] as Record<string, unknown>[] }))
+const h = vi.hoisted(() => ({ attended: vi.fn(), registered: vi.fn(), rpc: vi.fn(), fail: false, passes: [] as Record<string, unknown>[], orders: [] as Record<string, unknown>[] }))
 vi.mock('@/lib/notifications/share-events', () => ({ notifySharerOfAttendance: h.attended, notifySharerOfRegistration: h.registered }))
 
 import { admissionShareLink, creditOrderShare, notifyArrived } from './sharer'
@@ -12,14 +12,14 @@ const db = {
     const q = {
       select: () => q,
       eq: (k: string, v: unknown) => { rows = rows.filter((r) => r[k] === v); return q },
-      maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+      maybeSingle: async () => (h.fail ? { data: null, error: { code: 'XX000' } } : { data: rows[0] ?? null, error: null }),
     }
     return q
   },
 } as never
 
 beforeEach(() => {
-  h.attended.mockReset(); h.registered.mockReset()
+  h.attended.mockReset(); h.registered.mockReset(); h.fail = false
   h.rpc.mockReset().mockResolvedValue({ error: null })
   h.passes = [{ id: 'pass-paid', ticket_orders: { share_link_id: 'link-order' } }, { id: 'pass-free', ticket_orders: null }]
   h.orders = [{ id: 'o1', share_link_id: 'link-order', buyer_name: 'Bo' }, { id: 'o2', share_link_id: null, buyer_name: 'Cy' }]
@@ -40,15 +40,15 @@ describe('sharer notices (2611-DEV-893)', () => {
     expect(h.attended.mock.calls).toEqual([['link-order', 'Ann']])
   })
 
-  it('counts and announces a paid registration through a link', async () => {
+  it('announces a paid registration through a link, without bumping click_count', async () => {
     await creditOrderShare(db, 'o1')
     await creditOrderShare(db, 'o2')
-    expect(h.rpc.mock.calls).toEqual([['increment_share_link_click', { link_id: 'link-order' }]])
+    expect(h.rpc).not.toHaveBeenCalled()
     expect(h.registered.mock.calls).toEqual([['link-order', 'Bo']])
   })
 
   it('never throws', async () => {
-    h.rpc.mockResolvedValue({ error: { code: 'XX000' } })
+    h.fail = true
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(creditOrderShare(db, 'o1')).resolves.toBeUndefined()
     expect(h.registered).not.toHaveBeenCalled()

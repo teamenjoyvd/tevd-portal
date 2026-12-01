@@ -75,6 +75,7 @@ import { findPass } from '@/lib/server/tickets/passes'
 import { createServiceClient } from '@/lib/supabase/service'
 import * as anonymise from './anonymise/route'
 import * as attention from './attention/route'
+import * as admit from './admissions/[id]/admit/route'
 import * as cancelZoom from './admissions/[id]/cancel-zoom/route'
 import * as rename from './admissions/[id]/rename/route'
 import * as retry from './admissions/[id]/retry/route'
@@ -136,6 +137,7 @@ describe('access', () => {
     ['reissue', () => call(reissue, PASS)],
     ['void', () => call(voidRoute, PASS, { reason: 'x' })],
     ['revoke', () => call(revoke, ADM)],
+    ['admit', () => call(admit, ADM)],
     ['cancel-zoom', () => call(cancelZoom, ADM)],
     ['rename', () => call(rename, ADM, { name: 'Bo Li' })],
     ['retry', () => call(retry, ADM)],
@@ -252,6 +254,57 @@ describe('revoke', () => {
     expect(adm().zoom_ref).toBeNull()
     expect(audits().at(-1)).toMatchObject({ before: { registered_in_zoom: true }, after: { registered_in_zoom: false } })
     expect(await codeOf(await call(cancelZoom, ADM))).toEqual([409, 'nothing_to_cancel'])
+  })
+})
+
+describe('let in (2612-DEV-926)', () => {
+  const waiting = () => Object.assign(adm(), {
+    status: 'waitlisted', zoom_attempts: 0, zoom_attempted_at: null, zoom_ref: null, zoom_join_link: null, device_token_hash: null,
+  })
+  const admitAs = (status: string, patch: Record<string, unknown> = {}) =>
+    h.rpc.mockImplementation(async (name: string) => {
+      if (name !== 'admit_waitlisted') return { data: null, error: null }
+      Object.assign(adm(), { status, admitted_via: 'admin', ...patch })
+      return { data: { ...adm() }, error: null }
+    })
+
+  it('admits a request with no Zoom behind it and sends the usual email', async () => {
+    waiting()
+    admitAs('active', { zoom_join_link: 'https://meet.example/x' })
+    expect(await (await call(admit, ADM)).json()).toEqual({ admitted: true, registered: true })
+    expect(h.rpc).toHaveBeenCalledWith('admit_waitlisted', { p_admission_id: ADM, p_actor: 'adm' })
+    expect(h.zoom.register).not.toHaveBeenCalled()
+    expect(h.emailLink).toHaveBeenCalledOnce()
+    expect(audits()[0]).toMatchObject({ admission_id: ADM, before: { status: 'waitlisted' }, after: { status: 'active' } })
+  })
+
+  it('registers an online place in Zoom, then emails the link', async () => {
+    waiting()
+    admitAs('pending_zoom')
+    expect(await (await call(admit, ADM)).json()).toEqual({ admitted: true, registered: true })
+    expect(h.zoom.register).toHaveBeenCalledOnce()
+    expect(adm()).toMatchObject({ status: 'active', zoom_ref: 'r2' })
+    expect(h.emailLink).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the place pending, unemailed, when Zoom fails', async () => {
+    waiting()
+    admitAs('pending_zoom')
+    h.zoom.register.mockRejectedValue(new Error('x'))
+    expect(await (await call(admit, ADM)).json()).toEqual({ admitted: true, registered: false })
+    expect(adm().status).toBe('pending_zoom')
+    expect(h.emailLink).not.toHaveBeenCalled()
+  })
+
+  it('refuses anyone not waiting', async () => {
+    expect(await codeOf(await call(admit, ADM))).toEqual([409, 'not_waiting'])
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it('declines a request through revoke', async () => {
+    waiting()
+    expect(await (await call(revoke, ADM)).json()).toEqual({ zoomCancelled: true, online: true })
+    expect(adm()).toMatchObject({ status: 'revoked' })
   })
 })
 

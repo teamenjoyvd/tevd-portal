@@ -99,8 +99,8 @@ test.describe('cancelled event @auth', () => {
   test('its guest registration page says it was cancelled', async ({ page }) => {
     test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
     await page.goto(`/events/${eventId}/register`)
-    // The page renders a desktop and a mobile tree, one hidden by CSS.
-    await expect(visible(page, page.getByText('This event has been cancelled.'))).toBeVisible({ timeout: 15_000 })
+    // 2612-DEV-926: the register page is the ticket flow, with its own copy.
+    await expect(visible(page, page.getByText('This session is cancelled.'))).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: /register/i })).toHaveCount(0)
   })
 })

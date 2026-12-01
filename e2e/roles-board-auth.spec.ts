@@ -3,6 +3,7 @@ import { clerk } from '@clerk/testing/playwright'
 import { gotoProtected } from './auth-helpers'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { clearEventTickets } from './ticket-fixtures'
 
 /**
  * 2611-DEV-843, 2611-DEV-849, 2611-DEV-875 — the /roles board: open slots are
@@ -91,7 +92,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (sb === null || eventIds.length === 0) return
   await sb.from('event_role_requests').delete().in('event_id', eventIds)
-  await sb.from('guest_registrations').delete().in('event_id', eventIds)
+  // Approval admits the holder (2612-DEV-926): its ticket rows pin the event.
+  await clearEventTickets(sb, eventIds)
   await sb.from('calendar_events').delete().in('id', eventIds)
 })
 

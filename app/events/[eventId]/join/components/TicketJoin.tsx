@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { onlineWindow, windowOpens, type TicketFlow } from '@/lib/server/tickets/flow'
-import { findJoinable, heldAdmissions } from '@/lib/server/tickets/held'
+import { findJoinable, heldAdmissions, memberPlaces } from '@/lib/server/tickets/held'
 import { formatDateTime } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { shareQuery } from '@/lib/server/tickets/share'
@@ -20,14 +20,18 @@ const text = { color: 'var(--text-primary)' }
 export async function TicketJoin({ supabase, flow, admissionId, lang, share }: Props) {
   const { event } = flow
   const opens = onlineWindow(event)
-  const [held, linked] = await Promise.all([
+  const [held, linked, own] = await Promise.all([
     heldAdmissions(supabase, event.id),
     admissionId === undefined ? null : findJoinable(supabase, event.id, admissionId),
+    memberPlaces(supabase, event.id),
   ])
   const heldIds = held.map((h) => h.id)
-  const journey = await myJourney(supabase, event, heldIds)
+  // A member's own place counts as theirs here, wherever it was claimed.
+  const journey = await myJourney(supabase, event, [...new Set([...heldIds, ...own.map((p) => p.id)])])
   // One keyed list, so a card keeps its state when pressing Join claims it.
-  const places = linked === null ? held : [linked, ...held.filter((h) => h.id !== linked.id)]
+  const places = [...(linked === null ? [] : [linked]), ...held, ...own].filter(
+    (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
+  )
   const blocked = event.cancelled ? t('tickets.err.cancelled', lang) : opens === 'over' ? t('tickets.code.over', lang) : null
 
   return (

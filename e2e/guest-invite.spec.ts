@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { clearEventTickets } from './ticket-fixtures'
 
 /**
  * Guest-invite event-change/cancel notification suite (issue 2607-DEV-592,
@@ -9,11 +10,8 @@ import { randomUUID } from 'crypto'
  * notification_delivery_log directly through a Supabase service client —
  * matches how scripts/seed-guest-test-user.js connects to DEV.
  *
- * Depends on a real future event with allow_guest_registration=true and an
- * admin profile to attribute a share link to. When neither exists — an
- * unseeded local DB, or DEV freshly re-mirrored from prod — the whole suite
- * skips gracefully with a pointer to the seed command, rather than failing
- * on missing fixture data (mirrors e2e/library-guide.spec.ts). Also skips
+ * Seeds its own free online event and two profiles' share links (2612-DEV-926:
+ * the register page is the ticket flow). Skips
  * gracefully when SUPABASE_SERVICE_ROLE_KEY isn't present in the environment
  * at all — the advisory "390px smoke vs preview" CI job (preview-smoke.yml)
  * runs mobile-390 against a live preview URL without DB credentials, since
@@ -24,7 +22,9 @@ import { randomUUID } from 'crypto'
 
 const TEST_RUN_ID = randomUUID().slice(0, 8)
 const GUEST_EMAIL = `e2e-guest-invite-${TEST_RUN_ID}@example.com`
+const REVOKED_EMAIL = `e2e-guest-invite-revoked-${TEST_RUN_ID}@example.com`
 const GUEST_NAME = 'E2E Guest Invite'
+const MEETING_URL = `https://meet.example.com/e2e-guest-${TEST_RUN_ID}`
 
 function svc(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -35,7 +35,6 @@ function svc(): SupabaseClient | null {
 
 type Fixture = {
   eventId: string
-  meetingUrl: string | null
   shareToken: string
   revokedShareToken: string
   visitToken: string
@@ -54,14 +53,6 @@ test.beforeAll(async () => {
     return
   }
 
-  const { data: event } = await sb
-    .from('calendar_events')
-    .select('id, meeting_url, end_time, allow_guest_registration')
-    .eq('allow_guest_registration', true)
-    .gt('end_time', new Date().toISOString())
-    .limit(1)
-    .maybeSingle()
-
   // Two profiles: one active link per profile and event is allowed, and the
   // open-counting test needs a link of its own.
   const { data: profiles } = await sb
@@ -69,11 +60,27 @@ test.beforeAll(async () => {
     .select('id')
     .limit(2)
   const [profile, visitOwner] = profiles ?? []
-
-  if (!event || !profile || !visitOwner) {
+  if (!profile || !visitOwner) {
     fx = null
     return
   }
+
+  // Its own free online event (2612-DEV-926): every open event is ticketed
+  // now, and one borrowed from the DB might be paid or in person.
+  const now = Date.now()
+  const { data: event, error: eventError } = await sb
+    .from('calendar_events')
+    .insert({
+      title: `E2E Guest Invite ${TEST_RUN_ID}`,
+      start_time: new Date(now + 2 * 3600_000).toISOString(),
+      end_time: new Date(now + 3 * 3600_000).toISOString(),
+      week_number: 1,
+      allow_guest_registration: true,
+      meeting_url: MEETING_URL,
+    })
+    .select('id')
+    .single()
+  if (eventError || !event) throw new Error(`Failed to seed the guest-invite event: ${eventError?.message ?? 'no row'}`)
 
   const shareToken = `e2e-share-${TEST_RUN_ID}`
   const revokedShareToken = `e2e-share-revoked-${TEST_RUN_ID}`
@@ -87,123 +94,97 @@ test.beforeAll(async () => {
       { profile_id: visitOwner.id, event_id: event.id, token: visitToken, share_method: 'clipboard' },
     ])
     .select('id')
+  if (error || !links) throw new Error(`Failed to seed share links: ${error?.message ?? 'no rows'}`)
 
-  if (error || !links) {
-    fx = null
-    return
-  }
-
-  fx = {
-    eventId: event.id,
-    meetingUrl: event.meeting_url,
-    shareToken,
-    revokedShareToken,
-    visitToken,
-    shareLinkIds: links.map(l => l.id),
-  }
+  fx = { eventId: event.id, shareToken, revokedShareToken, visitToken, shareLinkIds: links.map(l => l.id) }
 })
 
 test.afterAll(async () => {
-  if (!sb) return
-  await sb.from('guest_registrations').delete().eq('email', GUEST_EMAIL)
-  if (fx) await sb.from('event_share_links').delete().in('id', fx.shareLinkIds)
+  if (!sb || !fx) return
+  await clearEventTickets(sb, [fx.eventId])
+  await sb.from('event_share_links').delete().eq('event_id', fx.eventId)
+  await sb.from('calendar_events').delete().eq('id', fx.eventId)
 })
 
 function skipIfUnseeded() {
-  test.skip(
-    fx === null,
-    'no future event with allow_guest_registration=true (or no admin profile) in this DB — ' +
-      'run: npm run seed:smoke-guest (DEV/local)',
-  )
+  test.skip(fx === null, 'no SUPABASE_SERVICE_ROLE_KEY, or fewer than two profiles in this DB')
 }
 
-// -- register-with-share → success --------------------------------------------
+async function placeOf(email: string) {
+  const { data, error } = await sb!
+    .from('ticket_admissions')
+    .select('id, status, mode, share_link_id, join_clicked_at')
+    .eq('event_id', fx!.eventId)
+    .eq('attendee_email', email)
+    .maybeSingle()
+  if (error) throw new Error(`Failed to read the place: ${error.message}`)
+  return data
+}
 
-test('register with a share link succeeds and sends the magic-link email', async ({ page }) => {
+// -- register with a share link → a place, credited, and its email ------------
+// 2612-DEV-926: a guest registers as a ticket admission. 2611-DEV-885 (ADR-022):
+// mail scanners load the emailed link too, so opening it is never a click; only
+// pressing Join is.
+
+test('register with a share link: credited place, its email, and only the Join press is a click', async ({ page, browser }) => {
   skipIfUnseeded()
   const { eventId, shareToken } = fx!
 
   await page.goto(`/events/${eventId}/register?share=${shareToken}`)
-  await page.fill('#name', GUEST_NAME)
-  await page.fill('#email', GUEST_EMAIL)
-  await page.click('button[type="submit"]')
+  await page.fill('#ticket-name', GUEST_NAME)
+  await page.fill('#ticket-email', GUEST_EMAIL)
+  await page.getByRole('button', { name: /^register$/i }).click()
+  await expect(page.getByText('You are registered.')).toBeVisible({ timeout: 15_000 })
 
-  await expect(page.getByText('Check your inbox')).toBeVisible()
+  const place = await placeOf(GUEST_EMAIL)
+  expect(place).toMatchObject({ status: 'active', mode: 'online', share_link_id: fx!.shareLinkIds[0] })
+  expect(place!.join_clicked_at).toBeNull()
 
-  // Poll notification_delivery_log for the magic-link send — fire-and-forget,
-  // so give it a short window to land.
+  // The join-page link email, sent after the response.
   await expect
     .poll(
       async () => {
         const { count } = await sb!
           .from('notification_delivery_log')
           .select('id', { count: 'exact', head: true })
-          .eq('template', 'guest_event_magic_link')
+          .eq('template', 'ticket_link')
           .eq('recipient', GUEST_EMAIL)
         return count ?? 0
       },
       { timeout: 15_000 },
     )
     .toBeGreaterThan(0)
-})
 
-// -- join via token: loading confirms, only the Join button stamps ------------
-// 2611-DEV-885 (ADR-022): mail scanners load the magic link too, so opening it
-// confirms the email arrived but is never "clicked join" or attendance.
-
-test('opening the magic link confirms; only pressing Join stamps the click', async ({ page }) => {
-  skipIfUnseeded()
-  const { eventId, meetingUrl } = fx!
-
-  const { data: reg } = await sb!
-    .from('guest_registrations')
-    .select('token')
-    .eq('event_id', eventId)
-    .eq('email', GUEST_EMAIL)
-    .single()
-  expect(reg?.token, 'registration from the prior test must exist').toBeTruthy()
-
-  await page.goto(`/events/${eventId}/join?token=${reg!.token}`)
-  await expect.soft(page.getByText("You're joining", { exact: false })).toBeVisible()
-
-  const readReg = async () => {
-    const { data } = await sb!
-      .from('guest_registrations')
-      .select('status, attended_at, join_clicked_at')
-      .eq('event_id', eventId)
-      .eq('email', GUEST_EMAIL)
-      .single()
-    return data
+  // Another browser opening the emailed link (a scanner, say) claims nothing.
+  const other = await browser.newContext()
+  try {
+    const scanner = await other.newPage()
+    await scanner.goto(`/events/${eventId}/join?a=${place!.id}`)
+    await expect(scanner.getByRole('button', { name: /join the meeting/i })).toBeVisible({ timeout: 15_000 })
+    expect((await placeOf(GUEST_EMAIL))?.join_clicked_at).toBeNull()
+  } finally {
+    await other.close()
   }
 
-  const loaded = await readReg()
-  expect(loaded?.status).toBe('confirmed')
-  expect(loaded?.join_clicked_at).toBeNull()
-  expect(loaded?.attended_at).toBeNull()
-
-  if (!meetingUrl) return
-  // The meeting opens in a new tab; answer it locally rather than leave the suite.
-  await page.context().route(meetingUrl, (route) => route.fulfill({ status: 200, body: 'meeting' }))
-  const link = page.locator(`a[href="${meetingUrl}"]:visible`).first()
-  await expect(link).toBeVisible()
-  const popup = page.waitForEvent('popup')
-  await link.click()
-  await (await popup).close()
-
-  await expect.poll(async () => (await readReg())?.join_clicked_at ?? null, { timeout: 10_000 }).not.toBeNull()
-  const clicked = await readReg()
-  // The legacy column is written alongside, for screens that still read it.
-  expect(clicked?.attended_at).toBe(clicked?.join_clicked_at)
+  // The registering browser holds the place: Join goes straight to the meeting.
+  await page.context().route(MEETING_URL, (route) => route.fulfill({ status: 200, body: 'meeting' }))
+  await page.getByRole('button', { name: /join the meeting/i }).click()
+  await page.waitForURL(MEETING_URL, { timeout: 15_000 })
+  await expect.poll(async () => (await placeOf(GUEST_EMAIL))?.join_clicked_at ?? null, { timeout: 10_000 }).not.toBeNull()
 })
 
-// -- revoked share link → blocked ---------------------------------------------
+// -- revoked share link → registers, credits nobody ---------------------------
 
-test('registering through a revoked share link is blocked', async ({ page }) => {
+test('a revoked share link still registers, crediting nobody', async ({ page }) => {
   skipIfUnseeded()
   const { eventId, revokedShareToken } = fx!
 
   await page.goto(`/events/${eventId}/register?share=${revokedShareToken}`)
-  await expect(page.getByText('This share link is no longer active.')).toBeVisible()
+  await page.fill('#ticket-name', GUEST_NAME)
+  await page.fill('#ticket-email', REVOKED_EMAIL)
+  await page.getByRole('button', { name: /^register$/i }).click()
+  await expect(page.getByText('You are registered.')).toBeVisible({ timeout: 15_000 })
+  expect(await placeOf(REVOKED_EMAIL)).toMatchObject({ status: 'active', share_link_id: null })
 })
 
 // -- 2612-DEV-921: an open counts only when the page's script runs ------------
@@ -240,8 +221,8 @@ test('bg-language variant renders Bulgarian copy on the register page', async ({
   ])
 
   await page.goto(`/events/${eventId}/register`)
-  await expect(page.getByText('Пълно име')).toBeVisible()
-  await expect(page.getByText('Имейл адрес')).toBeVisible()
+  await expect(page.getByText('Вашето име')).toBeVisible()
+  await expect(page.getByText('Вашият имейл')).toBeVisible()
 })
 
 // -- 390px viewport: no horizontal overflow -----------------------------------

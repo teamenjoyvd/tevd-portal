@@ -36,6 +36,7 @@ type DueEvent = {
   end_time: string
   source: string
   series_key: string | null
+  allow_guest_registration: boolean | null
   tickets_cancelled_at: string | null
 }
 
@@ -102,7 +103,7 @@ async function lease(supabase: ServiceClient, id: string, now: Date): Promise<Du
     .not('cancelled_at', 'is', null)
     .is('cancel_finalised_at', null)
     .lte('cancel_finalise_at', now.toISOString())
-    .select('id, title, start_time, end_time, source, series_key, tickets_cancelled_at')
+    .select('id, title, start_time, end_time, source, series_key, allow_guest_registration, tickets_cancelled_at')
     .maybeSingle()
   if (error) throw error
   return data
@@ -355,7 +356,7 @@ export type CancelAudience = {
 export async function cancelAudience(supabase: ServiceClient, eventId: string): Promise<CancelAudience | null> {
   const { data: event, error } = await supabase
     .from('calendar_events')
-    .select('id, title, start_time, end_time, source, series_key, tickets_cancelled_at')
+    .select('id, title, start_time, end_time, source, series_key, allow_guest_registration, tickets_cancelled_at')
     .eq('id', eventId)
     .maybeSingle()
   if (error) throw error
