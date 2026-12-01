@@ -60,14 +60,56 @@ export function isOut(row: Pick<JourneyRow, 'exit'>): boolean {
   return row.exit === 'cancelled' || row.exit === 'revoked'
 }
 
+/** The funnel's steps: a link visitor, then the journey stages (2612-DEV-938). */
+export const FUNNEL_STEPS = ['opened', ...STAGES] as const
+export type FunnelStep = (typeof FUNNEL_STEPS)[number]
+/** n reached the step; rate = n / the previous step's n (null on the first bar or after a 0). */
+export type FunnelBar = { step: FunnelStep; n: number; rate: number | null }
+
 /**
- * The funnel: for each stage, how many people still in the journey reached it
- * at least. Stages are cumulative, so the bars never grow downwards.
+ * The one funnel (ADR-022 §7c): every screen and export that shows a journey
+ * uses this. For each stage, how many people still in the journey reached it
+ * at least; stages are cumulative, so the bars never grow downwards.
+ * `opened` is the unique link visitors (countVisits) and leads the funnel when
+ * given; pass it only for rows that came through those links.
  */
-export function funnel(rows: Pick<JourneyRow, 'stage' | 'exit'>[]): { stage: Stage; n: number }[] {
+export function journeyFunnel(rows: Pick<JourneyRow, 'stage' | 'exit'>[], opened?: number | null): FunnelBar[] {
   // Someone still waiting for a place has not registered yet.
   const live = rows.filter((r) => !isOut(r) && r.exit !== 'waitlisted')
-  return STAGES.map((stage, i) => ({ stage, n: live.filter((r) => STAGES.indexOf(r.stage) >= i).length }))
+  const counts: { step: FunnelStep; n: number }[] = STAGES.map((stage, i) => ({
+    step: stage,
+    n: live.filter((r) => STAGES.indexOf(r.stage) >= i).length,
+  }))
+  if (opened !== undefined && opened !== null) counts.unshift({ step: 'opened', n: opened })
+  return counts.map((c, i) => {
+    const prev = i === 0 ? 0 : counts[i - 1].n
+    return { ...c, rate: prev > 0 ? c.n / prev : null }
+  })
+}
+
+/** How many reached one step of a funnel. */
+export function reached(bars: FunnelBar[], step: FunnelStep): number {
+  return bars.find((b) => b.step === step)?.n ?? 0
+}
+
+/** One share_link_visits row. visitor_hash 'day' is a roll-up of a whole day (2612-DEV-938). */
+export type VisitRow = { visit_day: string; visitor_hash: string; profile_id: string | null; opens: number; visitors?: number | null }
+
+/**
+ * Opens and unique visitors over some links' visit rows. A guest counts once
+ * a day (the hash changes daily); a member once per profile across days; a
+ * day rolled up after 13 months adds the visitors it kept.
+ */
+export function countVisits(visits: VisitRow[]): { opens: number; visitors: number } {
+  const seen = new Set<string>()
+  let opens = 0
+  let rolled = 0
+  for (const v of visits) {
+    opens += v.opens
+    if (v.visitor_hash === 'day') rolled += v.visitors ?? 1
+    else seen.add(v.profile_id !== null ? `p:${v.profile_id}` : `${v.visit_day}:${v.visitor_hash}`)
+  }
+  return { opens, visitors: seen.size + rolled }
 }
 
 /** Stuck before the meeting: someone the sharer could help along. */

@@ -6,6 +6,12 @@
 
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import { journeyFunnel, type Exit, type FunnelStep, type Stage } from './journey'
+
+const FUNNEL_LABEL: Record<FunnelStep, string> = {
+  opened: 'Visitors', registered: 'Registered', email_received: 'Email received',
+  clicked: 'Clicked join', in_meeting: 'In the meeting', participated: 'Participated',
+}
 
 interface JsPDFWithAutoTable extends jsPDF {
   lastAutoTable: { finalY: number }
@@ -28,8 +34,8 @@ type GuestRow = {
   email: string | null
   status: string
   /** ADR-022 journey stage and exit, from event_journey. */
-  stage: string
-  exit: string | null
+  stage: Stage
+  exit: Exit | null
   attended_at: string | null
   cancelled_at: string | null
   created_at: string
@@ -72,9 +78,8 @@ export function generateInvitesPdf(links: ShareLink[], memberName: string): void
 
   for (const link of links) {
     const guests   = link.guests
-    // status comes from event_journey via lib/invites (ADR-022).
-    const attended = guests.filter(g => g.status === 'attended').length
-    const confirmed = guests.filter(g => g.status === 'confirmed' || g.status === 'attended').length
+    // The one funnel (lib/journey, 2612-DEV-938): visitors, then each stage, with its rate.
+    const bars = journeyFunnel(guests, link.visitors)
 
     // ── Event block header ─────────────────────────────────────────────────
     if (y > 260) { doc.addPage(); y = 15 }
@@ -93,11 +98,13 @@ export function generateInvitesPdf(links: ShareLink[], memberName: string): void
       14, y,
     )
     y += 4
-    doc.text(
-      `Opens: ${link.opens}  ·  Visitors: ${link.visitors}  ·  Registrations: ${guests.length}  ·  Confirmed: ${confirmed}  ·  Attended: ${attended}`,
-      14, y,
-    )
-    y += 4
+    // Six steps with rates run wider than the page: wrap them.
+    const funnelLines = doc.splitTextToSize(
+      `Opens: ${link.opens}  ·  ` + bars.map((b) => `${FUNNEL_LABEL[b.step]}: ${b.n}${b.rate === null ? '' : ` (${Math.round(b.rate * 100)}%)`}`).join('  ·  '),
+      pageW - 28,
+    ) as string[]
+    doc.text(funnelLines, 14, y)
+    y += 4 * funnelLines.length
 
     // ── Guest table ────────────────────────────────────────────────────────
     if (guests.length > 0) {

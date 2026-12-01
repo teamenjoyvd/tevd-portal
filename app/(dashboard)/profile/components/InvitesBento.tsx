@@ -5,7 +5,8 @@ import Link from 'next/link'
 import { UserPlus } from 'lucide-react'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import { apiClient } from '@/lib/apiClient'
-import { computeFunnel, type GuestRow } from '@/lib/invites'
+import { journeyFunnel, reached } from '@/lib/journey'
+import type { GuestRow } from '@/lib/invites'
 import { BentoHeader } from './BentoHeader'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -13,6 +14,7 @@ import { BentoHeader } from './BentoHeader'
 type ShareLink = {
   id:         string
   revoked_at: string | null
+  visitors:   number
   guests:     GuestRow[]
 }
 
@@ -29,22 +31,23 @@ export function InvitesBento() {
   })
 
   const totalLinks = data?.links?.length ?? 0
-  const { totalGuests, confirmed, attended } = (data?.links ?? []).reduce(
+  // One funnel per link (lib/journey), summed: visitors → registered → participated.
+  const { opened, registered, participated } = (data?.links ?? []).reduce(
     (acc, link) => {
-      const funnel = computeFunnel(link.guests)
-      acc.totalGuests += funnel.registrations
-      acc.confirmed   += funnel.confirmed
-      acc.attended    += funnel.attended
+      const bars = journeyFunnel(link.guests, link.visitors)
+      acc.opened       += reached(bars, 'opened')
+      acc.registered   += reached(bars, 'registered')
+      acc.participated += reached(bars, 'participated')
       return acc
     },
-    { totalGuests: 0, confirmed: 0, attended: 0 },
+    { opened: 0, registered: 0, participated: 0 },
   )
 
   const stats: { label: string; value: number }[] = [
-    { label: t('profile.invites.statLinks'),     value: totalLinks  },
-    { label: t('profile.invites.registrations'), value: totalGuests },
-    { label: t('profile.invites.confirmed'),     value: confirmed   },
-    { label: t('profile.invites.attended'),      value: attended    },
+    { label: t('profile.invites.statLinks'),     value: totalLinks   },
+    { label: t('profile.invites.opened'),        value: opened       },
+    { label: t('profile.invites.registrations'), value: registered   },
+    { label: t('profile.invites.participated'),  value: participated },
   ]
 
   return (

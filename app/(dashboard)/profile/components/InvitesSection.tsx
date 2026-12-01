@@ -20,11 +20,11 @@ import { useLanguage } from '@/lib/hooks/useLanguage'
 import { apiClient } from '@/lib/apiClient'
 import { formatDate } from '@/lib/format'
 import { type GuestRow as InviteGuestRow } from '@/lib/invites'
-import { funnel, matchesJourneyFilter, needsNudge, STAGES, type Exit, type Stage } from '@/lib/journey'
+import { journeyFunnel, matchesJourneyFilter, reached, needsNudge, STAGES, type Exit, type Stage } from '@/lib/journey'
 import type { TranslationKey } from '@/lib/i18n'
 import { StagePill } from '@/components/journey/StagePill'
 import { StatusBadge } from './StatusBadge'
-import { JourneyFunnel } from './JourneyFunnel'
+import { JourneyFunnel } from '@/components/journey/JourneyFunnel'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -285,8 +285,8 @@ export function InvitesSection() {
           {filtered.map(link => {
             const guests    = link.guests
             const revoked   = !!link.revoked_at
-            const stages    = funnel(guests)
-            const inMeeting = stages[3].n
+            const bars      = journeyFunnel(guests, link.visitors)
+            const inMeeting = reached(bars, 'in_meeting')
             // A nudge only helps before the event is over.
             const upcoming  = new Date(link.event.start_time).getTime() > Date.now() - 3 * 3600_000
             const nudge     = upcoming ? guests.filter(needsNudge) : []
@@ -363,7 +363,7 @@ export function InvitesSection() {
                 {/* Guest table — sm+, expandable */}
                 {isOpen && guests.length > 0 && (
                   <>
-                    <JourneyFunnel stages={stages} nudge={nudge} />
+                    <JourneyFunnel bars={bars} nudge={nudge} />
                     <div className="hidden sm:block overflow-x-auto">
                       <table className="w-full text-xs" style={{ minWidth: 480 }}>
                         <thead>

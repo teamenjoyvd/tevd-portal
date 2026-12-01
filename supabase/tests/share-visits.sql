@@ -115,3 +115,31 @@ SELECT pg_temp.ok('the read policy is admins or the link owner',
   = '(is_admin() OR (owner_id = get_my_profile_id()))');
 SELECT pg_temp.ok('each visit carries its link owner',
   NOT EXISTS (SELECT 1 FROM share_link_visits v JOIN event_share_links l ON l.id = v.link_id WHERE v.owner_id IS DISTINCT FROM l.profile_id));
+
+-- 2612-DEV-938: visits older than 13 months shrink to one row per link and day.
+CREATE TEMP TABLE lk AS SELECT id FROM event_share_links WHERE token = 'sv-link';
+INSERT INTO share_link_visits (link_id, visit_day, visitor_hash, owner_id, profile_id, opens)
+SELECT lk.id, d.day, d.hash, pg_temp.pid('sv-owner'), CASE WHEN d.member THEN pg_temp.pid('sv-other') END, d.opens
+FROM lk, (VALUES
+  ('2024-01-10'::date, 'g1', false, 3),
+  ('2024-01-10'::date, 'g2', false, 1),
+  ('2024-01-10'::date, 'm-a', true, 1),
+  ('2024-01-10'::date, 'm-b', true, 2),   -- the same member twice that day: one visitor
+  ('2024-01-11'::date, 'g1', false, 1)
+) AS d(day, hash, member, opens);
+CREATE FUNCTION pg_temp.day_row(p_day date) RETURNS share_link_visits LANGUAGE sql AS $$
+  SELECT v.* FROM share_link_visits v JOIN lk ON lk.id = v.link_id WHERE v.visit_day = p_day AND v.visitor_hash = 'day' $$;
+SELECT pg_temp.ok('live rows stand for one visitor', NOT EXISTS (SELECT 1 FROM share_link_visits WHERE visitor_hash <> 'day' AND visitors <> 1));
+SELECT pg_temp.ok('the roll-up made two day rows', private.rollup_share_link_visits() = 2);
+SELECT pg_temp.ok('a day keeps its opens and distinct visitors',
+  (pg_temp.day_row('2024-01-10')).opens = 7 AND (pg_temp.day_row('2024-01-10')).visitors = 3);
+SELECT pg_temp.ok('the day row forgets who', (pg_temp.day_row('2024-01-10')).profile_id IS NULL);
+SELECT pg_temp.ok('no per-visitor row is left before the cutoff',
+  NOT EXISTS (SELECT 1 FROM share_link_visits WHERE visit_day < '2025-01-01' AND visitor_hash <> 'day'));
+SELECT pg_temp.ok('recent visits are untouched', pg_temp.visits() > 2);
+INSERT INTO share_link_visits (link_id, visit_day, visitor_hash, owner_id, opens)
+  SELECT id, '2024-01-11', 'late', pg_temp.pid('sv-owner'), 2 FROM lk;
+SELECT private.rollup_share_link_visits();
+SELECT pg_temp.ok('a second run adds to the day row', (pg_temp.day_row('2024-01-11')).opens = 3 AND (pg_temp.day_row('2024-01-11')).visitors = 2);
+SELECT pg_temp.ok('clients cannot run the roll-up', NOT has_function_privilege('authenticated', 'private.rollup_share_link_visits(date)', 'EXECUTE'));
+SELECT pg_temp.ok('the roll-up runs daily', EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'share-visits-rollup'));
