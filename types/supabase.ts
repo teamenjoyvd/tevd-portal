@@ -1829,6 +1829,7 @@ export type Database = {
           profile_id: string | null
           visit_day: string
           visitor_hash: string
+          visitors: number
         }
         Insert: {
           first_seen?: string
@@ -1839,6 +1840,7 @@ export type Database = {
           profile_id?: string | null
           visit_day: string
           visitor_hash: string
+          visitors?: number
         }
         Update: {
           first_seen?: string
@@ -1849,6 +1851,7 @@ export type Database = {
           profile_id?: string | null
           visit_day?: string
           visitor_hash?: string
+          visitors?: number
         }
         Relationships: [
           {

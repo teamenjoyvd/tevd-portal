@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { funnel, maskEmail, legacyStatus, matchesJourneyFilter, needsNudge, type Exit, type Stage } from './journey'
+import { countVisits, journeyFunnel, maskEmail, reached, legacyStatus, matchesJourneyFilter, needsNudge, type Exit, type Stage } from './journey'
 
 const s = (stage: Stage, exit: Exit | null = null) => legacyStatus({ stage, exit })
 
@@ -34,10 +34,37 @@ describe('funnel and needsNudge', () => {
     { stage: 'registered' as Stage, exit: 'revoked' as Exit },
   ]
   it('counts each stage reached, leaving out the cancelled and revoked', () => {
-    expect(funnel(rows).map((f) => f.n)).toEqual([4, 3, 2, 1, 1])
+    expect(journeyFunnel(rows).map((f) => f.n)).toEqual([4, 3, 2, 1, 1])
+  })
+  it('leaves out a request still waiting for a place', () => {
+    expect(journeyFunnel([...rows, { stage: 'registered', exit: 'waitlisted' }])[0].n).toBe(4)
+  })
+  it('leads with link visitors when given, and rates each step against the one before', () => {
+    const bars = journeyFunnel(rows, 8)
+    expect(bars.map((b) => b.step)).toEqual(['opened', 'registered', 'email_received', 'clicked', 'in_meeting', 'participated'])
+    expect(bars.map((b) => b.n)).toEqual([8, 4, 3, 2, 1, 1])
+    expect(bars.map((b) => b.rate)).toEqual([null, 0.5, 0.75, 2 / 3, 0.5, 1])
+    expect(reached(bars, 'in_meeting')).toBe(1)
+  })
+  it('has no rate after a step nobody reached', () => {
+    expect(journeyFunnel([], 0).map((b) => b.rate)).toEqual([null, null, null, null, null, null])
+    expect(journeyFunnel(rows, null)[0].step).toBe('registered')
   })
   it('nudges only people stuck before the meeting', () => {
     expect(rows.map(needsNudge)).toEqual([true, true, true, false, false, false])
+  })
+})
+
+describe('countVisits', () => {
+  it('counts a guest once a day, a member once across days, and a rolled-up day by what it kept', () => {
+    expect(countVisits([
+      { visit_day: '2026-12-01', visitor_hash: 'a', profile_id: null, opens: 3 },
+      { visit_day: '2026-12-02', visitor_hash: 'a', profile_id: null, opens: 1 },
+      { visit_day: '2026-12-01', visitor_hash: 'm1', profile_id: 'p1', opens: 1 },
+      { visit_day: '2026-12-02', visitor_hash: 'm2', profile_id: 'p1', opens: 2 },
+      { visit_day: '2025-10-01', visitor_hash: 'day', profile_id: null, opens: 9, visitors: 4 },
+    ])).toEqual({ opens: 16, visitors: 7 })
+    expect(countVisits([])).toEqual({ opens: 0, visitors: 0 })
   })
 })
 

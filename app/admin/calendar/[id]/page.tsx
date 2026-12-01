@@ -4,6 +4,7 @@ import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { REMINDER_COLUMNS, withRecipient } from '@/lib/reminders'
+import { countVisits, type VisitRow } from '@/lib/journey'
 import ReminderTable from './components/ReminderTable'
 import { EventHub } from './components/EventHub'
 import { HubText } from './components/HubText'
@@ -39,6 +40,14 @@ export default async function AdminCalendarEventPage({
     .eq('event_id', id)
     .order('send_at', { ascending: true })
 
+  // Unique visitors over this event's invite links: the funnel's first step (2612-DEV-938).
+  const { data: links } = await sb.from('event_share_links').select('id').eq('event_id', id)
+  const linkIds = (links ?? []).map((l) => l.id)
+  const { data: visits } = linkIds.length > 0
+    ? await sb.from('share_link_visits').select('visit_day, visitor_hash, profile_id, opens, visitors').in('link_id', linkIds)
+    : { data: [] as VisitRow[] }
+  const linkVisitors = linkIds.length > 0 ? countVisits((visits ?? []) as VisitRow[]).visitors : null
+
   return (
     <div className="space-y-6 p-0 md:p-2">
       <header className="space-y-1">
@@ -57,7 +66,7 @@ export default async function AdminCalendarEventPage({
         </p>
       </header>
 
-      <EventHub eventId={id} onlineCapacity={event.online_capacity} inPersonCapacity={event.in_person_capacity} />
+      <EventHub eventId={id} onlineCapacity={event.online_capacity} inPersonCapacity={event.in_person_capacity} linkVisitors={linkVisitors} />
 
       {event.zoom_event_ref ? <UnmatchedParticipants eventId={id} /> : null}
 

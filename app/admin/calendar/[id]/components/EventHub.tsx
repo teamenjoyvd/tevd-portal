@@ -8,6 +8,8 @@ import type { TranslationKey } from '@/lib/i18n'
 import { formatDateTime } from '@/lib/format'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { StagePill } from '@/components/journey/StagePill'
+import { JourneyFunnel } from '@/components/journey/JourneyFunnel'
+import { journeyFunnel } from '@/lib/journey'
 import { TicketAction } from '@/components/tickets/TicketAction'
 import type { EventRegistration } from '@/app/(dashboard)/calendar/components/popup/types'
 
@@ -29,13 +31,15 @@ type Props = {
   eventId: string
   onlineCapacity: number | null
   inPersonCapacity: number | null
+  /** Unique visitors over the event's invite links; null when it has none. */
+  linkVisitors: number | null
 }
 
 /**
  * The admin event hub roster (ADR-022, 2611-DEV-902). Reads the same
  * event_journey rows as the calendar popup, so the two never disagree.
  */
-export function EventHub({ eventId, onlineCapacity, inPersonCapacity }: Props) {
+export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisitors }: Props) {
   const { t } = useLanguage()
   const queryKey = ['event-registrations', eventId] as const
   const [filter, setFilter] = useState<Filter>('all')
@@ -58,6 +62,12 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity }: Props) {
     }
   }, [rows])
 
+  // The invite funnel: only people who came through a link, led by the links' visitors.
+  const linkBars = useMemo(
+    () => (linkVisitors === null ? null : journeyFunnel(rows.filter((r) => r.share_link_id !== null), linkVisitors)),
+    [rows, linkVisitors],
+  )
+
   const needle = q.trim().toLowerCase()
   const shown = rows.filter((r) => matches(r, filter, needle))
   const open = rows.find((r) => `${r.source}-${r.id}` === openId) ?? null
@@ -77,6 +87,13 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity }: Props) {
         <Stat label={t('cal.reg.stage.in_meeting')} value={counts.meeting} />
         <Stat label={t('cal.reg.filter.attention')} value={counts.attention} alert={counts.attention > 0} />
       </div>
+
+      {linkBars && (
+        <div className="rounded-container border p-3 space-y-2" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }} data-testid="hub-funnel">
+          <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{t('cal.reg.funnel.title')}</p>
+          <JourneyFunnel bars={linkBars} bordered={false} />
+        </div>
+      )}
 
       <div className="flex flex-col md:flex-row md:items-center gap-2">
         <input
