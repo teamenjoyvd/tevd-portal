@@ -359,7 +359,6 @@ export const tickets = {
   'admin.stats.col.noShow': { en: 'No-shows', bg: 'Неявили се' },
   'admin.stats.col.visitors': { en: 'Link visitors', bg: 'Посетители по покани' },
   'admin.stats.col.revenue': { en: 'Revenue', bg: 'Приходи' },
-  'admin.stats.col.links': { en: 'Links', bg: 'Покани' },
   'admin.stats.weekOf': { en: 'Week of {{date}}', bg: 'Седмица от {{date}}' },
   'admin.stats.prepaid': { en: 'Prepaid, not yet used', bg: 'Предплатени, неизползвани' },
   'admin.stats.noShowRate': { en: 'No-show rate', bg: 'Дял неявили се' },
@@ -367,5 +366,5 @@ export const tickets = {
   'admin.stats.empty': { en: 'No events with registrations or invite links in these dates.', bg: 'Няма събития с регистрации или покани в този период.' },
   'admin.stats.error': { en: 'Could not load the statistics.', bg: 'Статистиката не можа да бъде заредена.' },
   'admin.stats.csv': { en: 'Download CSV', bg: 'Изтегли CSV' },
-  'admin.stats.total': { en: 'Total', bg: 'Общо' },
+  'admin.stats.sharerLine': { en: '{{links}} links · {{visitors}} visitors → {{registered}} registered ({{regRate}}) → {{participated}} participated ({{partRate}})', bg: '{{links}} покани · {{visitors}} посетители → {{registered}} регистрирани ({{regRate}}) → {{participated}} участвали ({{partRate}})' },
 } as const
