@@ -134,16 +134,18 @@ try {
   const f = (code) => `SELECT fulfill_ticket_order('${order}', '${order}', '${code}', '${code}')->>'just_fulfilled'`
   const fulfil = await race(f(uuid()), f(uuid()))
   const made = await must(`SELECT count(*) FROM ticket_passes WHERE order_id = '${order}'`)
-  // 906: one seat left, a legacy guest and an in-person admission at once.
+  // 906: one seat left, two in-person registrations at once. 2612-DEV-934: the
+  // old table is frozen, so the race is between two first registrations on an
+  // event with no product yet; each would create the free product.
   await must(`INSERT INTO calendar_events (id, title, start_time, end_time, week_number, source, guest_capacity)
     VALUES ('${evRoom}', 'seat race', now() + interval '1 day', now() + interval '1 day 1 hour', 1, 'google', 1)`)
-  const legacy = `INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
-    VALUES ('${evRoom}', 'Race', 'race@example.com', '${uuid()}', now() + interval '2 days', 'confirmed')`
-  const admit = `SELECT register_free_admission('${evRoom}', 'Race', 'race2@example.com', NULL, 'in_person', 'registration', NULL, '${uuid()}', '${uuid()}')`
-  const cross = await race(legacy, admit)
+  const admit = (email) => `SELECT register_free_admission('${evRoom}', 'Race', '${email}', NULL, 'in_person', 'registration', NULL, '${uuid()}', '${uuid()}')`
+  const cross = await race(admit('race@example.com'), admit('race2@example.com'))
   const taken = await must(`SELECT in_person_seats_taken('${evRoom}', NULL)`)
-  check('last seat, guest table vs admission: one wins', cross.first.code === 0 && cross.second.err.includes('event is full') && taken === '1', JSON.stringify(cross))
-  check('the admission really waited on the seat lock', cross.waited > 300, `${cross.waited} ms`)
+  const freeProducts = await must(`SELECT count(*) FROM ticket_products WHERE event_id = '${evRoom}' AND kind = 'free_registration'`)
+  check('last seat, two first registrations: one wins', cross.first.code === 0 && /full/i.test(cross.second.err) && taken === '1', JSON.stringify(cross))
+  check('one free product made between them', freeProducts === '1', freeProducts)
+  check('the second registration really waited on the seat lock', cross.waited > 300, `${cross.waited} ms`)
 
   check('two fulfilments: one just_fulfilled, one pass', /\btrue\b/.test(fulfil.first.out) && /\bfalse\b/.test(fulfil.second.out) && made === '1', JSON.stringify(fulfil))
 } finally {

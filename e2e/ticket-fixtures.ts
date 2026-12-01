@@ -33,6 +33,37 @@ export function randomIp(): string {
  * products), in the order the RESTRICT foreign keys need, so the events
  * themselves can then be deleted. Returns the admission ids it removed.
  */
+/**
+ * 2612-DEV-934: a free place, as the register page or member Attend writes it
+ * (guest_registrations is frozen). Clear it with clearEventTickets.
+ */
+export async function seedFreePlace(
+  sb: SupabaseClient,
+  p: { eventId: string; name: string; email: string; mode: 'online' | 'in_person'; profileId?: string | null; shareLinkId?: string | null },
+): Promise<{ admissionId: string; passId: string }> {
+  const { data: codes, error: codeError } = await sb.rpc('new_pass_codes')
+  if (codeError) throw new Error(`pass codes: ${codeError.message}`)
+  const c = (Array.isArray(codes) ? codes[0] : codes) as { unlock_code: string; qr_token: string }
+  const { data, error } = await sb.rpc('register_free_admission', {
+    p_event_id: p.eventId,
+    p_name: p.name,
+    p_email: p.email,
+    p_profile_id: p.profileId ?? null,
+    p_mode: p.mode,
+    p_admitted_via: 'registration',
+    p_actor: null,
+    p_unlock_code: c.unlock_code,
+    p_qr_token: c.qr_token,
+  })
+  if (error) throw new Error(`seed free place: ${error.message}`)
+  const admission = (data as { admission: { id: string; pass_id: string } }).admission
+  if (p.shareLinkId) {
+    const { error: linkError } = await sb.from('ticket_admissions').update({ share_link_id: p.shareLinkId }).eq('id', admission.id)
+    if (linkError) throw new Error(`credit share link: ${linkError.message}`)
+  }
+  return { admissionId: admission.id, passId: admission.pass_id }
+}
+
 export async function clearEventTickets(sb: SupabaseClient, eventIds: string[]): Promise<{ admissions: string[] }> {
   const ok = async (step: PromiseLike<{ error: unknown }>) => {
     const { error } = await step
