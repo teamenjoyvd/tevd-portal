@@ -32,14 +32,13 @@ export async function notifyArrived(supabase: Supabase, arrivals: Arrival[]): Pr
   }
 }
 
-/** A paid order through a share link counts as a registration, once. Never throws. */
+/** A paid order through a share link tells its sharer, once. Never throws. */
 export async function creditOrderShare(supabase: Supabase, orderId: string): Promise<void> {
   try {
     const { data, error } = await supabase.from('ticket_orders').select('share_link_id, buyer_name').eq('id', orderId).maybeSingle()
     if (error) throw error
     if (!data?.share_link_id) return
-    const { error: countError } = await supabase.rpc('increment_share_link_click', { link_id: data.share_link_id })
-    if (countError) throw countError
+    // Registrations per link are counted from share_link_id, not click_count (2612-DEV-926).
     notifySharerOfRegistration(data.share_link_id, data.buyer_name)
   } catch (err) {
     console.error('[tickets] sharer order notice', err instanceof Error ? err.name : 'error')
