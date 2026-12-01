@@ -965,7 +965,7 @@ An existing product is never changed. A price an admin set, a product they switc
 - An insert into `member_notifications` may silently produce no row. Producers must not `.select()` the row they insert (none do; see `docs/ai/GOTCHAS.md`).
 - `run_los_digest` counts downline `trip_request` rows, so a member who mutes trips is not counted in their upline's digest.
 - A new `notification_type` must be added to `NOTIFICATION_TYPES` and a category in the registry; `registry.test.ts` fails until it is.
-- The doc-expiry email key is checked in the `enqueue-document-expiry` edge function, which deploys separately from the app.
+- The doc-expiry email key is checked in the `enqueue-document-expiry` edge function, which deploys separately from the app (automatically on merge since 2612-DEV-954, after migrations).
 
 
 ---
