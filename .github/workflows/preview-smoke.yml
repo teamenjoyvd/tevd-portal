@@ -102,6 +102,19 @@ jobs:
       - run: npx playwright test --project=mobile-390 e2e/mobile-smoke.spec.ts
         env:
           BASE_URL: https://www.teamenjoyvd.com
+      # 2612-DEV-952: RESEND_WEBHOOK_SECRET went missing from Production
+      # unnoticed, so no email delivery or bounce was ever recorded. An
+      # unsigned POST with no headers writes nothing: the route answers 400
+      # ("Missing svix headers") when the secret is set, and 500 when it is not.
+      - name: Resend webhook has its secret
+        run: |
+          body=$(curl -sS -o - -w '\n%{http_code}' -X POST https://www.teamenjoyvd.com/api/webhooks/resend)
+          code=$(printf '%s' "$body" | tail -n1)
+          echo "Resend webhook answered $code: $(printf '%s' "$body" | head -n1)"
+          if [ "$code" != "400" ]; then
+            echo "::error::Expected 400 from /api/webhooks/resend. 500 means RESEND_WEBHOOK_SECRET is missing in Vercel Production."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
