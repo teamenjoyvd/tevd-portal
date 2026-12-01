@@ -57,6 +57,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: '/admin/tickets',      labels: { en: 'Tickets',      bg: 'Билети'       } },
   { href: '/admin/door',         labels: { en: 'Door',         bg: 'Вход'         } },
   { href: '/admin/calendar',     labels: { en: 'Calendar',     bg: 'Calendar'     } },
+  { href: '/admin/stats',        labels: { en: 'Stats',        bg: 'Статистика'   } },
   { href: '/admin/content',      labels: { en: 'Content',      bg: 'Content'      } },
   { href: '/admin/members',      labels: { en: 'Members',      bg: 'Members'      } },
   { href: '/admin/settings',     labels: { en: 'Settings',     bg: 'Settings'     } },

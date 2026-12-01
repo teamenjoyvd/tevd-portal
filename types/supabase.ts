@@ -3142,6 +3142,40 @@ export type Database = {
         Args: { p_admission_id: string; p_event_title: string; p_start_time: string }
         Returns: undefined
       }
+      attendance_stats: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          cancelled: boolean
+          dropped: number
+          event_id: string
+          in_meeting: number
+          in_person: number
+          link_visitors: number
+          no_show: number
+          online: number
+          participated: number
+          registered: number
+          revenue_cents: number
+          series_key: string
+          start_time: string
+          title: string
+          waitlisted: number
+          week_start: string
+        }[]
+      }
+      prepaid_pack_cents: { Args: never; Returns: number }
+      sharer_stats: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          in_meeting: number
+          links: number
+          name: string
+          participated: number
+          profile_id: string
+          registered: number
+          visitors: number
+        }[]
+      }
       hub_export_rows: {
         Args: { p_event_id: string }
         Returns: {
