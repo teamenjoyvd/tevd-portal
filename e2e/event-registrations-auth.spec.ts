@@ -236,6 +236,12 @@ test.describe('tiered registrations tab @auth', () => {
     // subtree invited.
     await expect(row(dialog, memberDownlineName!)).toHaveCount(0)
     await expect(row(dialog, UNATTRIBUTED_GUEST)).toHaveCount(0)
+
+    // 2612-DEV-934: a member's place stores their address, and event_journey
+    // shows it to admins only. The core sees its downline's row without it,
+    // and its guest's row with one (so the first check is not trivially true).
+    await expect(rowOf(dialog, coreDownlineName!).getByText(/@example\.com/)).toHaveCount(0)
+    await expect(rowOf(dialog, CORE_DOWNLINE_GUEST).getByText(/@example\.com/)).toBeVisible()
   })
 
   test('MEMBER sees only its own sign-up and its own share-link guests', async ({ page }) => {
@@ -278,20 +284,19 @@ test.describe('registrations tab at 390px @auth', () => {
   test('member rows carry a Member badge and no email, with no horizontal overflow', async ({ page }) => {
     skipIfUnseeded()
 
-    // 2612-DEV-934: a member's place stores their address and only an admin
-    // sees it (event_journey masks it for everyone else), so the leak this
-    // checks is to a non-admin: the core, who sees both rows below.
     await page.goto('/')
-    await clerk.signIn({ page, emailAddress: CORE_EMAIL })
+    await clerk.signIn({ page, emailAddress: ADMIN_EMAIL })
 
     const dialog = await openRegistrationsTab(page)
 
     const memberRow = rowOf(dialog, coreDownlineName!)
     await expect(memberRow).toBeVisible({ timeout: 15_000 })
 
-    // The member badge is there; the email is not.
+    // The member badge is there. 2612-DEV-934: an admin also sees a member's
+    // address now (the place stores it); a non-admin does not, which the CORE
+    // test above checks.
     await expect(memberRow.getByText(/^member$/i)).toBeVisible()
-    await expect(memberRow.getByText(/@example\.com/)).toHaveCount(0)
+    await expect(memberRow.getByText(/@example\.com/)).toBeVisible()
 
     // A guest row still shows one — otherwise the assertion above would pass
     // for the trivial reason that no email renders anywhere.
