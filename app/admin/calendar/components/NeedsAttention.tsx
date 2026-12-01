@@ -139,7 +139,7 @@ export function NeedsAttention({ onImportZoom }: { onImportZoom?: (webinarId: st
           <div className="min-w-0">
             <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)' }}>{item.topic}</p>
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              {t(item.status === 'new' ? 'admin.zoom.discovery.new' : 'admin.zoom.discovery.refused')} ·{' '}
+              {t(item.reason === 'type' ? 'admin.zoom.discovery.refused' : 'admin.zoom.discovery.new')} ·{' '}
               {item.start_time ? formatDateTime(item.start_time) : t('admin.zoom.discovery.noDate')}
             </p>
             {item.reason && (
@@ -147,7 +147,7 @@ export function NeedsAttention({ onImportZoom }: { onImportZoom?: (webinarId: st
             )}
           </div>
           <div className="flex gap-2 self-start flex-shrink-0">
-            {item.status === 'new' && onImportZoom && (
+            {item.reason !== 'type' && onImportZoom && (
               <button className={button} style={buttonStyle} onClick={() => onImportZoom(item.webinar_id)}>
                 {t('admin.zoom.discovery.import')}
               </button>

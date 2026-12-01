@@ -128,6 +128,28 @@ export async function getWebinar(eventRef: string): Promise<ZoomWebinar> {
   return parse(await call('GET', `/webinars/${eventRef}`), webinarSchema)
 }
 
+/**
+ * 2612-DEV-976: writes registration settings, nothing else. Only an admin's
+ * import calls it (ADR-023: the portal sets the Zoom settings it needs).
+ */
+export async function updateWebinarSettings(eventRef: string, settings: { registration_type?: 2; approval_type?: 1 }) {
+  assertEventAllowed(eventRef)
+  await call('PATCH', `/webinars/${eventRef}`, { settings })
+}
+
+const countSchema = z.object({ total_records: z.number().default(0) })
+
+/** Approved plus pending registrants, across every session (2612-DEV-976). */
+export async function countRegistrants(eventRef: string): Promise<number> {
+  assertEventAllowed(eventRef)
+  let total = 0
+  for (const status of ['approved', 'pending']) {
+    const query = new URLSearchParams({ status, page_size: '1' })
+    total += (await parse(await call('GET', `/webinars/${eventRef}/registrants?${query}`), countSchema)).total_records
+  }
+  return total
+}
+
 const listSchema = z.object({
   webinars: z
     .array(

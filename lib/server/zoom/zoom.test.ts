@@ -313,6 +313,53 @@ describe('importSeries', () => {
 })
 
 // 2611-DEV-859: one-off webinars.
+describe('importSeries with fixSettings (2612-DEV-976)', () => {
+  const noContent = () => new Response(null, { status: 204 })
+  const count = (n: number) => () => json(200, { total_records: n })
+
+  it('sets manual approval in Zoom, reads the webinar again, then imports', async () => {
+    const tables: Record<string, Row[]> = {}
+    answer(() => json(200, webinar({ settings: { registration_type: 2, approval_type: 0 } })), noContent, () => json(200, webinar()))
+    expect(await importSeries(fakeDb(tables), config, { fixSettings: true })).toMatchObject({ ok: true, created: 3 })
+    const patch = apiCalls().find(([, init]) => init.method === 'PATCH')
+    expect(patch?.[0]).toContain(`/webinars/${EVENT}`)
+    expect(JSON.parse(String(patch?.[1].body))).toEqual({ settings: { approval_type: 1 } })
+  })
+
+  it('switches to registration per session only when nobody has registered', async () => {
+    answer(() => json(200, webinar({ settings: { registration_type: 1, approval_type: 0 } })), count(0), count(0), noContent, () => json(200, webinar()))
+    expect(await importSeries(fakeDb({}), config, { fixSettings: true })).toMatchObject({ ok: true })
+    const patch = apiCalls().find(([, init]) => init.method === 'PATCH')
+    expect(JSON.parse(String(patch?.[1].body))).toEqual({ settings: { registration_type: 2, approval_type: 1 } })
+  })
+
+  it('refuses, writing nothing, when that switch would drop registrations', async () => {
+    const tables: Record<string, Row[]> = {}
+    answer(() => json(200, webinar({ settings: { registration_type: 1, approval_type: 1 } })), count(0), count(3))
+    expect(await importSeries(fakeDb(tables), config, { fixSettings: true })).toEqual({ ok: false, code: 'has_registrants' })
+    expect(apiCalls().some(([, init]) => init.method === 'PATCH')).toBe(false)
+    expect(tables.calendar_events ?? []).toHaveLength(0)
+  })
+
+  it('still refuses when Zoom kept the old settings', async () => {
+    const stale = webinar({ settings: { registration_type: 2, approval_type: 0 } })
+    answer(() => json(200, stale), noContent, () => json(200, stale))
+    expect(await importSeries(fakeDb({}), config, { fixSettings: true })).toEqual({ ok: false, code: 'wrong_settings' })
+  })
+
+  it('writes nothing for a webinar with no fixed times', async () => {
+    answer(() => json(200, webinar({ type: 6 })))
+    expect(await importSeries(fakeDb({}), config, { fixSettings: true })).toEqual({ ok: false, code: 'not_recurring' })
+    expect(apiCalls()).toHaveLength(1)
+  })
+
+  it('writes nothing to Zoom without fixSettings', async () => {
+    answer(() => json(200, webinar({ settings: { registration_type: 2, approval_type: 0 } })))
+    expect(await importSeries(fakeDb({}), config)).toEqual({ ok: false, code: 'wrong_settings' })
+    expect(apiCalls()).toHaveLength(1)
+  })
+})
+
 describe('importSeries with a one-off webinar', () => {
   const oneOff = (over: object = {}) => ({
     topic: 'Leadership night',
