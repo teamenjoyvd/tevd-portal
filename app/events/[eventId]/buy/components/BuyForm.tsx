@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { useRememberedGuest } from '../../components/useRememberedGuest'
+import { KnownGuest, RememberBox } from '../../components/RememberedGuest'
 import { useMutation } from '@tanstack/react-query'
 import { loadStripe, type Stripe } from '@stripe/stripe-js'
 import { EmbeddedCheckout, EmbeddedCheckoutProvider } from '@stripe/react-stripe-js'
@@ -41,6 +43,9 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
   const [productId, setProductId] = useState(products[0].id)
   const [name, setName] = useState(initialName)
   const [email, setEmail] = useState(initialEmail)
+  // 2612-DEV-980: only for a guest; a signed-in member's form is filled from Clerk.
+  const guest = useRememberedGuest(initialEmail === '')
+  const who = guest.known ?? { name, email }
   const product = products.find((p) => p.id === productId) ?? products[0]
   // 2611-DEV-862: several singles in one order, one person each. Not for a pack
   // (one person's entries) or at the door (admits the buyer tonight).
@@ -64,12 +69,13 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
 
   const checkout = useMutation({
     mutationFn: () => {
+      guest.keep(who)
       stripePromise ??= loadStripe(publishableKey)
       return fetchJson<{ client_secret: string }>('/api/tickets/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          event_id: eventId, product_id: product.id, name, email, door, lang, quantity: count, share,
+          event_id: eventId, product_id: product.id, name: who.name, email: who.email, door, lang, quantity: count, share,
           attendees: others.map((a) => (named(a) ? { name: a.name.trim(), email: a.email.trim() } : null)),
         }),
       })
@@ -111,16 +117,23 @@ export function BuyForm({ eventId, door, lang, onlineOver, products, initialName
           </label>
         ))}
       </fieldset>
-      <div>
-        <label htmlFor="buy-name" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.name')}</label>
-        <input id="buy-name" required minLength={2} maxLength={200} autoComplete="name" value={name}
-          onChange={(e) => setName(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
-      </div>
-      <div>
-        <label htmlFor="buy-email" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.email')}</label>
-        <input id="buy-email" type="email" required maxLength={320} autoComplete="email" value={email}
-          onChange={(e) => setEmail(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
-      </div>
+      {guest.known ? (
+        <KnownGuest guest={guest.known} lang={lang} onForget={guest.forget} />
+      ) : (
+        <>
+          <div>
+            <label htmlFor="buy-name" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.name')}</label>
+            <input id="buy-name" required minLength={2} maxLength={200} autoComplete="name" value={name}
+              onChange={(e) => setName(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+          </div>
+          <div>
+            <label htmlFor="buy-email" className="text-xs mb-1 block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.buy.email')}</label>
+            <input id="buy-email" type="email" required maxLength={320} autoComplete="email" value={email}
+              onChange={(e) => setEmail(e.target.value)} className={INPUT_CLASS} style={INPUT_STYLE} />
+          </div>
+          {initialEmail === '' && <RememberBox checked={guest.remember} lang={lang} onChange={guest.setRemember} />}
+        </>
+      )}
       {bulk && (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
