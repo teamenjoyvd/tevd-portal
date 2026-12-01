@@ -103,17 +103,6 @@ Deno.serve(async (req: Request) => {
 
         const name = item.payload.name || 'Guest'
 
-        // 2612-DEV-946: a reminder queued for the old guest_registrations
-        // table (frozen since 2612-DEV-934) can no longer be checked for a
-        // cancellation, so it is skipped rather than sent.
-        if (item.registration_id && !item.admission_id) {
-          await sb
-            .from('notification_queue')
-            .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null })
-            .eq('id', item.id)
-          continue
-        }
-
         // 2611-DEV-907: a ticket admission. Skip a place that ended (the
         // trigger clears its queue, this covers a row already claimed) and an
         // address whose last email to this person bounced: a reminder to it

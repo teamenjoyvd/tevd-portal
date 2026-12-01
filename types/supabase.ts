@@ -1057,7 +1057,6 @@ export type Database = {
           payload: Json
           queue_id: string | null
           recipient: string
-          registration_id: string | null
           resend_id: string | null
           status: string
           template: string
@@ -1073,7 +1072,6 @@ export type Database = {
           payload?: Json
           queue_id?: string | null
           recipient: string
-          registration_id?: string | null
           resend_id?: string | null
           status: string
           template: string
@@ -1089,7 +1087,6 @@ export type Database = {
           payload?: Json
           queue_id?: string | null
           recipient?: string
-          registration_id?: string | null
           resend_id?: string | null
           status?: string
           template?: string
@@ -1167,7 +1164,6 @@ export type Database = {
           max_attempts: number
           payload: Json
           profile_id: string | null
-          registration_id: string | null
           send_at: string
           sent_at: string | null
           status: string
@@ -1187,7 +1183,6 @@ export type Database = {
           max_attempts?: number
           payload?: Json
           profile_id?: string | null
-          registration_id?: string | null
           send_at?: string
           sent_at?: string | null
           status?: string
@@ -1207,7 +1202,6 @@ export type Database = {
           max_attempts?: number
           payload?: Json
           profile_id?: string | null
-          registration_id?: string | null
           send_at?: string
           sent_at?: string | null
           status?: string
@@ -2872,7 +2866,6 @@ export type Database = {
           max_attempts: number
           payload: Json
           profile_id: string | null
-          registration_id: string | null
           send_at: string
           sent_at: string | null
           status: string
@@ -2927,7 +2920,6 @@ export type Database = {
           max_attempts: number
           payload: Json
           profile_id: string | null
-          registration_id: string | null
           send_at: string
           sent_at: string | null
           status: string
