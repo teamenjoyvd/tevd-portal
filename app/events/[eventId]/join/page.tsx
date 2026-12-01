@@ -7,7 +7,7 @@ import { getLangFromCookies } from '@/lib/utils/lang-cookie'
 
 type Props = {
   params:       Promise<{ eventId: string }>
-  searchParams: Promise<{ token?: string; a?: string; share?: string }>  // token: old magic links, ignored
+  searchParams: Promise<{ token?: string; a?: string; share?: string; switched?: string }>  // token: old magic links, ignored
 }
 
 // -- Sub-components (module-scoped -- never defined inside render fn) ----------
@@ -50,13 +50,13 @@ function InvalidState({ eventId, lang }: { eventId: string; lang: 'en' | 'bg' })
 
 export default async function GuestJoinPage({ params, searchParams }: Props) {
   const { eventId } = await params
-  const { a, share } = await searchParams
+  const { a, share, switched } = await searchParams
 
   const lang = await getLangFromCookies()
   const supabase = createServiceClient()
 
   const flow = await getTicketFlow(supabase, eventId)
-  if (flow !== null) return <TicketJoin supabase={supabase} flow={flow} admissionId={a} lang={lang} share={share ?? null} />
+  if (flow !== null) return <TicketJoin supabase={supabase} flow={flow} admissionId={a} lang={lang} share={share ?? null} switched={switched === 'in_person'} />
 
   // 2612-DEV-934: every registration is a ticket admission, and every event
   // open for registration takes the ticket flow. What reaches here is an old

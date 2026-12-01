@@ -16,6 +16,7 @@ import { findPass, verifiedEmails, type TicketPass } from '@/lib/server/tickets/
 import { sendPassCopy } from '@/lib/server/tickets/pass-email'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 import { resolveShareLink } from '@/lib/server/tickets/share'
+import { switchAdmissionMode } from '@/lib/server/tickets/switch-mode'
 import { placeFree, registerQuietly, rememberDevice } from '@/lib/server/tickets/free-registration'
 import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, type TicketAdmission } from '@/lib/server/tickets/redeem'
 
@@ -24,7 +25,7 @@ import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, type TicketAdmission 
 export type TicketError =
   | 'invalid_input' | 'rate_limited' | 'not_found' | 'void' | 'expired' | 'outside_window' | 'no_entries' | 'full'
   | 'duplicate_email' | 'cancelled' | 'not_covered' | 'not_ticketed' | 'not_ready' | 'other_device' | 'failed'
-  | 'attempts_used'
+  | 'attempts_used' | 'zoom_failed'
 type Fail = { ok: false; code: TicketError }
 const fail = (code: TicketError): Fail => ({ ok: false, code })
 
@@ -449,3 +450,57 @@ export async function cancelMyPlace(input: { admissionId: string }): Promise<Min
     return selfFail(err, 'cancelMyPlace')
   }
 }
+
+// ── Switching between online and in person (2612-DEV-958) ──────────────────
+// Online to in person: the device that holds the place, like the actions above.
+// In person to online: a signed-in member's own place; a guest's in-person
+// place has no page to hold it on yet.
+
+export async function switchMyMode(input: { admissionId: string; to: AttendMode }): Promise<MineResult> {
+  if (!uuid.safeParse(input.admissionId).success || (input.to !== 'online' && input.to !== 'in_person')) return fail('invalid_input')
+  try {
+    const supabase = createServiceClient()
+    let row: TicketAdmission | null
+    let email: string | null = null
+    if (input.to === 'in_person') {
+      row = await heldPlace(supabase, input.admissionId)
+    } else {
+      const own = await ownInPersonPlace(supabase, input.admissionId)
+      row = own?.row ?? null
+      email = own?.email ?? null
+    }
+    if (row === null) return fail('not_found')
+    const result = await switchAdmissionMode({ supabase, zoom: createZoomPort(supabase) }, row, input.to, email)
+    if (result.ok) return { ok: true }
+    return fail(result.code === 'zoom_failed' ? 'zoom_failed' : result.code === 'invalid_input' ? 'not_found' : result.code)
+  } catch (err) {
+    return selfFail(err, 'switchMyMode')
+  }
+}
+
+/** The signed-in member's in-person place, and their verified address for Zoom. */
+async function ownInPersonPlace(supabase: ReturnType<typeof createServiceClient>, admissionId: string) {
+  const { userId } = await auth()
+  if (!userId) return null
+  const user = await currentUser()
+  const email = user === null ? undefined : verifiedEmails({
+    emailAddresses: user.emailAddresses.filter((e) => e.id === user.primaryEmailAddressId),
+  })[0]
+  if (email === undefined) return null
+  const { data: profile, error } = await supabase.from('profiles').select('id').eq('clerk_id', userId).maybeSingle()
+  if (error) throw error
+  if (profile === null) return null
+  const { data, error: rowError } = await supabase
+    .from('ticket_admissions')
+    .select('*, ticket_passes!inner(holder_profile_id)')
+    .eq('id', admissionId)
+    .eq('ticket_passes.holder_profile_id', profile.id)
+    .eq('mode', 'in_person')
+    .in('status', ['pending_zoom', 'active'])
+    .maybeSingle()
+  if (rowError) throw rowError
+  if (data === null) return null
+  // The joined pass only proved ownership; the extra field is harmless downstream.
+  return { row: data as TicketAdmission, email }
+}
+

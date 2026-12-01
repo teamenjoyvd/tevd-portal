@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { onlineWindow, windowOpens, type TicketFlow } from '@/lib/server/tickets/flow'
-import { findJoinable, heldAdmissions, memberPlaces } from '@/lib/server/tickets/held'
+import { findJoinable, heldAdmissions, memberInPersonPlaces, memberPlaces } from '@/lib/server/tickets/held'
 import { formatDateTime } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { shareQuery } from '@/lib/server/tickets/share'
@@ -9,22 +9,26 @@ import { BuyShell } from '../../buy/components/BuyShell'
 import { TicketJoinCard } from '../../components/TicketJoinCard'
 import { CodeJoinForm, LostCodeForm } from './CodeJoinForm'
 import { MyPlace } from './MyPlace'
+import { InPersonPlace } from './SwitchMode'
 import { maskEmail, type Exit, type Stage } from '@/lib/journey'
 
-type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; admissionId: string | undefined; lang: 'en' | 'bg'; share: string | null }
+type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; admissionId: string | undefined; lang: 'en' | 'bg'; share: string | null; switched?: boolean }
 
 const linkClass = 'block text-sm font-semibold underline'
 const text = { color: 'var(--text-primary)' }
 
 /** The join page of a ticketed event. */
-export async function TicketJoin({ supabase, flow, admissionId, lang, share }: Props) {
+export async function TicketJoin({ supabase, flow, admissionId, lang, share, switched = false }: Props) {
   const { event } = flow
   const opens = onlineWindow(event)
-  const [held, linked, own] = await Promise.all([
+  const [held, linked, own, seats] = await Promise.all([
     heldAdmissions(supabase, event.id),
     admissionId === undefined ? null : findJoinable(supabase, event.id, admissionId),
     memberPlaces(supabase, event.id),
+    memberInPersonPlaces(supabase, event.id),
   ])
+  // 2612-DEV-958: moving between online and in person, before the start, when the event offers both.
+  const canSwitch = mayStillSwitch(event)
   const heldIds = held.map((h) => h.id)
   // A member's own place counts as theirs here, wherever it was claimed.
   const journey = await myJourney(supabase, event, [...new Set([...heldIds, ...own.map((p) => p.id)])])
@@ -40,7 +44,11 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share }: P
         <p className="text-sm" style={text}>{blocked}</p>
       ) : (
         <div className="space-y-6">
-          {admissionId !== undefined && linked === null && (
+          {switched && <p className="text-sm" role="status" style={text}>{t('tickets.place.switchedInPerson', lang)}</p>}
+          {seats.map((p) => (
+            <InPersonPlace key={p.id} admissionId={p.id} eventId={event.id} name={p.name} lang={lang} canSwitch={canSwitch} />
+          ))}
+          {admissionId !== undefined && linked === null && !switched && (
             <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.join.invalidLink', lang)}</p>
           )}
           {places.map((p) => {
@@ -49,8 +57,8 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share }: P
               <div key={p.id} className="space-y-3">
                 <TicketJoinCard admissionId={p.id} name={p.name} lang={lang} held={heldIds.includes(p.id)} />
                 {mine !== undefined && (
-                  <MyPlace admissionId={p.id} lang={lang} stage={mine.stage} exit={mine.exit}
-                    email={mine.email} canFixEmail={mine.canFixEmail} />
+                  <MyPlace admissionId={p.id} eventId={event.id} lang={lang} stage={mine.stage} exit={mine.exit}
+                    email={mine.email} canFixEmail={mine.canFixEmail} canSwitch={canSwitch && heldIds.includes(p.id)} />
                 )}
               </div>
             )
@@ -106,4 +114,9 @@ async function myJourney(supabase: Props['supabase'], event: { id: string; start
     })
   }
   return out
+}
+
+/** 2612-DEV-958: the event offers both modes and has not started; the database checks again. */
+function mayStillSwitch(event: TicketFlow['event'], now = Date.now()) {
+  return now < Date.parse(event.start_time) && !event.cancelled && event.modes.length === 2
 }

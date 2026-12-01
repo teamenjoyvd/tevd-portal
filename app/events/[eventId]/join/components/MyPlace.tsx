@@ -11,10 +11,12 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
+import { SwitchModeButton } from './SwitchMode'
 import { BUTTON_CLASS, BUTTON_STYLE, INPUT_CLASS, INPUT_STYLE, Message, errorText } from '../../components/TicketJoinCard'
 
 type Props = {
   admissionId: string
+  eventId: string
   lang: 'en' | 'bg'
   stage: Stage
   exit: Exit | null
@@ -22,6 +24,8 @@ type Props = {
   email: string | null
   /** Correcting the address is only offered before the event starts. */
   canFixEmail: boolean
+  /** 2612-DEV-958: the event also has a room, and it has not started. */
+  canSwitch: boolean
 }
 
 type Result = { ok: true; emailed?: boolean } | { ok: false; code: TicketError }
@@ -34,7 +38,7 @@ const text = { color: 'var(--text-primary)', minHeight: 44 }
  * the three things they can do about it without asking an organiser.
  * Shown only to the device that holds the place.
  */
-export function MyPlace({ admissionId, lang, stage, exit, email, canFixEmail }: Props) {
+export function MyPlace({ admissionId, eventId, lang, stage, exit, email, canFixEmail, canSwitch }: Props) {
   const t = (key: TranslationKey) => translate(key, lang)
   const router = useRouter()
   const [fixing, setFixing] = useState(false)
@@ -86,6 +90,8 @@ export function MyPlace({ admissionId, lang, stage, exit, email, canFixEmail }: 
           </button>
         )}
       </div>
+
+      {canSwitch && <SwitchModeButton admissionId={admissionId} eventId={eventId} to="in_person" lang={lang} disabled={busy} />}
 
       {fixing && (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!fix.isPending) fix.mutate() }}>

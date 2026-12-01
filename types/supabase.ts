@@ -3318,6 +3318,17 @@ export type Database = {
         Args: { p_payer: string; p_payload: Json }
         Returns: string
       }
+      switch_admission_mode: {
+        Args: {
+          p_admission_id: string
+          p_check_only: boolean
+          p_email: string | null
+          p_join_link: string | null
+          p_mode: string
+          p_zoom_ref: string | null
+        }
+        Returns: Database["public"]["Tables"]["ticket_admissions"]["Row"]
+      }
       text2ltree: { Args: { "": string }; Returns: unknown }
       ticket_admit: {
         Args: {

@@ -97,6 +97,11 @@ const stats = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/stat
 const statsPassed = (stats.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`stats SQL (${statsPassed} checks)`, stats.code === 0 && statsPassed > 0, stats.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-958: switching a place between online and in person.
+const switchMode = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/switch-mode.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const switchPassed = (switchMode.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`switch mode SQL (${switchPassed} checks)`, switchMode.code === 0 && switchPassed > 0, switchMode.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {
