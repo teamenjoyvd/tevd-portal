@@ -14,7 +14,6 @@ import { cancelSession } from '@/lib/server/tickets/admin'
 import type { ZoomPort } from '@/lib/server/tickets/zoom-port'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
-type Lang = 'en' | 'bg'
 
 export type CancellationDeps = {
   supabase: ServiceClient
@@ -49,7 +48,6 @@ type Notice = {
   /** The member to notify in-app, if any. */
   profileId: string | null
   name: string
-  lang: Lang
   variant: CancelNoticeVariant | 'attendee'
 }
 
@@ -170,7 +168,7 @@ async function deliver(deps: CancellationDeps, event: DueEvent, notice: Notice):
     const { error } = await deps.supabase.from('member_notifications').insert({
       profile_id: notice.profileId,
       type: 'event_cancelled' as const,
-      title: notice.lang === 'bg' ? 'Събитието е отменено' : 'Event cancelled',
+      title: 'Събитието е отменено / Event cancelled',
       message: `${event.title} · ${formatDateTime(event.start_time)}`,
       action_url: '/calendar',
     })
@@ -181,7 +179,7 @@ async function deliver(deps: CancellationDeps, event: DueEvent, notice: Notice):
   const attendee = notice.variant === 'attendee'
   const html = attendee
     ? await renderEmailTemplate(
-        React.createElement(GuestEventCancelledEmail, { guestName: notice.name, eventTitle: event.title, lang: notice.lang }),
+        React.createElement(GuestEventCancelledEmail, { guestName: notice.name, eventTitle: event.title }),
       )
     : await renderEmailTemplate(
         React.createElement(EventCancelledNoticeEmail, {
@@ -191,11 +189,8 @@ async function deliver(deps: CancellationDeps, event: DueEvent, notice: Notice):
           variant: notice.variant as CancelNoticeVariant,
         }),
       )
-  const subject = !attendee
-    ? CANCEL_NOTICE_SUBJECT(event.title)
-    : notice.lang === 'bg'
-      ? `${event.title} беше отменено`
-      : `${event.title} has been cancelled`
+  // Every notice is in both languages, Bulgarian first (2612-DEV-956).
+  const subject = CANCEL_NOTICE_SUBJECT(event.title)
   const sent = await (deps.send ?? sendTransactionalEmail)({
     to: notice.email,
     subject,
@@ -238,7 +233,6 @@ async function recipients(supabase: ServiceClient, event: DueEvent): Promise<Not
       email: memberEmail(r.profiles?.contact_email),
       profileId: r.profile_id,
       name: r.profiles?.first_name ?? '',
-      lang: 'en',
       variant: 'role',
     })
   }
@@ -296,8 +290,8 @@ async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<
     if (product.kind === 'free_registration') {
       if (!placed.has(pass.id)) continue
       places.push(pass.holder_profile_id !== null
-        ? { key: `profile:${pass.holder_profile_id}`, kind: 'member', email: pass.holder_email || null, profileId: pass.holder_profile_id, name: pass.holder_name, lang: 'bg', variant: 'attendee' }
-        : { key: emailKey(pass.holder_email), kind: 'guest', email: pass.holder_email, profileId: null, name: pass.holder_name, lang: 'bg', variant: 'attendee' })
+        ? { key: `profile:${pass.holder_profile_id}`, kind: 'member', email: pass.holder_email || null, profileId: pass.holder_profile_id, name: pass.holder_name, variant: 'attendee' }
+        : { key: emailKey(pass.holder_email), kind: 'guest', email: pass.holder_email, profileId: null, name: pass.holder_name, variant: 'attendee' })
       continue
     }
     const series = product.series_key !== null && product.series_key === event.series_key && product.validity_days !== null
@@ -311,7 +305,6 @@ async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<
       email: pass.holder_email,
       profileId: null,
       name: pass.holder_name,
-      lang: 'bg',
       variant: series ? 'ticket_extended' : 'ticket_contact',
     })
   }

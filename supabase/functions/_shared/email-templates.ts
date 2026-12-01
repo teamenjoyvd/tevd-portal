@@ -38,39 +38,55 @@ const REMINDER_COPY: Record<ReminderLang, {
   },
 };
 
+/** Both languages in one email, Bulgarian first, like the ticket emails (2612-DEV-956). */
+const REMINDER_LANGS: ReminderLang[] = ['bg', 'en'];
+
+export const REMINDER_SUBJECT = 'Напомняне: Събитието започва скоро / Reminder: Event starting soon';
+
 export function buildReminderEmail(
   name: string,
   eventTitle: string,
   minutesBefore: number,
   eventStart: string,
   meetingUrl: string | null,
-  lang: ReminderLang = 'en'
 ): string {
-  const c = REMINDER_COPY[lang];
-  const label = c.label(minutesBefore);
-  const formattedTime = new Date(eventStart).toLocaleString(lang === 'bg' ? 'bg-BG' : 'en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Europe/Sofia',
-  });
-
   const safeName = escapeHtml(name);
   const safeEventTitle = escapeHtml(eventTitle);
-  const safeFormattedTime = escapeHtml(formattedTime);
   const safeMeetingUrl = (meetingUrl && (meetingUrl.startsWith('http://') || meetingUrl.startsWith('https://')))
     ? escapeHtml(meetingUrl)
     : null;
+  const title = REMINDER_LANGS.map(l => REMINDER_COPY[l].title).join(' / ');
+
+  const sections = REMINDER_LANGS.map((lang) => {
+    const c = REMINDER_COPY[lang];
+    const formattedTime = new Date(eventStart).toLocaleString(lang === 'bg' ? 'bg-BG' : 'en-GB', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Europe/Sofia',
+    });
+    return `
+          <div lang="${c.htmlLang}">
+            <p class="text" style="color: #111827;">${c.hi(safeName)}</p>
+            <p class="text">${c.intro(c.label(minutesBefore))}</p>
+            <div class="badge">
+              <p class="badge-text">${safeEventTitle}</p>
+              <p style="margin: 4px 0 0; font-size: 13px; color: #6b7280;">${escapeHtml(formattedTime)}</p>
+            </div>
+            ${safeMeetingUrl !== null ? `<p class="text" style="text-align:center;"><a href="${safeMeetingUrl}" class="btn">${c.join}</a></p>` : ''}
+            <p class="text" style="font-size: 14px; color: #6b7280;">${c.seeYou}</p>
+          </div>`;
+  }).join('\n          <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;">');
 
   return `
     <!DOCTYPE html>
-    <html lang="${c.htmlLang}">
+    <html lang="bg">
     <head>
       <meta charset="UTF-8">
-      <title>${c.title}</title>
+      <title>${title}</title>
       <style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f9fafb; margin: 0; padding: 40px 20px; }
         .container { max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e5e7eb; }
@@ -87,17 +103,9 @@ export function buildReminderEmail(
     <body>
       <div class="container">
         <div class="header">
-          <h1>${c.title}</h1>
+          <h1>${title}</h1>
         </div>
-        <div class="content">
-          <p class="text" style="color: #111827;">${c.hi(safeName)}</p>
-          <p class="text">${c.intro(label)}</p>
-          <div class="badge">
-            <p class="badge-text">${safeEventTitle}</p>
-            <p style="margin: 4px 0 0; font-size: 13px; color: #6b7280;">${safeFormattedTime}</p>
-          </div>
-          ${safeMeetingUrl !== null ? `<p class="text" style="text-align:center;"><a href="${safeMeetingUrl}" class="btn">${c.join}</a></p>` : ''}
-          <p class="text" style="font-size: 14px; color: #6b7280;">${c.seeYou}</p>
+        <div class="content">${sections}
         </div>
         <div class="footer">&copy; ${new Date().getFullYear()} TeamEnjoyVD</div>
       </div>
