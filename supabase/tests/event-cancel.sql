@@ -13,10 +13,21 @@ CREATE FUNCTION pg_temp.ev(p_source text DEFAULT 'google') RETURNS uuid LANGUAGE
   VALUES ('cancel test', now() + interval '2 days', now() + interval '2 days 2 hours', 1, p_source::calendar_event_source)
   RETURNING id $$;
 
-CREATE FUNCTION pg_temp.guest(p_event uuid, p_cancelled timestamptz DEFAULT NULL) RETURNS void LANGUAGE sql AS $$
+-- 2612-DEV-934: guest_registrations is frozen. A row left from before the
+-- freeze still decides delete vs cancel, so this writes one past the trigger,
+-- as only such a row could exist. New sign-ups are free places (pg_temp.place).
+CREATE FUNCTION pg_temp.guest(p_event uuid, p_cancelled timestamptz DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  ALTER TABLE guest_registrations DISABLE TRIGGER trg_00_guest_registrations_frozen;
   INSERT INTO guest_registrations (event_id, name, email, token, expires_at, cancelled_at)
   VALUES (p_event, 'Guest', 'guest-' || gen_random_uuid() || '@example.com', gen_random_uuid()::text,
-          now() + interval '30 days', p_cancelled) $$;
+          now() + interval '30 days', p_cancelled);
+  ALTER TABLE guest_registrations ENABLE TRIGGER trg_00_guest_registrations_frozen;
+END $$;
+
+CREATE FUNCTION pg_temp.place(p_event uuid) RETURNS void LANGUAGE sql AS $$
+  SELECT register_free_admission(p_event, 'Guest', 'place-' || gen_random_uuid() || '@example.com', NULL, 'in_person',
+    'registration', NULL, gen_random_uuid()::text, gen_random_uuid()::text) $$;
 
 CREATE FUNCTION pg_temp.gone(p_event uuid) RETURNS boolean LANGUAGE sql AS $$
   SELECT NOT EXISTS (SELECT 1 FROM calendar_events WHERE id = p_event) $$;
@@ -60,6 +71,10 @@ BEGIN
   e := pg_temp.ev();
   PERFORM pg_temp.guest(e);
   PERFORM pg_temp.ok('active guest: cancelled', cancel_event(e, 'google') = 'cancelled' AND pg_temp.cancelled(e));
+
+  e := pg_temp.ev();
+  PERFORM pg_temp.place(e);
+  PERFORM pg_temp.ok('free place: cancelled', cancel_event(e, 'google') = 'cancelled' AND pg_temp.cancelled(e));
 
   e := pg_temp.ev();
   INSERT INTO event_role_requests (event_id, profile_id, role_label, status) SELECT e, id, 'HOST', 'pending' FROM p;
