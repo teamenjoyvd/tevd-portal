@@ -2778,6 +2778,48 @@ export type Database = {
         }
         Relationships: []
       }
+      zoom_unmatched_participants: {
+        Row: {
+          admission_id: string | null
+          created_at: string
+          email: string | null
+          event_id: string
+          id: string
+          minutes: number
+          name: string
+          person_key: string
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
+        }
+        Insert: {
+          admission_id?: string | null
+          created_at?: string
+          email?: string | null
+          event_id: string
+          id?: string
+          minutes: number
+          name: string
+          person_key: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+        }
+        Update: {
+          admission_id?: string | null
+          created_at?: string
+          email?: string | null
+          event_id?: string
+          id?: string
+          minutes?: number
+          name?: string
+          person_key?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       zoom_webinar_discoveries: {
         Row: {
           first_seen_at: string
@@ -3369,6 +3411,10 @@ export type Database = {
         Returns: undefined
       }
       release_los_submissions: { Args: { p_ids: string[] }; Returns: number }
+      resolve_unmatched_participant: {
+        Args: { p_action: string; p_actor: string | null; p_admission_id: string | null; p_id: string }
+        Returns: string
+      }
       restore_event: { Args: { p_event_id: string }; Returns: string }
       rollback_los_import: { Args: { p_import_id: string }; Returns: Json }
       run_los_digest: { Args: never; Returns: undefined }

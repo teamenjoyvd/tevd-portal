@@ -57,6 +57,35 @@ export function minutesFromReport(rows: ZoomReportRow[], admissions: Admission[]
   return out
 }
 
+export type UnmatchedParticipant = { key: string; name: string; email: string | null; minutes: number }
+
+/**
+ * 2612-DEV-936: report rows no admission claims, by registrant or email: a
+ * person who joined under another address, a forwarded link, a host. One row
+ * per person (email, else display name), minutes summed over rejoins. Less
+ * than a minute in total is noise and is left out.
+ */
+export function unmatchedFromReport(rows: ZoomReportRow[], admissions: Admission[]): UnmatchedParticipant[] {
+  const refs = new Set(admissions.flatMap((a) => (a.zoom_ref !== null ? [a.zoom_ref] : [])))
+  const emails = new Set(admissions.flatMap((a) => (a.attendee_email !== null ? [a.attendee_email.trim().toLowerCase()] : [])))
+  const people = new Map<string, { name: string; email: string | null; seconds: number }>()
+  for (const r of rows) {
+    if (r.registrant_id && refs.has(r.registrant_id)) continue
+    const email = r.user_email?.trim().toLowerCase() || null
+    if (email !== null && emails.has(email)) continue
+    const name = r.name?.trim() ?? ''
+    if (email === null && name === '') continue
+    const key = email !== null ? `email:${email}` : `name:${name.toLowerCase()}`
+    const p = people.get(key) ?? { name, email, seconds: 0 }
+    if (p.name === '' && name !== '') p.name = name
+    p.seconds += r.duration
+    people.set(key, p)
+  }
+  return [...people.entries()]
+    .map(([key, p]) => ({ key, name: p.name || (p.email ?? ''), email: p.email, minutes: Math.floor(p.seconds / 60) }))
+    .filter((p) => p.minutes > 0)
+}
+
 /** Without the report: first join to last leave, or to the event's end if no leave arrived. */
 export function minutesFromWebhook(a: Admission, endTime: string): number {
   if (a.attended_online_at === null) return 0
@@ -106,13 +135,16 @@ async function settle(supabase: Supabase, zoom: ParticipationZoom, event: Event,
   const admissions = (data ?? []) as Admission[]
 
   let minutes: Map<string, number> | null = null
+  let unmatched: UnmatchedParticipant[] = []
   if (admissions.length > 0) {
     try {
       const instance = pickInstance(await zoom.instances(event.zoom_event_ref), event.start_time)
       if (instance === null) {
         if (now - Date.parse(event.end_time) < REPORT_GRACE_MS) return 'waiting'
       } else {
-        minutes = minutesFromReport(await zoom.report(event.zoom_event_ref, instance.uuid), admissions)
+        const rows = await zoom.report(event.zoom_event_ref, instance.uuid)
+        minutes = minutesFromReport(rows, admissions)
+        unmatched = unmatchedFromReport(rows, admissions)
       }
     } catch (err) {
       // A transient failure waits for the next run; a refusal settles from the webhook.
@@ -128,6 +160,17 @@ async function settle(supabase: Supabase, zoom: ParticipationZoom, event: Event,
       .update({ participated_minutes: value, participation_source: source })
       .eq('id', a.id)
     if (writeError) throw writeError
+  }
+  // Kept before the stamp, so a failed write is retried on the next run; the
+  // unique (event, person) index makes the retry a no-op for rows already in.
+  if (unmatched.length > 0) {
+    const { error: keepError } = await supabase
+      .from('zoom_unmatched_participants')
+      .upsert(
+        unmatched.map((u) => ({ event_id: event.id, person_key: u.key, name: u.name, email: u.email, minutes: u.minutes })),
+        { onConflict: 'event_id,person_key', ignoreDuplicates: true },
+      )
+    if (keepError) throw keepError
   }
   const { error: stampError } = await supabase
     .from('calendar_events')

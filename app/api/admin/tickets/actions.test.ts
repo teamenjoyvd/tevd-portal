@@ -30,9 +30,11 @@ vi.mock('@/lib/supabase/service', () => ({
       const all = h.tables[table] ?? (h.tables[table] = [])
       const filters: Filter[] = []
       let patch: Row | null = null
+      let remove = false
       const run = () => {
         const rows = all.filter((r) => filters.every((f) => f(r)))
         if (patch !== null) for (const r of rows) Object.assign(r, patch)
+        if (remove) h.tables[table] = all.filter((r) => !rows.includes(r))
         return rows.map((r) => ({ ...r }))
       }
       const keep = (f: Filter) => {
@@ -45,6 +47,10 @@ vi.mock('@/lib/supabase/service', () => ({
         limit: () => q,
         update: (p: Row) => {
           patch = p
+          return q
+        },
+        delete: () => {
+          remove = true
           return q
         },
         insert: async (row: Row) => {
@@ -422,5 +428,15 @@ describe('session and person', () => {
     await anonymise.POST(request({ email: 'ann@example.com' }))
     expect(h.tables.notification_delivery_log[0]).toMatchObject({ recipient: 'anonymised', payload: {}, admission_id: null, registration_id: null })
     expect(h.tables.notification_delivery_log[1]).toMatchObject({ recipient: 'ann_x@example.com', registration_id: 'r2' })
+  })
+  it('deletes the person\'s unmatched Zoom rows, and nobody else\'s (2612-DEV-936)', async () => {
+    h.rpc.mockResolvedValue({ data: [], error: null })
+    h.tables.zoom_unmatched_participants = [
+      { id: 'u1', email: 'ANN@example.com', name: 'Ann' },
+      { id: 'u2', email: 'ann_x@example.com', name: 'Other' },
+      { id: 'u3', email: null, name: 'Ann' },
+    ]
+    await anonymise.POST(request({ email: 'ann@example.com' }))
+    expect(h.tables.zoom_unmatched_participants.map((r) => r.id)).toEqual(['u2', 'u3'])
   })
 })

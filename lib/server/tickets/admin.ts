@@ -464,7 +464,19 @@ export async function anonymisePerson(deps: AdminDeps, email: string) {
   const { data, error } = await deps.supabase.rpc('anonymise_ticket_holder', { p_email: email, p_actor: deps.adminId })
   if (error) throw error
   await scrubDeliveryLog(deps, email)
+  await dropUnmatched(deps, email)
   return { zoomFailed: await cancelAllInZoom(deps, data) }
+}
+
+/** Zoom report rows kept under this address (2612-DEV-936) go entirely: they are only who joined. */
+async function dropUnmatched(deps: AdminDeps, email: string) {
+  const address = email.trim()
+  if (address === '') return
+  const { error } = await deps.supabase
+    .from('zoom_unmatched_participants')
+    .delete()
+    .ilike('email', address.replace(/[\\%_]/g, (c) => `\\${c}`))
+  if (error) throw error
 }
 
 /**

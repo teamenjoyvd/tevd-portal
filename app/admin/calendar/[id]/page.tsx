@@ -8,6 +8,7 @@ import { countVisits, type VisitRow } from '@/lib/journey'
 import ReminderTable from './components/ReminderTable'
 import { EventHub } from './components/EventHub'
 import { HubText } from './components/HubText'
+import { UnmatchedParticipants } from './components/UnmatchedParticipants'
 
 /**
  * The admin event hub (ADR-022, 2611-DEV-902): who is coming and how far each
@@ -66,6 +67,8 @@ export default async function AdminCalendarEventPage({
       </header>
 
       <EventHub eventId={id} onlineCapacity={event.online_capacity} inPersonCapacity={event.in_person_capacity} linkVisitors={linkVisitors} />
+
+      {event.zoom_event_ref ? <UnmatchedParticipants eventId={id} /> : null}
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
