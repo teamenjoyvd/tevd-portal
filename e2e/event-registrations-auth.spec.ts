@@ -3,6 +3,7 @@ import { clerk } from '@clerk/testing/playwright'
 import { gotoProtected } from './auth-helpers'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
+import { clearEventTickets, seedFreePlace } from './ticket-fixtures'
 
 /**
  * D5 tiered Registrations tab (issue 2608-DEV-709, part of epic #702).
@@ -92,26 +93,16 @@ async function seedShareLink(profileId: string): Promise<string> {
   return data.id
 }
 
-/** A member sign-up. email/token/expires_at stay NULL — the guest_xor_member CHECK requires it. */
+const emailOf = (name: string) => `${name.replace(/\s+/g, '-').toLowerCase()}@example.com`
+
+/** A member sign-up: a free place held by their profile (2612-DEV-934). */
 async function seedMemberRegistration(profileId: string, name: string) {
-  const { error } = await sb!
-    .from('guest_registrations')
-    .insert({ event_id: eventId!, profile_id: profileId, name, status: 'confirmed' })
-  if (error) throw new Error(`Failed to seed member registration for ${name}: ${error.message}`)
+  await seedFreePlace(sb!, { eventId: eventId!, name, email: emailOf(name), mode: 'in_person', profileId })
 }
 
 /** An external guest. shareLinkId null == the unattributed, admin-only case. */
 async function seedGuestRegistration(name: string, shareLinkId: string | null) {
-  const { error } = await sb!.from('guest_registrations').insert({
-    event_id: eventId!,
-    name,
-    email: `${name.replace(/\s+/g, '-').toLowerCase()}@example.com`,
-    token: `e2e-guest-${randomUUID()}`,
-    expires_at: new Date(Date.now() + 7 * 24 * 3600_000).toISOString(),
-    share_link_id: shareLinkId,
-    status: 'pending',
-  })
-  if (error) throw new Error(`Failed to seed guest registration for ${name}: ${error.message}`)
+  await seedFreePlace(sb!, { eventId: eventId!, name, email: emailOf(name), mode: 'in_person', shareLinkId })
 }
 
 test.beforeAll(async () => {
@@ -164,9 +155,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (!sb || !eventId) return
-  // guest_registrations.share_link_id would block the share-link delete, so
-  // registrations go first.
-  await sb.from('guest_registrations').delete().eq('event_id', eventId)
+  // A place's share_link_id would block the share-link delete, so places go first.
+  await clearEventTickets(sb, [eventId])
   await sb.from('event_share_links').delete().eq('event_id', eventId)
   await sb.from('calendar_events').delete().eq('id', eventId)
 })

@@ -61,8 +61,8 @@ export type Recipient = { email: string; name: string; lang: Lang }
 type ServiceClient = ReturnType<typeof createServiceClient>
 
 /**
- * Who an event-change or cancellation email goes to, per event: active guest
- * registrations and live guest admissions, one entry per address.
+ * Who an event-change email goes to, per event: guests holding a live ticket
+ * admission, one entry per address.
  * 2612-DEV-928: the admin calendar's "N will be notified" counts these same
  * lists, so the dialog and the email always agree.
  */
@@ -70,19 +70,8 @@ export async function listEventRecipients(supabase: ServiceClient, eventIds: str
   const byEvent = new Map<string, Recipient[]>()
   if (eventIds.length === 0) return byEvent
 
-  // Member registrations (2608-DEV-705) carry expires_at NULL, so a bare
-  // `.gt('expires_at', …)` drops them silently — they are never "active".
-  const now = new Date().toISOString()
-  const { data: regs, error: regsError } = await supabase
-    .from('guest_registrations')
-    .select('event_id, email, name, lang')
-    .in('event_id', eventIds)
-    .is('cancelled_at', null)
-    .or(`expires_at.is.null,expires_at.gt.${now}`)
-  if (regsError) throw regsError
-
-  // 2611-DEV-907: a place booked as a ticket admission is a registration too.
-  // Guests only (no holder profile), like the member rule above.
+  // Every registration is a ticket admission (2612-DEV-934: guest_registrations
+  // is frozen). Guests only: a member (holder profile) is not mailed here.
   const { data: places, error: placesError } = await supabase
     .from('ticket_admissions')
     .select('event_id, attendee_email, attendee_name, ticket_passes!inner(holder_email, holder_profile_id)')
@@ -101,9 +90,7 @@ export async function listEventRecipients(supabase: ServiceClient, eventIds: str
     list.push({ email, name, lang })
     byEvent.set(eventId, list)
   }
-  // Member rows have email NULL — their address lives on profiles, and
-  // delivering to them is 2608-DEV-707's job, not this helper's.
-  for (const r of regs ?? []) push(r.event_id, r.email, r.name, r.lang === 'bg' ? 'bg' : 'en')
+  // Members' addresses live on profiles; delivering to them is 2608-DEV-707's job.
   for (const a of places ?? []) {
     if (a.ticket_passes.holder_profile_id !== null) continue
     push(a.event_id, a.attendee_email ?? a.ticket_passes.holder_email, a.attendee_name, 'bg')
