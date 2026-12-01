@@ -66,7 +66,7 @@ export default async function AdminCalendarEventPage({
         </p>
       </header>
 
-      <EventHub eventId={id} onlineCapacity={event.online_capacity} inPersonCapacity={event.in_person_capacity} linkVisitors={linkVisitors} />
+      <EventHub eventId={id} onlineCapacity={event.online_capacity} inPersonCapacity={event.in_person_capacity} linkVisitors={linkVisitors} zoomLinked={!!event.zoom_event_ref} />
 
       {event.zoom_event_ref ? <UnmatchedParticipants eventId={id} /> : null}
 

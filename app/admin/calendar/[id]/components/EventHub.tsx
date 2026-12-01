@@ -33,13 +33,15 @@ type Props = {
   inPersonCapacity: number | null
   /** Unique visitors over the event's invite links; null when it has none. */
   linkVisitors: number | null
+  /** A Zoom session has an unmatched-participants sheet to export. */
+  zoomLinked: boolean
 }
 
 /**
  * The admin event hub roster (ADR-022, 2611-DEV-902). Reads the same
  * event_journey rows as the calendar popup, so the two never disagree.
  */
-export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisitors }: Props) {
+export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisitors, zoomLinked }: Props) {
   const { t } = useLanguage()
   const queryKey = ['event-registrations', eventId] as const
   const [filter, setFilter] = useState<Filter>('all')
@@ -86,6 +88,21 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisito
         <Stat label={t('cal.reg.filter.in_person')} value={counts.in_person} of={inPersonCapacity} />
         <Stat label={t('cal.reg.stage.in_meeting')} value={counts.meeting} />
         <Stat label={t('cal.reg.filter.attention')} value={counts.attention} alert={counts.attention > 0} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="hub-export">
+        <span className="text-xs font-semibold mr-1" style={{ color: 'var(--text-secondary)' }}>{t('admin.hub.export.title')}</span>
+        {(['people', 'sharers', ...(zoomLinked ? ['unmatched'] : [])] as const).map((sheet) => (
+          <a
+            key={sheet}
+            href={`/api/admin/calendar/${eventId}/export?sheet=${sheet}`}
+            download
+            className="inline-flex items-center rounded-xl px-3 text-xs font-semibold border"
+            style={{ minHeight: 40, borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }}
+          >
+            {t(`admin.hub.export.${sheet}` as TranslationKey)}
+          </a>
+        ))}
       </div>
 
       {linkBars && (
