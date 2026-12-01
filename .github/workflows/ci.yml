@@ -196,7 +196,7 @@ jobs:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
       - name: Install Playwright chromium
         if: steps.check.outputs.ready == 'true'
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/playwright-install.sh
       - name: Run authenticated Playwright project
         if: steps.check.outputs.ready == 'true'
         run: npx playwright test --project=authenticated
