@@ -14,6 +14,11 @@ export const adminContent = {
   'admin.settings.emailLog.filter.sent': { en: 'sent', bg: 'изпратени' },
   'admin.settings.emailLog.filter.failed': { en: 'failed', bg: 'неуспешни' },
   'admin.settings.emailLog.filter.pending': { en: 'pending', bg: 'чакащи' },
+  'admin.settings.emailLog.filter.bounced': { en: 'bounced', bg: 'върнати' },
+  'admin.settings.emailLog.col.delivery': { en: 'Delivery', bg: 'Доставка' },
+  'admin.settings.emailLog.delivery.delivered': { en: 'Delivered', bg: 'Доставен' },
+  'admin.settings.emailLog.delivery.bounced': { en: 'Bounced', bg: 'Върнат' },
+  'admin.settings.emailLog.delivery.trackingOff': { en: 'Delivery tracking is not receiving events, so delivery shows only for older emails.', bg: 'Проследяването на доставката не получава събития, затова доставка се вижда само за по-стари имейли.' },
   'admin.settings.emailLog.allTemplates': { en: 'All templates', bg: 'Всички шаблони' },
   'admin.settings.emailLog.empty': { en: 'No email log entries found.', bg: 'Няма намерени записи в журнала.' },
   'admin.settings.emailLog.retryError': { en: 'Retry error:', bg: 'Грешка при повторен опит:' },
@@ -37,6 +42,7 @@ export const adminContent = {
   'admin.settings.emailPanel.template.share_guest_registered': { en: 'Share Link: Guest Registered', bg: 'Връзка за споделяне: регистриран гост' },
   'admin.settings.emailPanel.template.share_guest_attended': { en: 'Share Link: Guest Joined', bg: 'Връзка за споделяне: гостът се присъедини' },
   'admin.settings.emailPanel.template.share_guest_cancelled': { en: 'Share Link: Guest Cancelled', bg: 'Връзка за споделяне: гостът се отказа' },
+  'admin.settings.emailPanel.template.admin_attention_digest': { en: 'Admins: daily Needs attention digest', bg: 'Администратори: дневен преглед „Изисква внимание“' },
 
   // -- Content: page --
   'admin.content.page.heading': { en: 'Content', bg: 'Съдържание' },
