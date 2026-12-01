@@ -16,6 +16,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Drawer } from '@/components/ui/drawer'
+import type { ReminderRecipient } from '@/lib/reminders'
 
 type Reminder = {
   id: string
@@ -23,10 +24,8 @@ type Reminder = {
   send_at: string
   sent_at: string | null
   status: string
-  registration_id: string | null
-  // email is NULL for member registrations (2608-DEV-705); the render sites
-  // already fall back to '—' via `?.email ?? '—'`.
-  guest_registrations: { name: string; email: string | null } | null
+  // Who the email goes to, from the queue row (2612-DEV-928); either may be unknown.
+  recipient: ReminderRecipient
 }
 
 import { StatusPill } from '@/components/admin/StatusPill'
@@ -88,7 +87,7 @@ function RowActions({ reminder, eventId }: { reminder: Reminder; eventId: string
   const [actionError, setActionError] = useState<string | null>(null)
   const canCancelOrReschedule = reminder.status === 'pending' || reminder.status === 'failed'
   const canResend = reminder.status === 'sent' || reminder.status === 'permanently_failed'
-  const guestName = reminder.guest_registrations?.name ?? t('admin.calendar.reminders.unnamedGuest')
+  const guestName = reminder.recipient.name ?? t('admin.calendar.reminders.unnamedGuest')
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['admin-calendar-reminders', eventId] })
   const onActionError = (e: Error) => setActionError(e.message)
@@ -275,8 +274,8 @@ export default function ReminderTable({
               <tbody className="divide-y" style={{ borderColor: 'var(--border-default)' }}>
                 {reminders.map((r) => (
                   <tr key={r.id} style={{ backgroundColor: 'var(--bg-card)' }}>
-                    <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>{r.guest_registrations?.name ?? '—'}</td>
-                    <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{r.guest_registrations?.email ?? '—'}</td>
+                    <td className="px-4 py-3" style={{ color: 'var(--text-primary)' }}>{r.recipient.name ?? '—'}</td>
+                    <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{r.recipient.email ?? '—'}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--text-secondary)' }}>{reminderLabelLong(t, r.type)}</td>
                     <td className="px-4 py-3 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
                       {new Date(r.send_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
@@ -294,10 +293,10 @@ export default function ReminderTable({
             {reminders.map((r) => (
               <div key={r.id} className="rounded-container border p-4 space-y-2" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>{r.guest_registrations?.name ?? '—'}</span>
+                  <span className="font-medium text-sm truncate" style={{ color: 'var(--text-primary)' }}>{r.recipient.name ?? '—'}</span>
                   <StatusPill status={r.status} />
                 </div>
-                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{r.guest_registrations?.email ?? '—'}</p>
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{r.recipient.email ?? '—'}</p>
                 <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-secondary)' }}>
                   <span>{reminderLabelLong(t, r.type)}</span>
                   <span className="tabular-nums">{new Date(r.send_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>

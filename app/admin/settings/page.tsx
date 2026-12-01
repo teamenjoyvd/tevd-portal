@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import { auth } from '@clerk/nextjs/server'
 import { redirect } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/service'
+import { withRecipient } from '@/lib/reminders'
 import { EmailConfig } from './components/EmailSettingsPanel'
 import { EmailTab } from './components/EmailTab'
 import { NotificationsTab } from './components/NotificationsTab'
@@ -78,9 +79,8 @@ export default async function AdminSettingsPage({
     const { data: reminders, count: remindersCount } = await sb
       .from('notification_queue')
       .select(`
-        id, type, send_at, sent_at, status, event_id,
-        calendar_events!event_id ( id, title, start_time, reminders_enabled ),
-        guest_registrations!registration_id ( name, email )
+        id, type, send_at, sent_at, status, event_id, payload,
+        calendar_events!event_id ( id, title, start_time, reminders_enabled )
       `, { count: 'exact' })
       .in('type', ['event_reminder_1h', 'event_reminder_15m'])
       .order('send_at', { ascending: false })
@@ -88,7 +88,7 @@ export default async function AdminSettingsPage({
 
     remindersData = {
       globalToggles,
-      reminders: (reminders ?? []) as RemindersTabProps['reminders'],
+      reminders: (reminders ?? []).map(withRecipient) as RemindersTabProps['reminders'],
       truncated: (remindersCount ?? 0) > REMINDERS_LIMIT,
     }
   }
