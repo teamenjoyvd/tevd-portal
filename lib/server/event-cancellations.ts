@@ -246,28 +246,7 @@ async function recipients(supabase: ServiceClient, event: DueEvent): Promise<Not
   // A free place is attendance, after tickets and roles.
   for (const n of places) add(n.kind === 'member' ? { ...n, email: memberEmail(n.email) } : n)
 
-  const { data: regs, error: regsError } = await supabase
-    .from('guest_registrations')
-    .select('profile_id, email, name, lang, profiles!guest_registrations_profile_id_fkey(contact_email)')
-    .eq('event_id', event.id)
-    .is('cancelled_at', null)
-  if (regsError) throw regsError
-  for (const r of regs ?? []) {
-    const lang: Lang = r.lang === 'bg' ? 'bg' : 'en'
-    if (r.profile_id !== null) {
-      add({
-        key: `profile:${r.profile_id}`,
-        kind: 'member',
-        email: memberEmail(r.profiles?.contact_email),
-        profileId: r.profile_id,
-        name: r.name,
-        lang,
-        variant: 'attendee',
-      })
-    } else if (r.email !== null) {
-      add({ key: emailKey(r.email), kind: 'guest', email: r.email, profileId: null, name: r.name, lang, variant: 'attendee' })
-    }
-  }
+  // 2612-DEV-934: guest_registrations is frozen; every registration is a place above.
   return [...byKey.values()]
 }
 

@@ -99,11 +99,6 @@ beforeEach(() => {
   cancelSession.mockClear()
   db = {
     calendar_events: [event()],
-    guest_registrations: [
-      { event_id: 'e1', profile_id: null, email: 'guest@example.com', name: 'Gina', lang: 'bg', cancelled_at: null },
-      { event_id: 'e1', profile_id: null, email: 'gone@example.com', name: 'Gone', lang: 'en', cancelled_at: PAST },
-      { event_id: 'e1', profile_id: 'm1', email: null, name: 'Mia', lang: 'en', cancelled_at: null, profiles: { contact_email: 'mia@example.com' } },
-    ],
     event_role_requests: [
       { event_id: 'e1', profile_id: 'r1', status: 'approved', cancelled_at: null, profiles: { first_name: 'Rob', contact_email: 'rob@example.com' } },
       { event_id: 'e1', profile_id: 'r2', status: 'denied', cancelled_at: null, profiles: { first_name: 'Den', contact_email: 'den@example.com' } },
@@ -115,8 +110,18 @@ beforeEach(() => {
     ],
     member_notifications: [],
     event_cancel_notices: [],
-    ticket_products: [],
-    ticket_passes: [],
+    // 2612-DEV-934: every registration is a free place (guest_registrations is frozen).
+    ticket_products: [{ id: 'free', kind: 'free_registration', event_id: 'e1', series_key: null, validity_days: null }],
+    ticket_passes: [
+      { id: 'g1', product_id: 'free', holder_email: 'guest@example.com', holder_name: 'Gina', holder_profile_id: null, status: 'active', expires_at: END, created_at: PAST },
+      { id: 'g2', product_id: 'free', holder_email: 'gone@example.com', holder_name: 'Gone', holder_profile_id: null, status: 'active', expires_at: END, created_at: PAST },
+      { id: 'g3', product_id: 'free', holder_email: 'mia@example.com', holder_name: 'Mia', holder_profile_id: 'm1', status: 'active', expires_at: END, created_at: PAST },
+    ],
+    ticket_admissions: [
+      { event_id: 'e1', pass_id: 'g1', cancelled_at: null },
+      { event_id: 'e1', pass_id: 'g2', cancelled_at: PAST },
+      { event_id: 'e1', pass_id: 'g3', cancelled_at: null },
+    ],
   }
 })
 
@@ -171,6 +176,7 @@ describe('finaliseCancellations', () => {
       { id: 'series', event_id: null, series_key: 'monday', validity_days: 30 },
       { id: 'single', event_id: 'e1', series_key: null, validity_days: null },
       { id: 'tuesday', event_id: null, series_key: 'tuesday', validity_days: 30 },
+      { id: 'free', kind: 'free_registration', event_id: 'e1', series_key: null, validity_days: null },
     ]
     db.ticket_passes = [
       { product_id: 'series', holder_email: 'pass@example.com', holder_name: 'Pat', status: 'active', expires_at: END, created_at: PAST },
@@ -180,6 +186,7 @@ describe('finaliseCancellations', () => {
       { product_id: 'tuesday', holder_email: 'tue@example.com', holder_name: 'Tue', status: 'active', expires_at: END, created_at: PAST },
       // Also a guest: the ticket notice is the one they get.
       { product_id: 'single', holder_email: 'Guest@Example.com', holder_name: 'Gina', status: 'active', expires_at: END, created_at: PAST },
+      { id: 'g1', product_id: 'free', holder_email: 'guest@example.com', holder_name: 'Gina', holder_profile_id: null, status: 'active', expires_at: END, created_at: PAST },
     ]
     await run()
     expect(cancelSession).toHaveBeenCalledWith(expect.objectContaining({ adminId: null }), 'e1')

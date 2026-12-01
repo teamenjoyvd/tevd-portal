@@ -93,18 +93,24 @@ UPDATE ticket_admissions SET zoom_attempts = 1 WHERE id = (SELECT pending FROM a
 UPDATE ticket_admissions SET zoom_attempts = 2 WHERE id = (SELECT failed FROM a);
 UPDATE ticket_admissions SET attended_online_at = now(), participated_minutes = 10 WHERE id = (SELECT short FROM a);
 
--- Legacy registrations: a member sign-up, a guest via the downline link, a
--- guest via the outsider's revoked link, an unattributed guest, a cancelled one.
-INSERT INTO guest_registrations (event_id, profile_id, name, status)
-  SELECT long_ev, pg_temp.pid('jt-out'), 'Out Sider', 'confirmed' FROM ev;
-INSERT INTO guest_registrations (event_id, name, email, token, expires_at, share_link_id, status, attended_at)
-  SELECT long_ev, 'Legacy Clicked', 'lc@example.com', 'jt-t1', now() + interval '1 day', pg_temp.link('jt-down-link'), 'confirmed', now() FROM ev;
-INSERT INTO guest_registrations (event_id, name, email, token, expires_at, share_link_id, status)
-  SELECT long_ev, 'Legacy Revoked', 'lr@example.com', 'jt-t2', now() + interval '1 day', pg_temp.link('jt-out-link'), 'pending' FROM ev;
+-- 2612-DEV-934: what used to be legacy registrations is now admissions: a
+-- member's own sign-up, a guest via the downline link who pressed Join, a
+-- guest via the outsider's (revoked) link, and an unattributed guest with no
+-- email logged. A cancelled one is the Revoked admission above.
+CREATE TEMP TABLE b AS SELECT
+  pg_temp.adm(long_ev, 'Out Sider', p_holder => pg_temp.pid('jt-out')) AS outsider,
+  pg_temp.adm(long_ev, 'Down Guest', p_link => pg_temp.link('jt-down-link')) AS down_guest,
+  pg_temp.adm(long_ev, 'Out Guest', p_link => pg_temp.link('jt-out-link')) AS out_guest,
+  pg_temp.adm(long_ev, 'Direct') AS direct
+FROM ev;
+UPDATE ticket_admissions SET join_clicked_at = now() WHERE id = (SELECT down_guest FROM b);
+
+-- A row left in the frozen table from before 2612-DEV-934 (written past the
+-- freeze, as only a migration-era row could be) is no longer read.
+ALTER TABLE guest_registrations DISABLE TRIGGER trg_00_guest_registrations_frozen;
 INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
-  SELECT long_ev, 'Legacy Direct', 'ld@example.com', 'jt-t3', now() + interval '1 day', 'pending' FROM ev;
-INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status, cancelled_at)
-  SELECT long_ev, 'Legacy Cancelled', 'lx@example.com', 'jt-t4', now() + interval '1 day', 'confirmed', now() FROM ev;
+  SELECT long_ev, 'Legacy Left', 'll@example.com', 'jt-t1', now() + interval '1 day', 'confirmed' FROM ev;
+ALTER TABLE guest_registrations ENABLE TRIGGER trg_00_guest_registrations_frozen;
 
 CREATE TEMP TABLE j_admin AS SELECT * FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-admin'));
 CREATE FUNCTION pg_temp.row_of(p_name text) RETURNS text LANGUAGE sql AS $$
@@ -127,13 +133,14 @@ SELECT pg_temp.ok('revoked admission: cancelled', pg_temp.row_of('Revoked') = 'r
 SELECT pg_temp.ok('void pass: cancelled', pg_temp.row_of('Voided') = 'registered/cancelled');
 SELECT pg_temp.ok('waiting for Zoom: zoom_pending', pg_temp.row_of('Pending') = 'registered/zoom_pending');
 SELECT pg_temp.ok('Zoom out of tries: zoom_failed', pg_temp.row_of('Failed') = 'registered/zoom_failed');
-SELECT pg_temp.ok('legacy attended_at counts as clicked', pg_temp.row_of('Legacy Clicked') = 'clicked/-');
-SELECT pg_temp.ok('legacy pending on a revoked link: revoked', pg_temp.row_of('Legacy Revoked') = 'registered/revoked');
-SELECT pg_temp.ok('legacy cancelled: cancelled', pg_temp.row_of('Legacy Cancelled') = 'registered/cancelled');
-SELECT pg_temp.ok('legacy with no email logged: no exit', pg_temp.row_of('Legacy Direct') = 'registered/-');
+SELECT pg_temp.ok('a credited guest who pressed Join: clicked', pg_temp.row_of('Down Guest') = 'clicked/-');
+SELECT pg_temp.ok('a place via a link revoked later keeps its stage', pg_temp.row_of('Out Guest') = 'registered/-');
+SELECT pg_temp.ok('no email logged: no exit', pg_temp.row_of('Direct') = 'registered/-');
+SELECT pg_temp.ok('a member''s own sign-up: registered', pg_temp.row_of('Out Sider') = 'registered/-');
 -- Sources and credit
-SELECT pg_temp.ok('admin sees both tables', (SELECT count(DISTINCT source) FROM j_admin) = 2);
-SELECT pg_temp.ok('admin sees every row', (SELECT count(*) FROM j_admin) = 19);
+SELECT pg_temp.ok('every row is an admission', (SELECT array_agg(DISTINCT source) FROM j_admin) = ARRAY['admission']);
+SELECT pg_temp.ok('the frozen table is not read', NOT EXISTS (SELECT 1 FROM j_admin WHERE name = 'Legacy Left'));
+SELECT pg_temp.ok('admin sees every row', (SELECT count(*) FROM j_admin) = 18);
 SELECT pg_temp.ok('sharer named on credited admission',
   (SELECT sharer_name FROM j_admin WHERE name = 'Clicked') = 'Down Line');
 SELECT pg_temp.ok('admin sees member email', (SELECT email FROM j_admin WHERE name = 'Holder') IS NOT NULL);
@@ -141,25 +148,38 @@ SELECT pg_temp.ok('admin sees member email', (SELECT email FROM j_admin WHERE na
 -- Tiering
 SELECT pg_temp.ok('core sees its downline: holder, credited admission, credited guest',
   (SELECT array_agg(name ORDER BY name) FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-core')))
-  = ARRAY['Clicked', 'Holder', 'Legacy Clicked']);
+  = ARRAY['Clicked', 'Down Guest', 'Holder']);
 SELECT pg_temp.ok('core does not see a member email',
   (SELECT email FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-core')) WHERE name = 'Holder') IS NULL);
 SELECT pg_temp.ok('core sees its guest''s email',
   (SELECT email FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-core')) WHERE name = 'Clicked') IS NOT NULL);
 SELECT pg_temp.ok('member sees own sign-up and own guests only',
   (SELECT array_agg(name ORDER BY name) FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-out')))
-  = ARRAY['Legacy Revoked', 'Out Sider']);
+  = ARRAY['Out Guest', 'Out Sider']);
 SELECT pg_temp.ok('guest sees nothing',
   NOT EXISTS (SELECT 1 FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-guest'))));
 
 -- journey_rows (2611-DEV-903): the unfiltered core, same stages, no masking.
 SELECT pg_temp.ok('journey_rows returns every row',
-  (SELECT count(*) FROM journey_rows((SELECT long_ev FROM ev))) = 19);
+  (SELECT count(*) FROM journey_rows((SELECT long_ev FROM ev))) = 18);
 SELECT pg_temp.ok('journey_rows agrees with event_journey on stage and exit',
   NOT EXISTS (SELECT j.id FROM journey_rows((SELECT long_ev FROM ev)) j JOIN j_admin a USING (id)
               WHERE j.stage IS DISTINCT FROM a.stage OR j.exit IS DISTINCT FROM a.exit));
 SELECT pg_temp.ok('journey_rows does not mask a member email',
   (SELECT email FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = 'Holder') IS NOT NULL);
+
+-- The freeze: inserts and updates are refused, deletes still work.
+CREATE FUNCTION pg_temp.state(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN EXECUTE p_sql; RETURN 'none'; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE; END $$;
+SELECT pg_temp.ok('the frozen table refuses an insert',
+  pg_temp.state(format($q$INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
+    VALUES (%L, 'New', 'new@example.com', 'jt-t2', now() + interval '1 day', 'confirmed')$q$, (SELECT long_ev FROM ev))) = 'GR934');
+SELECT pg_temp.ok('the frozen table refuses an update',
+  pg_temp.state($q$UPDATE guest_registrations SET status = 'pending' WHERE token = 'jt-t1'$q$) = 'GR934');
+SELECT pg_temp.ok('the frozen table still allows a delete',
+  pg_temp.state($q$DELETE FROM guest_registrations WHERE token = 'jt-t1'$q$) = 'none');
+-- A separate statement: one snapshot would not see the delete.
+SELECT pg_temp.ok('and the row is gone', NOT EXISTS (SELECT 1 FROM guest_registrations WHERE token = 'jt-t1'));
 
 -- Guard
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);

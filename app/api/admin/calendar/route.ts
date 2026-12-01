@@ -46,7 +46,7 @@ export async function GET(req: Request): Promise<Response> {
   // guest_registration_count per event drives the "N registered guests will be
   // notified" confirm-dialog copy in AdminCalendarClient. It is the length of
   // the very list the event-change and cancellation emails go to (2612-DEV-928):
-  // guest registrations and guest ticket admissions with an address. Members
+  // guests holding a live ticket admission, with an address. Members
   // are not mailed there (2608-DEV-707), so they are not counted.
   const countByEventId = new Map<string, number>()
   try {

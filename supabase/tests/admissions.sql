@@ -52,14 +52,18 @@ SELECT pg_temp.ok('the free product was created for the event, once',
 SELECT pg_temp.ok('the journey shows it as registered',
   stage = 'registered' AND exit IS NULL) FROM journey_rows((SELECT room FROM ev)) WHERE name = 'Ann';
 
--- One seat count across both tables: a legacy guest takes the second seat.
+-- One seat count across both tables: a row left from before the freeze
+-- (2612-DEV-934; written past the trigger, as only such a row could be) still
+-- takes the second seat.
+ALTER TABLE guest_registrations DISABLE TRIGGER trg_00_guest_registrations_frozen;
 INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
   SELECT room, 'Legacy', 'legacy@example.com', 'ad-t1', now() + interval '3 days', 'confirmed' FROM ev;
+ALTER TABLE guest_registrations ENABLE TRIGGER trg_00_guest_registrations_frozen;
 SELECT pg_temp.ok('a third in-person admission is refused: full counts both tables',
   pg_temp.state(format('SELECT pg_temp.reg(%L, %L, %L)', (SELECT room FROM ev), 'Bob', 'in_person')) = 'TK008');
-SELECT pg_temp.ok('and a third legacy guest is refused too',
+SELECT pg_temp.ok('and no seat can be taken through the old table: it is frozen',
   pg_temp.state(format($q$INSERT INTO guest_registrations (event_id, name, email, token, expires_at, status)
-    VALUES (%L, 'Late', 'late@example.com', 'ad-t2', now() + interval '3 days', 'confirmed')$q$, (SELECT room FROM ev))) = 'P0718');
+    VALUES (%L, 'Late', 'late@example.com', 'ad-t2', now() + interval '3 days', 'confirmed')$q$, (SELECT room FROM ev))) = 'GR934');
 
 -- Role holders take no seat, even on a full event.
 CREATE TEMP TABLE r2 AS SELECT pg_temp.reg((SELECT room FROM ev), 'Host', 'in_person', 'role', pg_temp.pid('ad-host')) AS r;
