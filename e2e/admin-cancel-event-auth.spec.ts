@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 import { signInAndGoto } from './auth-helpers'
 import { isSafeSupabaseTarget } from '../scripts/lib/safe-supabase-target'
+import { clearEventTickets, seedFreePlace } from './ticket-fixtures'
 
 /**
  * 2611-DEV-827: the admin calendar's one cancel action, at 390px. The dialog
@@ -29,7 +30,7 @@ test.beforeAll(() => {
 
 test.afterAll(async () => {
   if (!sb || created.length === 0) return
-  await sb.from('guest_registrations').delete().in('event_id', created)
+  await clearEventTickets(sb, created)
   await sb.from('calendar_events').delete().in('id', created)
 })
 
@@ -80,15 +81,8 @@ test.describe('admin cancel event @auth', () => {
     test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
     const title = `E2E Guest ${RUN}`
     const id = await seedEvent(title)
-    const guest = await sb!.from('guest_registrations').insert({
-      event_id: id,
-      name: 'E2E Guest',
-      email: `e2e-cancel-${RUN}@example.com`,
-      token: randomUUID(),
-      expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-      status: 'confirmed',
-    })
-    if (guest.error) throw new Error(`seed guest: ${guest.error.message}`)
+    // 2612-DEV-934: a guest is a free place.
+    const guest = await seedFreePlace(sb!, { eventId: id, name: 'E2E Guest', email: `e2e-cancel-${RUN}@example.com`, mode: 'in_person' })
 
     const dialog = await openDelete(page, title)
     await expect(dialog).toContainText('this event will be cancelled, not deleted. 1 attendee(s), 0 role holder(s) and 0 ticket holder(s) will be told.')
@@ -98,7 +92,7 @@ test.describe('admin cancel event @auth', () => {
     const event = async () => (await sb!.from('calendar_events').select('cancelled_at, cancelled_source').eq('id', id).single()).data
     await expect.poll(async () => (await event())?.cancelled_source).toBe('admin')
     // A guest is never deleted along with the event.
-    expect((await sb!.from('guest_registrations').select('id').eq('event_id', id)).data).toHaveLength(1)
+    expect((await sb!.from('ticket_admissions').select('id').eq('id', guest.admissionId)).data).toHaveLength(1)
 
     await expect(page.getByText('Cancelled', { exact: true }).first()).toBeVisible()
     await page.getByRole('button', { name: 'Restore' }).click()
