@@ -5,7 +5,7 @@ import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/apiClient'
-import { formatDateTime, toSofiaLocalInput } from '@/lib/format'
+import { formatCurrency, formatDateTime, toSofiaLocalInput } from '@/lib/format'
 import { Drawer } from '@/components/ui/drawer'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { TranslationKey } from '@/lib/i18n/translations'
@@ -369,6 +369,18 @@ export default function AdminCalendarClient() {
                       {t('admin.calendar.badge.google')}
                     </span>
                   )}
+                  {ev.source === 'zoom' && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-control"
+                      style={{ backgroundColor: 'var(--status-info-bg)', color: 'var(--link)' }}>
+                      {t('admin.calendar.badge.zoom')}
+                    </span>
+                  )}
+                  {ev.ticket_price_cents != null && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-control"
+                      style={{ backgroundColor: 'var(--status-success-bg)', color: 'var(--status-success-fg)' }}>
+                      {formatCurrency(ev.ticket_price_cents / 100)}
+                    </span>
+                  )}
                   {ev.meeting_url && (
                     <a href={ev.meeting_url} target="_blank" rel="noopener noreferrer"
                       className="text-[10px] px-2 py-0.5 rounded-control hover:opacity-70 transition-opacity"
@@ -395,6 +407,10 @@ export default function AdminCalendarClient() {
                 </p>
               </div>
               <div className="flex items-center gap-3 flex-shrink-0">
+                <Link href={`/admin/calendar/${ev.id}`}
+                  className="text-xs hover:opacity-70 transition-opacity" style={{ color: 'var(--link)' }}>
+                  {t('admin.hub.open')}
+                </Link>
                 <button onClick={() => openEdit(ev)}
                   className="text-xs hover:opacity-70 transition-opacity" style={{ color: 'var(--text-secondary)' }}>
                   {t('admin.calendar.btn.edit')}
