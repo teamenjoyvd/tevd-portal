@@ -107,6 +107,11 @@ const tree = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/tree-
 const treePassed = (tree.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`tree_nodes policies SQL (${treePassed} checks)`, tree.code === 0 && treePassed > 0, tree.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-984: Monday meetings from Google or Zoom get only the Speaker role.
+const monday = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/monday-roles.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const mondayPassed = (monday.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`Monday roles SQL (${mondayPassed} checks)`, monday.code === 0 && mondayPassed > 0, monday.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
 async function race(a, b) {
