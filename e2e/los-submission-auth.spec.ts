@@ -65,6 +65,11 @@ test.describe('CORE LOS submission flow', () => {
   let sb: SupabaseClient
   let coreProfileId: string
   let seniorProfileId: string
+  // 2612-DEV-986: the CORE user is the shared e2e:seed-clerk fixture. This file
+  // gives it a throwaway ABO and the import re-roots its tree node, which left
+  // event-registrations-auth's CORE with no downline on every later run against
+  // the same database. Its ABO and node are put back afterwards.
+  let coreBefore: { abo: string | null; hadNode: boolean } | null = null
 
   test.beforeAll(async () => {
     sb = svc()
@@ -73,6 +78,12 @@ test.describe('CORE LOS submission flow', () => {
     // Clerk users + profiles (CORE with abo, senior CORE with abo).
     const coreUser = await ensureUser(clerkClient, CORE_EMAIL, 'core')
     const seniorUser = await ensureUser(clerkClient, SENIOR_EMAIL, 'core')
+
+    const { data: existing } = await sb.from('profiles').select('id, abo_number').eq('clerk_id', coreUser.id).maybeSingle()
+    if (existing !== null && existing.abo_number !== CORE) {
+      const { data: node } = await sb.from('tree_nodes').select('id').eq('profile_id', existing.id).maybeSingle()
+      coreBefore = { abo: existing.abo_number, hadNode: node !== null }
+    }
 
     for (const [user, abo, email] of [[coreUser, CORE, CORE_EMAIL], [seniorUser, SENIOR, SENIOR_EMAIL]] as const) {
       await sb.from('profiles').upsert({
@@ -98,6 +109,15 @@ test.describe('CORE LOS submission flow', () => {
     await cleanupSubmissions()
     await sb.from('los_members').delete().in('abo_number', TEST_ABOS)
     await sb.rpc('rebuild_tree_paths')
+    if (coreBefore !== null) {
+      const { error } = await sb.from('profiles').update({ abo_number: coreBefore.abo }).eq('id', coreProfileId)
+      if (error) throw new Error(`restore CORE abo_number: ${error.message}`)
+      if (coreBefore.hadNode && coreBefore.abo !== null) {
+        // Back at the root under its own ABO, as e2e:seed-clerk plants it.
+        const { error: nodeError } = await sb.rpc('upsert_tree_node', { p_profile_id: coreProfileId, p_abo_number: coreBefore.abo, p_sponsor_abo_number: null })
+        if (nodeError) throw new Error(`restore CORE tree node: ${nodeError.message}`)
+      }
+    }
   })
 
   async function cleanupSubmissions() {
