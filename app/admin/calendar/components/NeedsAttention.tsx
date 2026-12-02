@@ -8,7 +8,9 @@ import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { EventAttention, ZoomItem } from '@/lib/server/event-attention'
 import type { TranslationKey } from '@/lib/i18n'
 
-export const ATTENTION_KEY = ['admin-calendar-attention']
+// Under 'admin-calendar' (2612-DEV-988): every change that refreshes the event
+// list (import, create, edit, delete, restore, sync) refreshes this list too.
+export const ATTENTION_KEY = ['admin-calendar', 'attention']
 const KEY = ATTENTION_KEY
 const REASON_KEYS = {
   type: 'admin.zoom.discovery.reason.type',
