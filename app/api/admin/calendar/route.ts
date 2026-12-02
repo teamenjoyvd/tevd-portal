@@ -55,9 +55,25 @@ export async function GET(req: Request): Promise<Response> {
   } catch (err) {
     console.error('Failed to count event recipients, defaulting to 0:', err)
   }
+  // 2612-DEV-990: the row shows what a ticket costs (free places are not a price).
+  const priceByEventId = new Map<string, number>()
+  if ((data ?? []).length > 0) {
+    const { data: products, error: productError } = await supabase
+      .from('ticket_products')
+      .select('event_id, price_cents')
+      .in('event_id', (data ?? []).map(ev => ev.id))
+      .gt('price_cents', 0)
+    if (productError) console.error('Failed to read ticket prices:', productError.code)
+    for (const p of products ?? []) {
+      if (p.event_id === null) continue
+      const known = priceByEventId.get(p.event_id)
+      if (known === undefined || p.price_cents < known) priceByEventId.set(p.event_id, p.price_cents)
+    }
+  }
   const withCounts = (data ?? []).map(ev => ({
     ...ev,
     guest_registration_count: countByEventId.get(ev.id) ?? 0,
+    ticket_price_cents: priceByEventId.get(ev.id) ?? null,
   }))
 
   return Response.json(withCounts)

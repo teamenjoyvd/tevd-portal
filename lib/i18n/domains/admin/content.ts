@@ -184,6 +184,7 @@ export const adminContent = {
   'admin.calendar.noMatches': { en: 'No events match the current filters.', bg: 'Няма събития, отговарящи на текущите филтри.' },
   'admin.calendar.searchPlaceholder': { en: 'Search events…', bg: 'Търсене на събития…' },
   'admin.calendar.badge.google': { en: 'Google', bg: 'Google' },
+  'admin.calendar.badge.zoom': { en: 'Zoom', bg: 'Zoom' },
   'admin.calendar.badge.guestReg': { en: 'guest reg', bg: 'гост рег.' },
   'admin.calendar.btn.edit': { en: 'Edit', bg: 'Редактирай' },
   'admin.calendar.btn.delete': { en: 'Delete', bg: 'Изтрий' },
