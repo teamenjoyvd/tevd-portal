@@ -194,11 +194,19 @@ function fakeDb(tables: Record<string, Row[]>) {
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), query),
       in: (c: string, list: unknown[]) => (filters.push((r) => list.includes(r[c])), query),
       update: (p: Record<string, unknown>) => ((patch = p), query),
-      insert: async (list: Record<string, unknown>[]) => {
+      insert: async (input: Record<string, unknown> | Record<string, unknown>[]) => {
+        const list = Array.isArray(input) ? input : [input]
+        // ticket_products' partial unique indexes (migration 20261124000000).
+        const clash = (r: Record<string, unknown>) =>
+          name === 'ticket_products' &&
+          rows.some((x) => x.kind === r.kind && ((r.event_id != null && x.event_id === r.event_id) || (r.series_key != null && x.series_key === r.series_key)))
+        if (list.some(clash)) return { error: { code: '23505', message: 'duplicate key' } }
         rows.push(...list.map((r) => ({ ...r, id: `${name}${n++}` })))
         return { error: null }
       },
       upsert: async (list: Record<string, unknown>[], opts: { onConflict: string }) => {
+        // 2612-DEV-982: ON CONFLICT cannot name a partial unique index, as on the real database.
+        if (name === 'ticket_products') return { error: { code: '42P10', message: 'no unique or exclusion constraint matching the ON CONFLICT specification' } }
         const key = opts.onConflict.split(',')
         for (const r of list) {
           if (!rows.some((x) => key.every((k) => x[k] === r[k]))) {
