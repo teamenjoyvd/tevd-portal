@@ -237,11 +237,9 @@ async function ensureDefaultProduct(supabase: ServiceClient, config: SeriesConfi
     const { data, error } = await supabase.from('ticket_products').select('id').eq('series_key', config.seriesKey).limit(1)
     if (error) throw error
     if (data.length > 0) return
-    const { error: insertError } = await supabase.from('ticket_products').upsert(
-      [{ kind: 'single', series_key: config.seriesKey, price_cents: DEFAULT_PRICE_CENTS, entries: 1, validity_days: DEFAULT_SERIES_VALIDITY_DAYS }],
-      { onConflict: 'series_key,kind', ignoreDuplicates: true },
-    )
-    if (insertError) throw insertError
+    await insertProduct(supabase, {
+      kind: 'single', series_key: config.seriesKey, price_cents: DEFAULT_PRICE_CENTS, entries: 1, validity_days: DEFAULT_SERIES_VALIDITY_DAYS,
+    })
     return
   }
 
@@ -256,11 +254,21 @@ async function ensureDefaultProduct(supabase: ServiceClient, config: SeriesConfi
   const has = new Set(priced.map((p) => p.event_id))
   const missing = events.filter((e) => !has.has(e.id))
   if (missing.length === 0) return
-  const { error: insertError } = await supabase.from('ticket_products').upsert(
-    missing.map((e) => ({ kind: 'single', event_id: e.id, price_cents: DEFAULT_PRICE_CENTS, entries: 1 })),
-    { onConflict: 'event_id,kind', ignoreDuplicates: true },
-  )
-  if (insertError) throw insertError
+  for (const e of missing) {
+    await insertProduct(supabase, { kind: 'single', event_id: e.id, price_cents: DEFAULT_PRICE_CENTS, entries: 1 })
+  }
+}
+
+/**
+ * 2612-DEV-982: a plain insert, not an upsert. The unique indexes on
+ * ticket_products are partial (WHERE event_id / series_key IS NOT NULL), and
+ * PostgREST's ON CONFLICT cannot name a partial index, so the upsert was
+ * refused (42P10) and no webinar could be linked. A unique violation means a
+ * concurrent import made the product already, which is what we wanted.
+ */
+async function insertProduct(supabase: ServiceClient, row: Database['public']['Tables']['ticket_products']['Insert']) {
+  const { error } = await supabase.from('ticket_products').insert(row)
+  if (error && error.code !== '23505') throw error
 }
 
 const LOW_SESSIONS = 3
