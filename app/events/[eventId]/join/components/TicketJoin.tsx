@@ -16,6 +16,9 @@ type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlo
 
 const linkClass = 'block text-sm font-semibold underline'
 const text = { color: 'var(--text-primary)' }
+// The primary button of TicketJoinCard, kept here: a server component cannot read a client module's constants.
+const buyButtonClass = 'block w-full text-center px-6 py-3 rounded-xl text-sm font-semibold text-on-accent hover:opacity-90 transition-opacity'
+const buyButtonStyle = { backgroundColor: 'var(--brand-crimson)', minHeight: 44 }
 
 /** The join page of a ticketed event. */
 export async function TicketJoin({ supabase, flow, admissionId, lang, share, switched = false }: Props) {
@@ -36,6 +39,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
   const places = [...(linked === null ? [] : [linked]), ...held, ...own].filter(
     (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
   )
+  const buyFirst = flow.selling && places.length === 0 && seats.length === 0
   const blocked = event.cancelled ? t('tickets.err.cancelled', lang) : opens === 'over' ? t('tickets.code.over', lang) : null
 
   return (
@@ -67,8 +71,15 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
             <Link href={`/events/${event.id}/register${shareQuery(share)}`} className={linkClass} style={text}>{t('tickets.register.submit', lang)}</Link>
           )}
           {flow.kind === 'closed' && <p className="text-sm" style={text}>{t('tickets.code.notOpen', lang)}</p>}
+          {/* 2612-DEV-992: nothing held on this device: buying comes first, the code second. */}
+          {buyFirst && (
+            <Link href={`/events/${event.id}/buy${shareQuery(share)}`} className={buyButtonClass} style={buyButtonStyle}>
+              {t('tickets.code.buy', lang)}
+            </Link>
+          )}
           {flow.kind === 'code' && (
             <div>
+              {buyFirst && <p className="text-sm font-semibold mb-3" style={text}>{t('tickets.code.haveTicket', lang)}</p>}
               {opens === 'before' ? (
                 <p className="text-sm" style={text}>
                   {t('tickets.code.opens', lang).replace('{{time}}', formatDateTime(windowOpens(event.start_time)))}
@@ -84,7 +95,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
               <LostCodeForm lang={lang} />
             </div>
           )}
-          {flow.selling && (
+          {flow.selling && !buyFirst && (
             <Link href={`/events/${event.id}/buy${shareQuery(share)}`} className={linkClass} style={text}>{t('tickets.code.buy', lang)}</Link>
           )}
         </div>

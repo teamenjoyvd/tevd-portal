@@ -193,6 +193,8 @@ export const tickets = {
   'tickets.code.opens': { en: 'Online joining opens on {{time}}.', bg: 'Онлайн включването се отваря на {{time}}.' },
   'tickets.code.over': { en: 'This event is over.', bg: 'Това събитие приключи.' },
   'tickets.code.buy': { en: 'Buy a ticket', bg: 'Купи билет' },
+  'tickets.code.haveTicket': { en: 'Already have a ticket?', bg: 'Вече имате билет?' },
+  'tickets.buy.haveTicket': { en: 'Already have a ticket? Enter its code', bg: 'Вече имате билет? Въведете кода му' },
   'tickets.code.notOpen': { en: 'Registration is not open yet.', bg: 'Регистрацията още не е отворена.' },
   'tickets.lost.title': { en: 'Lost your code?', bg: 'Загубихте кода си?' },
   'tickets.lost.send': { en: 'Send my ticket', bg: 'Изпрати билета ми' },

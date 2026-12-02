@@ -29,8 +29,10 @@ async function loadMember(supabase: Props['supabase']) {
 /** The register page of a ticketed event. */
 export async function TicketRegister({ supabase, flow, lang, share }: Props) {
   const { event } = flow
-  // A paid event: the share link rides along to the buy page (ADR-022).
-  if (flow.kind === 'code') redirect(`/events/${event.id}/join${shareQuery(share)}`)
+  // A paid event: the share link rides along (ADR-022). While tickets are on
+  // sale someone opening the link is offered one first (2612-DEV-992); the buy
+  // page links on to code entry for those who already have a ticket.
+  if (flow.kind === 'code') redirect(`/events/${event.id}/${flow.selling ? 'buy' : 'join'}${shareQuery(share)}`)
 
   const blocked =
     event.cancelled ? 'tickets.err.cancelled'

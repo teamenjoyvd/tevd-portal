@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { currentUser } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -6,6 +7,7 @@ import { getSale, isDoorOpen, isRoomFull } from '@/lib/server/tickets/sales'
 import { formatDateTime } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
+import { shareQuery } from '@/lib/server/tickets/share'
 import { BuyForm } from './components/BuyForm'
 import { BuyShell } from './components/BuyShell'
 
@@ -55,6 +57,13 @@ export default async function BuyPage({ params, searchParams }: Props) {
           publishableKey={publishableKey}
           share={share ?? null}
         />
+      )}
+      {/* 2612-DEV-992: the register link lands here; someone already holding a ticket goes on to its code. */}
+      {!door && (
+        <Link href={`/events/${event.id}/join${shareQuery(share ?? null)}`} className="block mt-5 text-sm font-semibold underline"
+          style={{ color: 'var(--text-primary)' }}>
+          {t('tickets.buy.haveTicket', lang)}
+        </Link>
       )}
     </BuyShell>
   )
