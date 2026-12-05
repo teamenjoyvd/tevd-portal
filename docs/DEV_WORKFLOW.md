@@ -9,7 +9,7 @@ The single source for the dev process: local loop → verification → PR → pr
 | `npm run dev` | Dev server with HMR at <http://localhost:3400> |
 | `npm run verify` | Local mirror of CI: lint → check-types → test → build, visible output |
 | `npm run verify:ci` | Every required CI check, run before marking a PR ready: the pre-push checks, then the build with CI's placeholder env (never your hosted credentials) and, when `supabase/` changed and Docker runs, the migration replay. Prints a PASS / FAIL / NOT RUN summary (`scripts/local-gate.js`) |
-| `npm run pr` | Ship a committed branch: overlap check → `verify:ci` → push → PR opened ready for review → auto-merge (squash) on green. `-- --watch` follows the checks; `-- --no-merge` skips auto-merge; `-- --body-file <path>` sets the PR body. Only an open PR counts as the branch's PR (`scripts/pr.js`) |
+| `npm run pr` | Ship a committed branch: overlap check → `verify:ci` → a draft PR marked ready → push → PR opened ready for review → wait (up to 5 min) for a CI run whose jobs actually run on the head → auto-merge (squash) on green. `-- --watch` follows the checks; `-- --no-merge` skips auto-merge; `-- --body-file <path>` sets the PR body. Only an open PR counts as the branch's PR (`scripts/pr.js`) |
 | `npm run check:env` | Validates env vars against `.env.example`'s required list; classifies the Supabase target as LOCAL/DEV/PROD/unrecognised **twice** — once for the dev/seed path (`next dev`, `seed-*.js`, Playwright) and once for production mode (`next build`, `next start`), which skip `.env.development.local` and can land on a different project |
 | `npm run test:mobile` | Playwright smoke at 390×844 against the local dev server |
 | `npm run test:e2e` | Full Playwright smoke (all projects) |
@@ -169,7 +169,7 @@ Nothing in this flow waits on a person. Every step is a check a script or workfl
 2. Branch `dev/[YYMM]-DEV-[GH#]` off `origin/main`, without tracking it (`git branch --unset-upstream`). **Never push to `main` directly.**
 3. Check for overlap before cutting the branch: open PRs, remote `dev/*` branches and worktrees (see [AGENTS.md](../AGENTS.md#pr-flow) "PR flow"). `npm run pr` repeats the open-PR part before it pushes.
 4. Commit prefix and PR title: `[YYMM]-DEV-[GH#] description`.
-5. `npm run pr` → overlap check, `verify:ci`, push, PR opened ready for review with `Closes #N`, auto-merge (squash) on. Then automatically:
+5. `npm run pr` → overlap check, `verify:ci`, a draft PR marked ready *before* the push, push, PR opened ready for review with `Closes #N`, then auto-merge (squash) on once a CI run on the head is running real jobs. CI skips every job on a draft and a skip passes a required check, so a draft-time run must never be what auto-merge sees (#809). Then automatically:
    - **GitHub Actions** run every job in [ci.yml](../.github/workflows/ci.yml), `migrations-check.yml` and `attribution.yml` on each push.
    - **Vercel** builds the preview (~2 min) and comments the URL; **preview-smoke** then runs the 390px smoke against it (navigation over the public routes plus `e2e/library-guide.spec.ts`, which needs `npm run seed:smoke-guide` seeded once in DEV and skips with a pointer when it is absent).
    - **CodeRabbit**, when it reviews, is advisory; fixes go in one batched push (see [AGENTS.md](../AGENTS.md#pr-flow)).
