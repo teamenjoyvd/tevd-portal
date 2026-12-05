@@ -5,8 +5,10 @@
  * One command from a committed branch to an auto-merging PR (2611-DEV-805).
  * Order and rules: AGENTS.md "PR flow".
  *
- *   npm run pr               overlap check, full local gate, push, open the PR
- *                            ready for review, turn on auto-merge (squash)
+ *   npm run pr               overlap check, full local gate, mark a draft PR
+ *                            ready, push, open the PR ready for review, wait
+ *                            for a CI run with real jobs on the head, turn on
+ *                            auto-merge (squash) (2611-DEV-809)
  *   npm run pr -- --watch    the same, then follow the PR's checks until done
  *   npm run pr -- --no-merge the same, without turning on auto-merge
  *   npm run pr -- --body-file <path>
@@ -85,6 +87,68 @@ function issueFromBranch(branch) {
   return m ? { id: m[1], number: m[2] } : null;
 }
 
+/**
+ * A draft PR is marked ready BEFORE the push (2611-DEV-809). ci.yml skips every
+ * job while `pull_request.draft` is true and a skip reports success, so a push
+ * made while the PR was still a draft gave the new head all-skipped checks,
+ * and the auto-merge that followed merged on them (PR #804). Ready first, every
+ * event for the new head (synchronize, ready_for_review) carries draft: false.
+ */
+function readyThenPush(branch, pr, runFn) {
+  if (pr && pr.isDraft) {
+    step(`Mark PR #${pr.number} ready for review`);
+    if (!runFn("gh", ["pr", "ready", String(pr.number)]).ok) return { ok: false, error: "could not mark the PR ready." };
+  }
+  step(`Push ${branch}`);
+  // The pre-push hook would re-run the fast half of the gate that just passed.
+  if (!runFn("git", ["push", "--no-verify", "-u", "origin", `HEAD:refs/heads/${branch}`]).ok) {
+    return { ok: false, error: "git push failed." };
+  }
+  return { ok: true };
+}
+
+/**
+ * True when a CI run's jobs actually run: at least one job is not skipped.
+ * Every ci.yml job carries `if: draft != true`, so a run whose event saw a
+ * draft has only skipped jobs, and those count as passing required checks.
+ */
+function isRealCiRun(jobs) {
+  return (jobs || []).some((j) => !(j.status === "completed" && j.conclusion === "skipped"));
+}
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Auto-merge goes on only once a CI run on `sha` is running real jobs
+ * (2611-DEV-809). Until then the head may carry only all-skipped checks from a
+ * draft-time run (a draft whose head was pushed earlier, so the push here sent
+ * nothing new), and GitHub would merge on them before the ready_for_review run
+ * replaces them. A real run's jobs are created together, so once one exists
+ * the skipped results are superseded.
+ */
+function waitForRealCi(sha, { run: runFn, sleep = sleepSync, now = Date.now, timeoutMs = 5 * 60_000, pollMs = 10_000 } = {}) {
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    const runs = runFn(
+      "gh",
+      ["api", `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}`, "--jq", "[.workflow_runs[].id]"],
+      { quiet: true },
+    );
+    if (runs.ok) {
+      for (const id of JSON.parse(runs.stdout || "[]")) {
+        const jobs = runFn("gh", ["api", `repos/{owner}/{repo}/actions/runs/${id}/jobs`, "--jq", "[.jobs[] | {status, conclusion}]"], {
+          quiet: true,
+        });
+        if (jobs.ok && isRealCiRun(JSON.parse(jobs.stdout || "[]"))) return { ok: true, runId: id };
+      }
+    }
+    if (now() >= deadline) {
+      return { ok: false, error: `no CI run with real jobs on ${sha.slice(0, 7)} after ${Math.round(timeoutMs / 60_000)} min.` };
+    }
+    sleep(pollMs);
+  }
+}
+
 function main() {
   let parsed;
   try {
@@ -141,18 +205,17 @@ function main() {
   step("Local gate (verify:ci)");
   if (!run(process.execPath, ["scripts/local-gate.js", "ci"]).ok) die("local gate failed; nothing was pushed.");
 
-  step(`Push ${branch}`);
-  // The pre-push hook would re-run the fast half of the gate that just passed.
-  if (!run("git", ["push", "--no-verify", "-u", "origin", `HEAD:refs/heads/${branch}`]).ok) die("git push failed.");
-
-  step("Pull request");
   const existing = run("gh", openPrArgs(branch), { quiet: true });
   if (!existing.ok) die(`gh pr list failed: ${existing.stderr}`);
   const pr = JSON.parse(existing.stdout || "[]")[0];
+
+  const pushed = readyThenPush(branch, pr, run);
+  if (!pushed.ok) die(pushed.error);
+
+  step("Pull request");
   let url;
   if (pr) {
     url = pr.url;
-    if (pr.isDraft && !run("gh", ["pr", "ready", String(pr.number)]).ok) die("could not mark the PR ready.");
     if (bodyFile !== null && !run("gh", ["pr", "edit", String(pr.number), "--body-file", bodyFile], { quiet: true }).ok) {
       die("could not update the PR body.");
     }
@@ -172,6 +235,12 @@ function main() {
   }
 
   if (!args.has("--no-merge")) {
+    const sha = run("git", ["rev-parse", "HEAD"], { quiet: true }).stdout;
+    step(`Wait for a CI run with real jobs on ${sha.slice(0, 7)}`);
+    const ci = waitForRealCi(sha, { run });
+    if (!ci.ok) die(`${ci.error} Auto-merge NOT turned on; the PR is open and ready. Run npm run pr again once CI runs.`);
+    console.log(`  CI run ${ci.runId} is running its jobs.`);
+
     step("Auto-merge (squash) once required checks pass");
     if (!run("gh", ["pr", "merge", url, "--auto", "--squash"]).ok) {
       console.warn("  auto-merge not enabled (is allow_auto_merge on for the repo?). The PR is open and ready.");
@@ -187,4 +256,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { issueFromBranch, parseArgs, openPrArgs };
+module.exports = { issueFromBranch, parseArgs, openPrArgs, readyThenPush, isRealCiRun, waitForRealCi };

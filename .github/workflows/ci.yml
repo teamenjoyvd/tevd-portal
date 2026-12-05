@@ -4,6 +4,10 @@ name: CI
 # .githooks/pre-push gate) and CI runs once when the PR is marked ready.
 # A job skipped by `if:` reports success, so required checks never hang on
 # "Expected"; on push to main `pull_request` is null and the condition holds.
+# Because skips pass, a draft must never reach auto-merge on a draft-time run:
+# `npm run pr` marks a draft ready BEFORE it pushes and turns on auto-merge only
+# once a run on the head has real jobs (2611-DEV-809). Do not turn on
+# auto-merge by hand right after marking a draft ready.
 
 on:
   push:
