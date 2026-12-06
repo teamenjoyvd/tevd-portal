@@ -49,6 +49,7 @@ type EventGroup = {
 
 import { StatusPill } from '@/components/admin/StatusPill'
 import { REMINDER_LABEL_SHORT as REMINDER_LABEL } from '@/components/admin/reminder-shared'
+import { Switch } from '@/components/ui/switch'
 
 // ---------------------------------------------------------------------------
 // GlobalToggle — hoisted to module scope (admin forms gotcha)
@@ -76,20 +77,7 @@ function GlobalToggle({
   return (
     <div className="flex items-center justify-between py-3">
       <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{label}</span>
-      <button
-        onClick={handleToggle}
-        disabled={pending}
-        aria-label={enabled ? 'Disable' : 'Enable'}
-        className={[
-          'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50',
-          enabled ? 'bg-brand-crimson' : 'bg-border-default',
-        ].join(' ')}
-      >
-        <span className={[
-          'pointer-events-none inline-block h-5 w-5 rounded-full bg-bg-card shadow transform transition duration-200',
-          enabled ? 'translate-x-5' : 'translate-x-0',
-        ].join(' ')} />
-      </button>
+      <Switch checked={enabled} onCheckedChange={handleToggle} disabled={pending} aria-label={label} />
     </div>
   )
 }
@@ -110,20 +98,7 @@ function EventToggle({ eventId, initialEnabled }: { eventId: string; initialEnab
   }
 
   return (
-    <button
-      onClick={handleToggle}
-      disabled={pending}
-      aria-label={enabled ? 'Disable reminders for event' : 'Enable reminders for event'}
-      className={[
-        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50',
-        enabled ? 'bg-brand-crimson' : 'bg-border-default',
-      ].join(' ')}
-    >
-      <span className={[
-        'pointer-events-none inline-block h-4 w-4 rounded-full bg-bg-card shadow transform transition duration-200',
-        enabled ? 'translate-x-4' : 'translate-x-0',
-      ].join(' ')} />
-    </button>
+    <Switch checked={enabled} onCheckedChange={handleToggle} disabled={pending} aria-label="Reminders for event" />
   )
 }
 

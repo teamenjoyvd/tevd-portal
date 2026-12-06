@@ -251,6 +251,14 @@ describe('finaliseCancellations', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(await run()).toEqual({ finalised: 1, pending: 0, failed: ['bad'] })
   })
+
+  it('logs the message of a Supabase error, which is a plain object, not "error"', async () => {
+    db.calendar_events = [event({ id: 'bad' })]
+    ticketed.mockImplementation(async () => { throw { message: 'permission denied for table x', code: '42501' } })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await run()).toEqual({ finalised: 0, pending: 0, failed: ['bad'] })
+    expect(log).toHaveBeenCalledWith('[event-cancellations]', 'bad', 'permission denied for table x')
+  })
 })
 
 describe('cancelAudience', () => {

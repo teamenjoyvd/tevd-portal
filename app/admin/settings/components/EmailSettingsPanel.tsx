@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
 import { t } from '@/lib/i18n'
+import { Switch } from '@/components/ui/switch'
 
 export type EmailConfig = {
   enabled: boolean
@@ -104,13 +105,12 @@ export function EmailSettingsPanel({ initialConfig }: { initialConfig: EmailConf
         <div className="grid gap-3">
           {TEMPLATES.map(tmpl => (
             <div key={tmpl.id} className="flex items-center justify-between p-3 rounded-container border border-[var(--border-default)] hover:bg-hover-surface transition-colors">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">{t(`admin.settings.emailPanel.template.${tmpl.id}` as Parameters<typeof t>[0], 'en')}</span>
-              <button
-                onClick={() => toggleType(tmpl.id, !(config.notification_types?.[tmpl.id] !== false))}
-                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${config.notification_types?.[tmpl.id] !== false ? 'bg-status-success-fg' : 'bg-border-default'}`}
-              >
-                <span className={`inline-block h-3 w-3 transform rounded-full bg-bg-card transition-transform ${config.notification_types?.[tmpl.id] !== false ? 'translate-x-5' : 'translate-x-1'}`} />
-              </button>
+              <span id={`email-tmpl-${tmpl.id}`} className="text-xs font-medium text-[var(--text-secondary)]">{t(`admin.settings.emailPanel.template.${tmpl.id}` as Parameters<typeof t>[0], 'en')}</span>
+              <Switch
+                checked={config.notification_types?.[tmpl.id] !== false}
+                onCheckedChange={(next) => toggleType(tmpl.id, next)}
+                aria-labelledby={`email-tmpl-${tmpl.id}`}
+              />
             </div>
           ))}
         </div>
