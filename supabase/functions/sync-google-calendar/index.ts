@@ -1,5 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 
 import { planReconciliation, type WindowRow } from './reconcile.ts'
 import { extractMeetingUrl, hideHostLinks, mentionsWebinar } from './meeting-url.ts'
@@ -154,7 +154,7 @@ function resolveTimes(item: Record<string, unknown>): {
  * table — reuses the pattern already used for email/in-app delivery config.
  */
 async function recordSyncStatus(
-  sb: ReturnType<typeof createClient>,
+  sb: SupabaseClient,
   ok: boolean,
   error: string | null,
   // Written and left-alone counts of the run (2611-DEV-770); absent on early failures.

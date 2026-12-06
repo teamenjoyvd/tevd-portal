@@ -82,7 +82,12 @@ export async function finaliseCancellations(deps: CancellationDeps): Promise<Can
       else result.pending++
     } catch (err) {
       // Left unfinalised; the lease runs out and a later run tries again.
-      console.error('[event-cancellations]', id, err instanceof Error ? err.message : 'error')
+      // A Supabase error is a plain object, not an Error: read its message too,
+      // or the log says only "error" (PROD, 2026-12-01).
+      const message = err instanceof Error ? err.message
+        : typeof err === 'object' && err !== null && 'message' in err ? String(err.message)
+        : String(err)
+      console.error('[event-cancellations]', id, message)
       result.failed.push(id)
     }
   }
