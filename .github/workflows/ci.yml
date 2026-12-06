@@ -164,9 +164,9 @@ jobs:
       - uses: supabase/setup-cli@v3
         if: steps.check.outputs.ready == 'true'
         with:
-          # Pinned, never `latest`: v3 broke CI on release day (#781). Same
+          # Pinned, never `latest`: v3.0.0 broke CI on release day (#781). Same
           # version in ci.yml, migrations-check.yml and migrate-prod.yml.
-          version: 2.122.1
+          version: 3.4.0
       - name: Start local Supabase
         if: steps.check.outputs.ready == 'true'
         run: |

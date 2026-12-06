@@ -47,11 +47,11 @@ npm ci
 
 Check: `npm ci` exits 0.
 
-**3. Supabase CLI, pinned to CI's version.** The three workflows pin `2.122.1` (#781). Homebrew installs the latest release (3.x), whose `db push` against a hosted project takes different flags, so use a shim that runs the pinned version. It's a script on `PATH` rather than a shell alias, so non-interactive shells (agent sessions, scripts) find it too.
+**3. Supabase CLI, pinned to CI's version.** The three workflows pin `3.4.0` (#781, 2612-DEV-1014). Homebrew installs whatever is latest, so use a shim that runs the pinned version. It's a script on `PATH` rather than a shell alias, so non-interactive shells (agent sessions, scripts) find it too.
 
 ```bash
 mkdir -p ~/.local/bin
-printf '#!/bin/sh\nexec npx -y supabase@2.122.1 "$@"\n' > ~/.local/bin/supabase
+printf '#!/bin/sh\nexec npx -y supabase@3.4.0 "$@"\n' > ~/.local/bin/supabase
 chmod +x ~/.local/bin/supabase
 supabase login                  # browser sign-in; the CLI stores the access token locally
 supabase link --project-ref iymwxdewcpvpjgzewtzk
@@ -59,7 +59,7 @@ supabase link --project-ref iymwxdewcpvpjgzewtzk
 
 `link` asks for the DEV database password, which you'll find in Supabase under Project Settings → Database. Only ever link the DEV project (`iymwxdewcpvpjgzewtzk`). Production migrations go through `migrate-prod.yml` and nothing else.
 
-Check: `supabase --version` prints `2.122.1`, and `supabase migration list` shows matching `local` and `remote` columns on every row. The check only reads; it applies nothing.
+Check: `supabase --version` prints `3.4.0`, and `supabase migration list --remote` (v3 reads the local stack without `--remote`) shows matching `local` and `remote` columns on every row. The check only reads; it applies nothing.
 
 **4. Env files.** Two gitignored files in the repo root; precedence is explained in `.env.example`.
 
@@ -72,7 +72,7 @@ ICAL_TOKEN_SECRET=<output of: openssl rand -hex 32>
 NEXT_PUBLIC_APP_URL=http://localhost:3400
 ```
 
-`.env.development.local`: the DEV Supabase project. Get the two keys with `supabase projects api-keys --project-ref iymwxdewcpvpjgzewtzk`.
+`.env.development.local`: the DEV Supabase project. Get the two keys with `supabase projects api-keys --remote=iymwxdewcpvpjgzewtzk`.
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://iymwxdewcpvpjgzewtzk.supabase.co
@@ -116,17 +116,17 @@ Local dev runs against the **hosted Supabase dev project** `iymwxdewcpvpjgzewtzk
 
 **One-time setup**
 
-1. Supabase CLI pinned to CI's `2.122.1` (macOS: "macOS setup" step 3 above; Windows: `scoop install supabase`, or `npx -y supabase@2.122.1 <command>` if `supabase --version` isn't 2.x), logged in (`supabase login`) with access to the `tevd-portal-dev` project.
+1. Supabase CLI pinned to CI's `3.4.0` (macOS: "macOS setup" step 3 above; Windows: `npx -y supabase@3.4.0 <command>`), logged in (`supabase login`) with access to the `tevd-portal-dev` project.
 2. Create `.env.development.local` in the repo root (gitignored; loaded by `next dev` with **higher priority than `.env.local`**, so Clerk values stay inherited):
 
    ```bash
    NEXT_PUBLIC_SUPABASE_URL=https://iymwxdewcpvpjgzewtzk.supabase.co
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key from `supabase projects api-keys --project-ref iymwxdewcpvpjgzewtzk`>
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key from `supabase projects api-keys --remote=iymwxdewcpvpjgzewtzk`>
    SUPABASE_SERVICE_ROLE_KEY=<service_role key from the same command>
    ```
 
    These are **real credentials** for a shared project — gitignored, never committed, never client-exposed. Unlike the old local demo JWTs, treat them like any other secret.
-3. Schema should already be current (any agent session keeps it in sync via `supabase link --project-ref iymwxdewcpvpjgzewtzk` + `supabase db push`). To verify: `supabase migration list` — every row's `local` and `remote` columns should match.
+3. Schema should already be current (any agent session keeps it in sync via `supabase link --project-ref iymwxdewcpvpjgzewtzk` + `supabase db push --remote --yes`). To verify: `supabase migration list --remote` — every row's `local` and `remote` columns should match.
 4. Seed data (4 role profiles, a sample trip, the 7 storage buckets) should already be present — check via Studio or a quick `select count(*) from profiles;`. If genuinely empty, apply `supabase/seed.sql` by hand (it's idempotent, guarded with `ON CONFLICT`/`WHERE NOT EXISTS`).
 
 **Day to day**

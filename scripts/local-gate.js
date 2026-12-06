@@ -25,7 +25,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const BASE = "origin/main";
 // Same pin as the three workflows (#781).
-const SUPABASE = ["-y", "supabase@2.122.1"];
+const SUPABASE = ["-y", "supabase@3.4.0"];
 
 // ci.yml "build" job env, verbatim. @next/env never overrides a var already in
 // process.env, so these also keep a local build off whatever .env.local holds

@@ -51,7 +51,7 @@ jobs:
         if: steps.diff.outputs.changed == 'true'
         with:
           # Pinned, never `latest` (#781). Same version in all three workflows.
-          version: 2.122.1
+          version: 3.4.0
       - name: Start local Supabase and replay all migrations
         if: steps.diff.outputs.changed == 'true'
         run: |

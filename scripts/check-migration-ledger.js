@@ -6,7 +6,7 @@
  * supabase/migrations/ (2611-DEV-805). Used by migrate-prod.yml after each
  * `supabase db push`: PROD is only reached once DEV passes this check.
  *
- * Usage: supabase migration list --db-url "$DB_URL" | node scripts/check-migration-ledger.js
+ * Usage: supabase migration list --remote="$DB_URL" | node scripts/check-migration-ledger.js
  *
  * Exit 0: every local migration is in the remote ledger.
  * Exit 1: one or more are missing, or the input held no ledger at all (a
@@ -22,7 +22,7 @@ const MIGRATIONS_DIR = path.resolve(__dirname, "..", "supabase", "migrations");
 
 /**
  * Rows of { local, remote }, or null when there is no ledger in the text.
- * CLI 2.122.1 prints either a JSON object or a `Local | Remote | Time` table
+ * The CLI prints either a JSON object (v3) or a `Local | Remote | Time` table
  * (which one depends on how its streams are piped), with progress lines around
  * it; both are read.
  */
