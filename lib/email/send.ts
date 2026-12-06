@@ -142,7 +142,10 @@ export async function sendNotificationEmail(payload: SendEmailPayload): Promise<
   const config = await getEmailConfig()
 
   // -- System-level gate ------------------------------------------------------
-  if (!config.enabled) return
+  // `!== true`, not `!`: `enabled` arrives from JSONB through the cast above, so
+  // a malformed row could hold "false" (truthy) or 1. A master kill switch fails
+  // closed (2612-DEV-1004, as share-events does since 2608-DEV-715).
+  if (config.enabled !== true) return
 
   // -- Per-type gate ----------------------------------------------------------
   if (config.notification_types[payload.template] === false) return

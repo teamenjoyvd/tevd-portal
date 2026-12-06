@@ -4,12 +4,6 @@ Known issues not yet filed or fixed. When you pick one up, open a GitHub issue f
 
 ## Security and data safety
 - **DEV cron calls PROD edge functions** — filed as #768 (every notification and calendar cron hardcodes the PROD URL).
-- **Email kill switch can fail open.** `lib/email/send.ts:129` reads `if (!config.enabled)`; a row holding `"true"` or `1` passes. Use `!== true`, as #715 did elsewhere.
-- **Case-sensitive email match.** `lib/server/member-registration.ts` uses `.eq('email', contactEmail)` in `attendEvent`'s adopt step. Needs `lower()`/`citext` or `.ilike()` (fixed in the #710 RPC, not here).
-- **Null `contact_email` is skipped silently** at `lib/abo/verifyAbo.ts:226`, both spouse-link routes, `app/api/admin/members/verify/[id]/route.ts:99`, and `lib/server/member-registration.ts`. A shared `resolveProfileEmail()` would fix all of them.
-
-## Events and registrations
-- `app/api/calendar/feed-token/route.ts:21,45,81` and `app/api/profile/spouse-link/route.ts:138` call `await getBaseUrl()` unguarded.
 
 ## UI
 - **#746** Radius Phase 2: `app/admin/**` still uses `rounded-full` / `rounded-lg` / `rounded-xl` instead of `rounded-control` / `rounded-container`.

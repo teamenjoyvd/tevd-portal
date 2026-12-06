@@ -4,6 +4,7 @@ import { getCallerContext } from '@/lib/supabase/guards'
 import { sendNotificationEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { TripRegistrationEmail } from '@/lib/email/templates/TripRegistrationEmail'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { userId } = await auth()
@@ -33,7 +34,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       cancelled_by: adminProfile.id,
     })
     .eq('id', registrationId)
-    .select('*, profile:profiles!profile_id(id, first_name, contact_email), trip:trips!trip_id(id, title, destination, start_date, end_date)')
+    .select('*, profile:profiles!profile_id(id, first_name, contact_email, clerk_id), trip:trips!trip_id(id, title, destination, start_date, end_date)')
     .single()
 
   if (error) return Response.json({ error: error.message }, { status: 500 })
@@ -41,8 +42,11 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   // Trigger email asynchronously
   const regProfile = data.profile as any
   const regTrip = data.trip as any
-  if (regProfile?.contact_email) {
-    renderEmailTemplate(
+  // Fire-and-forget; the address falls back to Clerk (2612-DEV-1004).
+  void (async () => {
+    const to = await resolveProfileEmail(regProfile)
+    if (to === null) return
+    const html = await renderEmailTemplate(
       TripRegistrationEmail({
         firstName: regProfile.first_name || 'Member',
         tripTitle: regTrip.title,
@@ -51,17 +55,16 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
         endDate: regTrip.end_date,
         status: 'cancelled',
       })
-    ).then((html) => {
-      sendNotificationEmail({
-        to: regProfile.contact_email,
-        subject: `Trip Registration Cancelled`,
-        html,
-        template: 'trip_registration_status',
-        meta: { registration_id: data.id, trip_id: data.trip_id, profile_id: data.profile_id },
-        recipientProfileId: data.profile_id,
-      }).catch(console.error)
-    }).catch(console.error)
-  }
+    )
+    await sendNotificationEmail({
+      to,
+      subject: `Trip Registration Cancelled`,
+      html,
+      template: 'trip_registration_status',
+      meta: { registration_id: data.id, trip_id: data.trip_id, profile_id: data.profile_id },
+      recipientProfileId: data.profile_id,
+    })
+  })().catch(console.error)
 
   return Response.json(data)
 }

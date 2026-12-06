@@ -5,6 +5,7 @@ import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { AboVerificationEmail } from '@/lib/email/templates/AboVerificationEmail'
 import { WelcomeEmail } from '@/lib/email/templates/WelcomeEmail'
 import type { Json } from '@/types/supabase'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
@@ -223,7 +224,10 @@ export async function verifyAndApproveAbo(
     })
   }
 
-  if (profile.contact_email) {
+  // The caller is the signed-in member, so userId is their Clerk id: the
+  // address falls back to it when contact_email is empty (2612-DEV-1004).
+  const to = await resolveProfileEmail({ contact_email: profile.contact_email, clerk_id: userId })
+  if (to !== null) {
     try {
       const approvalHtml = await renderEmailTemplate(
         AboVerificationEmail({
@@ -234,7 +238,7 @@ export async function verifyAndApproveAbo(
         })
       )
       await sendTransactionalEmail({
-        to: profile.contact_email,
+        to,
         subject: 'ABO Verification Approved ✓',
         html: approvalHtml,
         template: 'abo_verification_result',
@@ -246,7 +250,7 @@ export async function verifyAndApproveAbo(
         WelcomeEmail({ firstName: profile.first_name || 'Member' })
       )
       await sendTransactionalEmail({
-        to: profile.contact_email,
+        to,
         subject: 'Welcome to Team Enjoy VD!',
         html: welcomeHtml,
         template: 'welcome_email',

@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 
 /** Shape returned by the `.select()` join on the PATCH query. */
 interface PaymentWithJoins {
@@ -11,7 +12,7 @@ interface PaymentWithJoins {
   admin_status: string
   admin_note: string | null
   profile_id: string
-  profile: { first_name: string; contact_email: string | null } | null
+  profile: { first_name: string; contact_email: string | null; clerk_id: string | null } | null
   trips: { title: string } | null
   payable_items: { title: string } | null
 }
@@ -53,7 +54,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     .from('payments')
     .update({ admin_status, admin_note: admin_note ?? null })
     .eq('id', id)
-    .select('*, profile:profiles!profile_id(first_name, contact_email), trips(title), payable_items(title)')
+    .select('*, profile:profiles!profile_id(first_name, contact_email, clerk_id), trips(title), payable_items(title)')
     .single()
 
   if (error) return Response.json({ error: error.message }, { status: 500 })
@@ -65,36 +66,37 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const itemTitle = typed.trips?.title || typed.payable_items?.title || 'Unknown Item'
   const emailStatus = admin_status === 'rejected' ? 'denied' : 'approved'
 
-  if (typed.profile?.contact_email) {
-    const profileEmail = typed.profile.contact_email
-    const profileFirstName = typed.profile.first_name || 'Member'
-
-    import('@/lib/email/send').then(({ sendNotificationEmail }) => {
-      import('@/lib/email/templates/render').then(({ renderEmailTemplate }) => {
-        import('@/lib/email/templates/PaymentStatusEmail').then(({ PaymentStatusEmail }) => {
-          renderEmailTemplate(
-            PaymentStatusEmail({
-              firstName: profileFirstName,
-              amount: typed.amount,
-              currency: typed.currency,
-              transactionDate: typed.transaction_date,
-              adminStatus: emailStatus,
-              itemTitle,
-              adminNote: admin_note,
-            })
-          ).then(html => {
-            sendNotificationEmail({
-              to: profileEmail,
-              subject: `Payment ${emailStatus === 'approved' ? 'Approved ✓' : 'Declined'}`,
-              html,
-              template: 'payment_status',
-              meta: { payment_id: typed.id, profile_id: typed.profile_id },
-              recipientProfileId: typed.profile_id,
-            }).catch(console.error)
-          }).catch(console.error)
-        }).catch(console.error)
-      }).catch(console.error)
-    }).catch(console.error)
+  // Fire-and-forget; the address falls back to Clerk (2612-DEV-1004).
+  const profile = typed.profile
+  if (profile) {
+    void (async () => {
+      const to = await resolveProfileEmail(profile)
+      if (to === null) return
+      const [{ sendNotificationEmail }, { renderEmailTemplate }, { PaymentStatusEmail }] = await Promise.all([
+        import('@/lib/email/send'),
+        import('@/lib/email/templates/render'),
+        import('@/lib/email/templates/PaymentStatusEmail'),
+      ])
+      const html = await renderEmailTemplate(
+        PaymentStatusEmail({
+          firstName: profile.first_name || 'Member',
+          amount: typed.amount,
+          currency: typed.currency,
+          transactionDate: typed.transaction_date,
+          adminStatus: emailStatus,
+          itemTitle,
+          adminNote: admin_note,
+        })
+      )
+      await sendNotificationEmail({
+        to,
+        subject: `Payment ${emailStatus === 'approved' ? 'Approved ✓' : 'Declined'}`,
+        html,
+        template: 'payment_status',
+        meta: { payment_id: typed.id, profile_id: typed.profile_id },
+        recipientProfileId: typed.profile_id,
+      })
+    })().catch(console.error)
   }
 
   return Response.json(data)

@@ -3,6 +3,7 @@ import { sendNotificationEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { SpouseLinkRequestEmail } from '@/lib/email/templates/SpouseLinkRequestEmail'
 import { getBaseUrl } from '@/lib/utils/base-url'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 
 // GET — return own pending/denied spouse_link_requests row, or null
 export async function GET() {
@@ -66,7 +67,7 @@ export async function POST(req: Request) {
   // Resolve the claimed primary by ABO number
   const { data: primary } = await supabase
     .from('profiles')
-    .select('id, role, abo_number, primary_profile_id, first_name, contact_email')
+    .select('id, role, abo_number, primary_profile_id, first_name, contact_email, clerk_id')
     .eq('abo_number', claimed_primary_abo)
     .neq('id', profile.id)
     .maybeSingle()
@@ -133,27 +134,29 @@ export async function POST(req: Request) {
     action_url: '/profile/spouse-link',
   }).then().catch(console.error)
 
-  // Email notification for primary — best-effort
-  if (primary.contact_email) {
+  // Email notification for primary — best-effort, non-blocking. The address
+  // falls back to Clerk (2612-DEV-1004); getBaseUrl sits inside the catch too.
+  void (async () => {
+    const to = await resolveProfileEmail(primary)
+    if (to === null) return
     const baseUrl = await getBaseUrl()
-    renderEmailTemplate(
+    const html = await renderEmailTemplate(
       SpouseLinkRequestEmail({
         primaryFirstName: primary.first_name ?? 'Member',
         requesterFirstName: profile.first_name ?? '',
         requesterLastName: profile.last_name ?? '',
         actionUrl: `${baseUrl}/profile/spouse-link`,
       })
-    ).then(html =>
-      sendNotificationEmail({
-        to: primary.contact_email!,
-        subject: `${requesterName} has requested to link as your spouse account`,
-        html,
-        template: 'spouse_link_request',
-        meta: { requester_id: profile.id, primary_id: primary.id },
-        recipientProfileId: primary.id,
-      })
-    ).catch(console.error)
-  }
+    )
+    await sendNotificationEmail({
+      to,
+      subject: `${requesterName} has requested to link as your spouse account`,
+      html,
+      template: 'spouse_link_request',
+      meta: { requester_id: profile.id, primary_id: primary.id },
+      recipientProfileId: primary.id,
+    })
+  })().catch(console.error)
 
   // Event log — member_event_log not in generated types
   db.from('member_event_log').insert({

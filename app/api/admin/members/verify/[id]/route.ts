@@ -6,6 +6,7 @@ import { sendTransactionalEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { AboVerificationEmail } from '@/lib/email/templates/AboVerificationEmail'
 import { WelcomeEmail } from '@/lib/email/templates/WelcomeEmail'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 
 /**
  * PATCH /api/admin/members/verify/[id]
@@ -96,17 +97,19 @@ export async function PATCH(
         })
       }
 
-      if (profile?.contact_email) {
+      // Clerk fallback when contact_email is empty (2612-DEV-1004).
+      const to = await resolveProfileEmail(profile)
+      if (to !== null) {
         const approvalHtml = await renderEmailTemplate(
           AboVerificationEmail({
-            firstName: profile.first_name || 'Member',
+            firstName: profile?.first_name || 'Member',
             claimedAbo: preReq?.claimed_abo ?? null,
             status: 'approved',
             adminNote: admin_note ?? null,
           })
         )
         await sendTransactionalEmail({
-          to: profile.contact_email,
+          to,
           subject: 'ABO Verification Approved ✓',
           html: approvalHtml,
           template: 'abo_verification_result',
@@ -116,10 +119,10 @@ export async function PATCH(
         // Welcome email only for users promoted from guest.
         if (wasGuest) {
           const welcomeHtml = await renderEmailTemplate(
-            WelcomeEmail({ firstName: profile.first_name || 'Member' })
+            WelcomeEmail({ firstName: profile?.first_name || 'Member' })
           )
           await sendTransactionalEmail({
-            to: profile.contact_email,
+            to,
             subject: 'Welcome to Team Enjoy VD!',
             html: welcomeHtml,
             template: 'abo_verification_result',
@@ -155,7 +158,7 @@ export async function PATCH(
   // -----------------------------------------------------------------------
   const { data: verReq } = await supabase
     .from('abo_verification_requests')
-    .select('*, profile:profiles(id, role, first_name, contact_email)')
+    .select('*, profile:profiles(id, role, first_name, contact_email, clerk_id)')
     .eq('id', id)
     .single()
 
@@ -188,9 +191,11 @@ export async function PATCH(
     role: string
     first_name: string | null
     contact_email: string | null
+    clerk_id: string | null
   }
 
-  if (!error && profile?.contact_email) {
+  const denyTo = error ? null : await resolveProfileEmail(profile)
+  if (denyTo !== null) {
     const denyHtml = await renderEmailTemplate(
       AboVerificationEmail({
         firstName: profile.first_name || 'Member',
@@ -200,7 +205,7 @@ export async function PATCH(
       })
     )
     await sendTransactionalEmail({
-      to: profile.contact_email,
+      to: denyTo,
       subject: 'ABO Verification Declined',
       html: denyHtml,
       template: 'abo_verification_result',
