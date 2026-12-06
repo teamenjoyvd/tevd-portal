@@ -112,6 +112,10 @@ const monday = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/mon
 const mondayPassed = (monday.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`Monday roles SQL (${mondayPassed} checks)`, monday.code === 0 && mondayPassed > 0, monday.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-1002: every SQL function body still compiles; get_event_years.
+const bodies = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/function-bodies.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const bodiesPassed = (bodies.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`SQL function bodies (${bodiesPassed} checks)`, bodies.code === 0 && bodiesPassed > 0, bodies.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 // 2612-DEV-1006: SECURITY DEFINER guards fail closed with no JWT claims.
 const guards = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/rpc-guards.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
 const guardsPassed = (guards.err.match(/NOTICE: {2}ok /g) ?? []).length
