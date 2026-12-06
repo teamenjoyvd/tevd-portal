@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
+import { resolveProfileEmail, type ProfileEmailFields } from '@/lib/server/profile-email'
 
 /**
  * Whole-group approve / reject / delete for on-behalf payments (2607-DEV-676).
@@ -19,21 +20,22 @@ interface GroupRow {
   transaction_date: string
   profile_id: string
   paid_by_profile_id: string | null
-  beneficiary: { first_name: string; contact_email: string | null } | null
-  payer: { first_name: string; contact_email: string | null } | null
+  beneficiary: { first_name: string; contact_email: string | null; clerk_id: string | null } | null
+  payer: { first_name: string; contact_email: string | null; clerk_id: string | null } | null
   trips: { title: string } | null
   payable_items: { title: string } | null
 }
 
 const GROUP_SELECT =
   'id, amount, currency, transaction_date, profile_id, paid_by_profile_id, ' +
-  'beneficiary:profiles!profile_id(first_name, contact_email), ' +
-  'payer:profiles!paid_by_profile_id(first_name, contact_email), ' +
+  'beneficiary:profiles!profile_id(first_name, contact_email, clerk_id), ' +
+  'payer:profiles!paid_by_profile_id(first_name, contact_email, clerk_id), ' +
   'trips(title), payable_items(title)'
 
 /** Fire-and-forget payment email, matching app/api/admin/payments/[id]/route.ts. */
+/** Fire-and-forget. The address falls back to Clerk when contact_email is empty (2612-DEV-1004). */
 function sendPaymentEmail(args: {
-  to: string
+  recipient: ProfileEmailFields | null
   firstName: string
   amount: number
   currency: string
@@ -45,32 +47,34 @@ function sendPaymentEmail(args: {
   paymentId: string
   profileId: string
 }): void {
-  import('@/lib/email/send').then(({ sendNotificationEmail }) => {
-    import('@/lib/email/templates/render').then(({ renderEmailTemplate }) => {
-      import('@/lib/email/templates/PaymentStatusEmail').then(({ PaymentStatusEmail }) => {
-        renderEmailTemplate(
-          PaymentStatusEmail({
-            firstName: args.firstName,
-            amount: args.amount,
-            currency: args.currency,
-            transactionDate: args.transactionDate,
-            adminStatus: args.adminStatus,
-            itemTitle: args.itemTitle,
-            adminNote: args.adminNote,
-          })
-        ).then(html => {
-          sendNotificationEmail({
-            to: args.to,
-            subject: args.subject,
-            html,
-            template: 'payment_status',
-            meta: { payment_id: args.paymentId, profile_id: args.profileId },
-            recipientProfileId: args.profileId,
-          }).catch(console.error)
-        }).catch(console.error)
-      }).catch(console.error)
-    }).catch(console.error)
-  }).catch(console.error)
+  void (async () => {
+    const to = await resolveProfileEmail(args.recipient)
+    if (to === null) return
+    const [{ sendNotificationEmail }, { renderEmailTemplate }, { PaymentStatusEmail }] = await Promise.all([
+      import('@/lib/email/send'),
+      import('@/lib/email/templates/render'),
+      import('@/lib/email/templates/PaymentStatusEmail'),
+    ])
+    const html = await renderEmailTemplate(
+      PaymentStatusEmail({
+        firstName: args.firstName,
+        amount: args.amount,
+        currency: args.currency,
+        transactionDate: args.transactionDate,
+        adminStatus: args.adminStatus,
+        itemTitle: args.itemTitle,
+        adminNote: args.adminNote,
+      })
+    )
+    await sendNotificationEmail({
+      to,
+      subject: args.subject,
+      html,
+      template: 'payment_status',
+      meta: { payment_id: args.paymentId, profile_id: args.profileId },
+      recipientProfileId: args.profileId,
+    })
+  })().catch(console.error)
 }
 
 export async function PATCH(
@@ -110,9 +114,9 @@ export async function PATCH(
     // ONE email to the payer, not N to N beneficiaries: one person moved one sum
     // of money and only that person can act on the rejection.
     const payer = rows[0].payer
-    if (payer?.contact_email) {
+    if (payer) {
       sendPaymentEmail({
-        to: payer.contact_email,
+        recipient: payer,
         firstName: payer.first_name || 'Member',
         amount: groupTotal,
         currency: rows[0].currency,
@@ -133,9 +137,9 @@ export async function PATCH(
     const payerId = rows[0].paid_by_profile_id
     for (const row of rows) {
       if (row.profile_id === payerId) continue
-      if (!row.beneficiary?.contact_email) continue
+      if (!row.beneficiary) continue
       sendPaymentEmail({
-        to: row.beneficiary.contact_email,
+        recipient: row.beneficiary,
         firstName: row.beneficiary.first_name || 'Member',
         amount: Number(row.amount),
         currency: row.currency,

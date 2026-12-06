@@ -3,6 +3,7 @@ import { withProfile } from '@/lib/supabase/with-profile'
 import { sendNotificationEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { WelcomeEmail } from '@/lib/email/templates/WelcomeEmail'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 
 // POST /api/profile/spouse-link/approve
 // POST /api/profile/spouse-link/deny
@@ -210,20 +211,19 @@ export async function POST(
     }
   }
 
-  // Welcome email — best-effort, non-blocking
-  if (requester.contact_email) {
-    renderEmailTemplate(
-      WelcomeEmail({ firstName: requester.first_name || 'Member' })
-    ).then(html =>
-      sendNotificationEmail({
-        to: requester.contact_email!,
-        subject: 'Welcome to Team Enjoy VD!',
-        html,
-        template: 'abo_verification_result',
-        meta: { profile_id: requester.id },
-      })
-    ).catch(console.error)
-  }
+  // Welcome email — best-effort, non-blocking; Clerk fallback (2612-DEV-1004).
+  void (async () => {
+    const to = await resolveProfileEmail(requester)
+    if (to === null) return
+    const html = await renderEmailTemplate(WelcomeEmail({ firstName: requester.first_name || 'Member' }))
+    await sendNotificationEmail({
+      to,
+      subject: 'Welcome to Team Enjoy VD!',
+      html,
+      template: 'abo_verification_result',
+      meta: { profile_id: requester.id },
+    })
+  })().catch(console.error)
 
   return Response.json({ status: 'approved' })
 }
