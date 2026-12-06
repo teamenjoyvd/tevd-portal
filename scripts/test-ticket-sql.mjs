@@ -116,6 +116,10 @@ check(`Monday roles SQL (${mondayPassed} checks)`, monday.code === 0 && mondayPa
 const bodies = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/function-bodies.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
 const bodiesPassed = (bodies.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`SQL function bodies (${bodiesPassed} checks)`, bodies.code === 0 && bodiesPassed > 0, bodies.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+// 2612-DEV-1006: SECURITY DEFINER guards fail closed with no JWT claims.
+const guards = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/rpc-guards.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const guardsPassed = (guards.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`RPC guards SQL (${guardsPassed} checks)`, guards.code === 0 && guardsPassed > 0, guards.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
 const CLAIM = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`
 /** Session A holds its locks for a second; B starts meanwhile and must wait. */
