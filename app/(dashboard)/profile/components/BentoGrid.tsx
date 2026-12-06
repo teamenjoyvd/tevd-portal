@@ -5,6 +5,7 @@ import {
   DndContext,
   PointerSensor,
   TouchSensor,
+  KeyboardSensor,
   useSensor,
   useSensors,
   closestCenter,
@@ -13,6 +14,7 @@ import {
 import {
   SortableContext,
   rectSortingStrategy,
+  sortableKeyboardCoordinates,
   arrayMove,
   useSortable,
 } from '@dnd-kit/sortable'
@@ -73,6 +75,14 @@ function SortableBentoItem({
   )
 }
 
+/** The order after dragging `activeId` onto `overId`; unchanged when either is not in it. */
+export function reorderBentos(order: string[], activeId: string, overId: string): string[] {
+  const oldIndex = order.indexOf(activeId)
+  const newIndex = order.indexOf(overId)
+  if (oldIndex === -1 || newIndex === -1) return order
+  return arrayMove(order, oldIndex, newIndex)
+}
+
 export default function BentoGrid({
   orderedBentos,
   bentoOrder,
@@ -91,14 +101,17 @@ export default function BentoGrid({
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
+    // Reorder without a pointer (2612-DEV-1016, lost from #660's review fix).
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event
     if (!over || active.id === over.id) return
-    const oldIndex = bentoOrder.indexOf(active.id as string)
-    const newIndex = bentoOrder.indexOf(over.id as string)
-    onReorder(arrayMove(bentoOrder, oldIndex, newIndex))
+    // A bento missing from the saved order gives -1, and arrayMove(order, -1, n)
+    // would move the LAST bento instead (2612-DEV-1016).
+    const next = reorderBentos(bentoOrder, active.id as string, over.id as string)
+    if (next !== bentoOrder) onReorder(next)
   }, [bentoOrder, onReorder])
 
   return (
