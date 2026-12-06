@@ -6,6 +6,7 @@ import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { AdminAttentionDigestEmail, DIGEST_SUBJECT, type DigestLine } from '@/lib/email/templates/AdminAttentionDigestEmail'
 import { getBaseUrl } from '@/lib/utils/base-url'
 import { listEventAttention, type EventAttention } from './event-attention'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
@@ -41,26 +42,26 @@ export function digestLines(a: EventAttention, baseUrl: string): DigestLine[] {
   return lines
 }
 
-/** The admin-attention-digest job: one email per admin with a contact address, only when there is something. */
+/** The admin-attention-digest job: one email per admin with an address (contact or Clerk, 2612-DEV-1004), only when there is something. */
 export async function sendAttentionDigest(supabase: ServiceClient, now = new Date()): Promise<{ lines: number; sent: number }> {
   const lines = digestLines(await listEventAttention(supabase, now), await getBaseUrl())
   if (lines.length === 0) return { lines: 0, sent: 0 }
 
   const { data: admins, error } = await supabase
     .from('profiles')
-    .select('id, first_name, contact_email')
+    .select('id, first_name, contact_email, clerk_id')
     .eq('role', 'admin')
-    .not('contact_email', 'is', null)
   if (error) throw error
 
   let sent = 0
   for (const admin of admins ?? []) {
-    if (!admin.contact_email) continue
+    const to = await resolveProfileEmail(admin)
+    if (to === null) continue
     const html = await renderEmailTemplate(React.createElement(AdminAttentionDigestEmail, { name: admin.first_name ?? '', lines }))
     // Fire-and-forget contract: the global switch, this template's toggle and
     // the admin's own preferences all apply inside.
     await sendNotificationEmail({
-      to: admin.contact_email,
+      to,
       subject: DIGEST_SUBJECT(lines.length),
       html,
       template: DIGEST_TEMPLATE,

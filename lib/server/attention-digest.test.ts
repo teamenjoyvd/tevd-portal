@@ -6,6 +6,8 @@ const sendNotificationEmail = vi.fn()
 vi.mock('./event-attention', () => ({ listEventAttention: (...a: unknown[]) => listEventAttention(...a) }))
 vi.mock('@/lib/email/send', () => ({ sendNotificationEmail: (...a: unknown[]) => sendNotificationEmail(...a) }))
 vi.mock('@/lib/utils/base-url', () => ({ getBaseUrl: async () => 'https://portal.test' }))
+const getUser = vi.fn()
+vi.mock('@clerk/nextjs/server', () => ({ clerkClient: async () => ({ users: { getUser: (id: string) => getUser(id) } }) }))
 
 import { digestLines, sendAttentionDigest } from './attention-digest'
 import { digestLineText } from '@/lib/email/templates/AdminAttentionDigestEmail'
@@ -43,8 +45,9 @@ describe('digestLines (2612-DEV-960)', () => {
 describe('sendAttentionDigest', () => {
   beforeEach(() => { listEventAttention.mockReset(); sendNotificationEmail.mockReset() })
 
-  const supabase = (admins: { id: string; first_name: string | null; contact_email: string | null }[]) => {
-    const chain = { select: () => chain, eq: () => chain, not: async () => ({ data: admins, error: null }) }
+  type Admin = { id: string; first_name: string | null; contact_email: string | null; clerk_id?: string | null }
+  const supabase = (admins: Admin[]) => {
+    const chain = { select: () => chain, eq: async () => ({ data: admins.map((a) => ({ clerk_id: null, ...a })), error: null }) }
     return { from: vi.fn(() => chain) } as never
   }
 
@@ -62,5 +65,17 @@ describe('sendAttentionDigest', () => {
     expect(sendNotificationEmail).toHaveBeenCalledWith(expect.objectContaining({
       to: 'a@x.test', template: 'admin_attention_digest', recipientProfileId: 'a', subject: 'Внимание / Needs attention: 1',
     }))
+  })
+
+  it('falls back to the Clerk address for an admin without a contact email, and skips one with neither', async () => {
+    listEventAttention.mockResolvedValue({ ...empty, email_tracking_ok: false })
+    getUser.mockResolvedValue({ primaryEmailAddress: { emailAddress: 'clerk@x.test' } })
+    const sb = supabase([
+      { id: 'a', first_name: 'Ana', contact_email: null, clerk_id: 'user_a' },
+      { id: 'b', first_name: 'Bo', contact_email: '  ', clerk_id: null },
+    ])
+    expect(await sendAttentionDigest(sb)).toEqual({ lines: 1, sent: 1 })
+    expect(getUser).toHaveBeenCalledWith('user_a')
+    expect(sendNotificationEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'clerk@x.test', recipientProfileId: 'a' }))
   })
 })

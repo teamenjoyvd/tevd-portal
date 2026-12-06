@@ -3,8 +3,8 @@
 // Always call without await — a failing email must never block the user.
 
 import * as React from 'react'
-import { clerkClient } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { resolveProfileEmail } from '@/lib/server/profile-email'
 import { getEmailConfig, isEmailAllowedFor, sendNotificationEmail, type SendEmailPayload } from '@/lib/email/send'
 import { consumeEmailCap } from '@/lib/rate-limit'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
@@ -32,41 +32,6 @@ type ShareLinkContext = {
   eventTitle:   string
   guestName:    string
   lang:         Lang
-}
-
-/**
- * The address to notify a sharer at, or null when there is none.
- *
- * `contact_email` is the member's stated preference and wins outright. It is
- * nullable and unset for a sizeable share of real profiles (12 of 68 active
- * share links on 2026-08-09), which used to mean silent non-delivery — hence
- * the fallback to the Clerk primary address, which every authenticating member
- * necessarily has and which Clerk has verified. Profiles with no `clerk_id`
- * (admin-created spouse/co-owner rows) still resolve to null: there is no
- * address to reach them at.
- */
-async function resolveSharerEmail(profile: {
-  contact_email: string | null
-  clerk_id:      string | null
-}): Promise<string | null> {
-  // Explicit empty-string check: a blank contact_email is not an address, but
-  // it must not shadow the Clerk fallback either.
-  const preferred = profile.contact_email?.trim()
-  if (preferred != null && preferred !== '') return preferred
-
-  const clerkId = profile.clerk_id?.trim()
-  if (clerkId == null || clerkId === '') return null
-
-  try {
-    const clerk = await clerkClient()
-    const user = await clerk.users.getUser(clerkId)
-    return user.primaryEmailAddress?.emailAddress ?? null
-  } catch (err) {
-    // A Clerk outage must not throw inside a fire-and-forget path — the caller
-    // treats null as "nothing to send", which is the correct degradation.
-    console.error('Failed to resolve sharer email from Clerk:', err)
-    return null
-  }
 }
 
 async function resolveShareLinkContext(
@@ -104,7 +69,7 @@ async function resolveShareLinkContext(
   // read as "no title to name in the subject line" deliberately, not by accident.
   if (profile == null || event?.title == null || event.title === '') return null
 
-  const sharerEmail = await resolveSharerEmail(profile)
+  const sharerEmail = await resolveProfileEmail(profile)
   if (sharerEmail === null) return null
 
   return {

@@ -2,9 +2,9 @@ import { auth } from '@clerk/nextjs/server'
 import { revokeRoleAdmission } from '@/lib/server/tickets/role-admission'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
+import { resolveProfileEmailById } from '@/lib/server/profile-email'
 
 type RoleEmailPayload = {
-  contactEmail: string
   firstName: string | null
   eventTitle: string
   eventDate: string
@@ -20,7 +20,10 @@ const EMAIL_SUBJECT: Record<RoleEmailPayload['status'], string> = {
   cancelled: 'Event Role Participation Cancelled',
 }
 
+/** The address is read from the profile, with the Clerk fallback (2612-DEV-1004). */
 async function sendRoleEmail(payload: RoleEmailPayload): Promise<void> {
+  const to = await resolveProfileEmailById(payload.profileId)
+  if (to === null) return
   const { sendNotificationEmail } = await import('@/lib/email/send')
   const { renderEmailTemplate } = await import('@/lib/email/templates/render')
   const { EventRoleRequestEmail } = await import('@/lib/email/templates/EventRoleRequestEmail')
@@ -36,7 +39,7 @@ async function sendRoleEmail(payload: RoleEmailPayload): Promise<void> {
   )
 
   await sendNotificationEmail({
-    to: payload.contactEmail,
+    to,
     subject: EMAIL_SUBJECT[payload.status],
     html,
     template: 'event_role_request_result',
@@ -86,11 +89,9 @@ export async function PATCH(
       event: { title: string; start_time: string }
     }
 
-    const contactEmail = result?.profile?.contact_email
-    if (contactEmail) {
+    if (result?.profile_id) {
       sendRoleEmail({
-        contactEmail,
-        firstName: result.profile.first_name,
+        firstName: result.profile?.first_name ?? null,
         eventTitle: result.event?.title || 'Event',
         eventDate: result.event?.start_time
           ? new Date(result.event.start_time).toLocaleDateString()
@@ -148,12 +149,10 @@ export async function PATCH(
 
   const profileData = data.profile as { first_name: string | null; contact_email: string | null }
   const eventData = data.event as { title: string; start_time: string }
-  const contactEmail = profileData?.contact_email
 
-  if (contactEmail) {
+  if (data.profile_id) {
     sendRoleEmail({
-      contactEmail,
-      firstName: profileData.first_name,
+      firstName: profileData?.first_name ?? null,
       eventTitle: eventData?.title || 'Event',
       eventDate: eventData?.start_time
         ? new Date(eventData.start_time).toLocaleDateString()
