@@ -26,6 +26,9 @@ export default function EventPopup({
 }: Props) {
   const qc = useQueryClient()
   const { t } = useLanguage()
+  // Read once at mount: the clock is impure, so calling it in render breaks
+  // React's purity rule (2612-DEV-998). Same pattern as TicketLists.tsx.
+  const [openedAt] = useState(() => Date.now())
   const [shareCopied, setShareCopied]   = useState(false)
   const [shareLoading, setShareLoading] = useState(false)
   const [qrLoading, setQrLoading]       = useState(false)
@@ -52,7 +55,7 @@ export default function EventPopup({
   // lives in lib/events/role-cutoff.ts, shared with the route that enforces it.
   const isClosed = isCancelled || (!isAdmin && !!event && isRoleWindowClosed(event.start_time))
 
-  const isEventEnded = !!event && Date.now() >= new Date(event.end_time).getTime()
+  const isEventEnded = !!event && openedAt >= new Date(event.end_time).getTime()
 
   const requestMutation = useMutation({
     mutationFn: (role_label: string) =>
