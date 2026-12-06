@@ -71,7 +71,7 @@
     "jspdf": "^2.5.2",
     "jspdf-autotable": "^3.8.2",
     "lucide-react": "^0.511.0",
-    "next": "16.2.10",
+    "next": "16.5.0",
     "qr-scanner": "1.4.2",
     "qrcode": "^1.5.4",
     "react": "19.2.3",
@@ -82,7 +82,7 @@
     "svix": "^1.88.0",
     "tailwind-merge": "^3.3.0",
     "vaul": "^1.1.2",
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   },
   "optionalDependencies": {
     "@tailwindcss/oxide-linux-x64-gnu": "4.2.1",
@@ -99,7 +99,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.10",
+    "eslint-config-next": "16.5.0",
     "eslint-plugin-i18next": "^6.1.3",
     "jsdom": "^27.4.0",
     "tailwindcss": "^4",

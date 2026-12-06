@@ -78,6 +78,9 @@ export function InvitesSection() {
   const [filterQ,      setFilterQ]      = useState<string>('')
   const [expanded,     setExpanded]     = useState<Record<string, boolean>>({})
   const [pdfLoading,   setPdfLoading]   = useState(false)
+  // Read once at mount: the clock is impure, so calling it in render breaks
+  // React's purity rule (2612-DEV-998). Same pattern as TicketLists.tsx.
+  const [openedAt] = useState(() => Date.now())
 
   const queryClient = useQueryClient()
   const [revokingId, setRevokingId] = useState<string | null>(null)
@@ -290,7 +293,7 @@ export function InvitesSection() {
             const bars      = journeyFunnel(guests, link.visitors)
             const inMeeting = reached(bars, 'in_meeting')
             // A nudge only helps before the event is over.
-            const upcoming  = new Date(link.event.start_time).getTime() > Date.now() - 3 * 3600_000
+            const upcoming  = new Date(link.event.start_time).getTime() > openedAt - 3 * 3600_000
             const nudge     = upcoming ? guests.filter(needsNudge) : []
             const isOpen    = !!expanded[link.id]
 

@@ -179,6 +179,9 @@ export default function VerifyNudgeDialog() {
   })
 
   const [open, setOpen] = useState(false)
+  // Read once at mount: the clock is impure, so calling it in render breaks
+  // React's purity rule (2612-DEV-998). Same pattern as TicketLists.tsx.
+  const [openedAt] = useState(() => Date.now())
   // Guards the showing-count write against React's double-invoked effects in
   // development and against a re-render between the timer firing and the PATCH.
   const recordedRef = useRef(false)
@@ -202,7 +205,7 @@ export default function VerifyNudgeDialog() {
   const shouldShow =
     variant !== null &&
     shownCount < NUDGE_MAX_SHOWINGS &&
-    !isSnoozed(onboarding, Date.now())
+    !isSnoozed(onboarding, openedAt)
 
   /** Whole-object write: PATCH /api/profile merges ui_prefs exactly ONE level
    *  deep (route.ts:194-197), so a partial `onboarding` would drop its siblings.
