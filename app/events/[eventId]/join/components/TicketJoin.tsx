@@ -10,6 +10,8 @@ import { TicketJoinCard } from '../../components/TicketJoinCard'
 import { CodeJoinForm, LostCodeForm } from './CodeJoinForm'
 import { MyPlace } from './MyPlace'
 import { InPersonPlace } from './SwitchMode'
+import { JoinInterest } from './JoinInterest'
+import { interestWindowOpen } from '@/lib/server/tickets/interest'
 import { maskEmail, type Exit, type Stage } from '@/lib/journey'
 
 type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; admissionId: string | undefined; lang: 'en' | 'bg'; share: string | null; switched?: boolean }
@@ -40,6 +42,8 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
     (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
   )
   const buyFirst = flow.selling && places.length === 0 && seats.length === 0
+  // 2607-DEV-593: offered on a held place that came through a share link, from the start to the end.
+  const interestOpen = !event.cancelled && interestWindowOpen(event)
   const blocked = event.cancelled ? t('tickets.err.cancelled', lang) : opens === 'over' ? t('tickets.code.over', lang) : null
 
   return (
@@ -63,6 +67,9 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
                 {mine !== undefined && (
                   <MyPlace admissionId={p.id} eventId={event.id} lang={lang} stage={mine.stage} exit={mine.exit}
                     email={mine.email} canFixEmail={mine.canFixEmail} canSwitch={canSwitch && heldIds.includes(p.id)} />
+                )}
+                {interestOpen && mine?.shared === true && heldIds.includes(p.id) && (
+                  <JoinInterest admissionId={p.id} sharerName={mine.sharerName} alreadySent={mine.interested} lang={lang} />
                 )}
               </div>
             )
@@ -106,7 +113,10 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
 
 /** Each held place's own journey row: stage, exit and a masked address. */
 async function myJourney(supabase: Props['supabase'], event: { id: string; start_time: string }, ids: string[]) {
-  const out = new Map<string, { stage: Stage; exit: Exit | null; email: string | null; canFixEmail: boolean }>()
+  const out = new Map<string, {
+    stage: Stage; exit: Exit | null; email: string | null; canFixEmail: boolean
+    shared: boolean; sharerName: string | null; interested: boolean
+  }>()
   // Correcting the address re-registers in Zoom, which only makes sense before the start.
   const beforeStart = Date.now() < Date.parse(event.start_time)
   if (ids.length === 0) return out
@@ -122,6 +132,9 @@ async function myJourney(supabase: Props['supabase'], event: { id: string; start
       exit: (r.exit ?? null) as Exit | null,
       email: r.email ? maskEmail(r.email) : null,
       canFixEmail: beforeStart && r.mode === 'online',
+      shared: r.share_link_id !== null,
+      sharerName: r.sharer_name ?? null,
+      interested: r.join_interest_at !== null,
     })
   }
   return out

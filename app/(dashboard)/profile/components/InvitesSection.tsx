@@ -40,6 +40,8 @@ type GuestRow = InviteGuestRow & {
   cancelled_at: string | null
   stage:        Stage
   exit:         Exit | null
+  // 2607-DEV-593: asked to hear from you about joining.
+  interested_at?: string | null
 }
 
 type ShareLink = {
@@ -384,7 +386,10 @@ export function InvitesSection() {
                           {guests.map(g => {
                             return (
                               <tr key={g.id} style={{ borderTop: '1px solid var(--border-default)' }}>
-                                <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>{g.name}</td>
+                                <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>
+                                  {g.name}
+                                  {g.interested_at && <InterestedBadge label={t('profile.invites.interested')} />}
+                                </td>
                                 <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{g.email ?? '—'}</td>
                                 <td className="px-4 py-2">
                                   <StagePill stage={g.stage} exit={g.exit} />
@@ -404,7 +409,10 @@ export function InvitesSection() {
                         return (
                           <div key={g.id} className="px-4 py-3 space-y-1" style={{ borderTop: '1px solid var(--border-default)' }}>
                             <div className="flex items-center justify-between gap-2">
-                              <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>{g.name}</p>
+                              <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                                {g.name}
+                                {g.interested_at && <InterestedBadge label={t('profile.invites.interested')} />}
+                              </p>
                               <StagePill stage={g.stage} exit={g.exit} className="shrink-0" />
                             </div>
                             <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>{g.email ?? '—'}</p>
@@ -430,5 +438,15 @@ export function InvitesSection() {
         </div>
       )}
     </div>
+  )
+}
+
+/** 2607-DEV-593: the guest pressed "Interested in joining?". */
+function InterestedBadge({ label }: { label: string }) {
+  return (
+    <span className="ml-2 inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-control align-middle"
+      style={{ backgroundColor: 'var(--status-success-bg)', color: 'var(--status-success-fg)' }}>
+      {label}
+    </span>
   )
 }

@@ -11,6 +11,7 @@ import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { ShareGuestRegisteredEmail } from '@/lib/email/templates/ShareGuestRegisteredEmail'
 import { ShareGuestAttendedEmail } from '@/lib/email/templates/ShareGuestAttendedEmail'
 import { ShareGuestCancelledEmail } from '@/lib/email/templates/ShareGuestCancelledEmail'
+import { ShareGuestInterestedEmail } from '@/lib/email/templates/ShareGuestInterestedEmail'
 
 // ── Caps ─────────────────────────────────────────────────────────────────
 // Same shape as MEMBER_EMAIL_DAILY_CAP / GUEST_EMAIL_DAILY_CAP, but keyed per
@@ -235,4 +236,32 @@ export function notifySharerOfCancellation(shareLinkId: string, guestName: strin
       })
     })
     .catch(err => { console.error('Failed to notify sharer of cancellation:', err) })
+}
+
+/** Fire-and-forget: the guest asked to hear from the sharer about joining (2607-DEV-593). */
+export function notifySharerOfInterest(shareLinkId: string, guestName: string): void {
+  resolveShareLinkContext(shareLinkId, guestName)
+    .then(async ctx => {
+      if (!ctx) return
+      const html = await renderEmailTemplate(
+        React.createElement(ShareGuestInterestedEmail, {
+          sharerName: ctx.sharerName,
+          guestName:  ctx.guestName,
+          eventTitle: ctx.eventTitle,
+          lang:       ctx.lang,
+        }),
+      )
+      const subject = ctx.lang === 'bg'
+        ? `${ctx.guestName} се интересува от присъединяване`
+        : `${ctx.guestName} is interested in joining`
+      await sendShareNotification({
+        to:       ctx.sharerEmail,
+        recipientProfileId: ctx.sharerId,
+        subject,
+        html,
+        template: 'share_guest_interested',
+        meta:     { shareLinkId, guestName },
+      })
+    })
+    .catch(err => { console.error('Failed to notify sharer of interest:', err) })
 }

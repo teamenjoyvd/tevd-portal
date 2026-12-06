@@ -142,6 +142,7 @@ const helpers = [
   ['notifySharerOfRegistration', 'share_guest_registered'],
   ['notifySharerOfAttendance', 'share_guest_attended'],
   ['notifySharerOfCancellation', 'share_guest_cancelled'],
+  ['notifySharerOfInterest', 'share_guest_interested'],
 ] as const
 
 describe.each(helpers)('%s', (helperName, template) => {

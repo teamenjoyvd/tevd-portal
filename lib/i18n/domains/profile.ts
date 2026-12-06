@@ -191,6 +191,7 @@ export const profile = {
   'profile.invites.col.email':            { en: 'Email',                      bg: 'Имейл'                                },
   'profile.invites.col.status':           { en: 'Status',                     bg: 'Статус'                               },
   'profile.invites.col.registered':       { en: 'Registered',                 bg: 'Регистриран'                          },
+  'profile.invites.interested':           { en: 'Wants to join',              bg: 'Иска да се присъедини'                },
   'profile.invites.col.attended':         { en: 'Attended',                   bg: 'Присъствал'                           },
   'profile.invites.cancelled':            { en: 'cancelled',                  bg: 'отказана'                             },
   'profile.invites.revoke':               { en: 'Revoke',                     bg: 'Отмени'                               },

@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
   userId: null as string | null,
   notify: vi.fn(),
+  interest: vi.fn(),
 }))
 
 function fakeDb() {
@@ -64,7 +65,7 @@ function fakeDb() {
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => fakeDb() }))
 vi.mock('@/lib/server/zoom/port', () => ({ createZoomPort: () => h.zoom }))
 vi.mock('@/lib/email/send', () => ({ sendTransactionalEmail: h.send }))
-vi.mock('@/lib/notifications/share-events', () => ({ notifySharerOfRegistration: h.notify }))
+vi.mock('@/lib/notifications/share-events', () => ({ notifySharerOfRegistration: h.notify, notifySharerOfInterest: h.interest }))
 vi.mock('@/lib/utils/base-url', () => ({ getBaseUrl: async () => 'https://portal.example' }))
 vi.mock('next/server', () => ({ after: (f: () => unknown) => h.after.push(f) }))
 vi.mock('next/headers', () => ({
@@ -135,6 +136,7 @@ beforeEach(() => {
   h.zoom.cancel.mockReset().mockResolvedValue(undefined)
   h.send.mockReset().mockResolvedValue({ sent: true })
   h.notify.mockReset()
+  h.interest.mockReset()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -422,6 +424,64 @@ describe('device', () => {
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: false, code: 'cancelled' })
     Object.assign(h.tables.calendar_events[0], { tickets_cancelled_at: null, end_time: iso(-1) })
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: false, code: 'outside_window' })
+  })
+})
+
+describe('interested in joining (2607-DEV-593)', () => {
+  const TOKEN = 'device-token-1'
+  const hold = () => h.jar.set(`tkt_${A1}`, TOKEN)
+  beforeEach(() => {
+    h.tables.ticket_admissions = [admission({ share_link_id: 'link-1', device_token_hash: sha(TOKEN), join_interest_at: null })]
+    hold()
+  })
+
+  it('stamps once and tells the sharer once', async () => {
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: true })
+    const first = h.tables.ticket_admissions[0].join_interest_at
+    expect(first).toEqual(expect.any(String))
+    expect(h.interest).toHaveBeenCalledExactlyOnceWith('link-1', 'Ann')
+
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: true })
+    expect(h.tables.ticket_admissions[0].join_interest_at).toBe(first)
+    expect(h.interest).toHaveBeenCalledOnce()
+  })
+
+  it('uses the link of the order behind the pass when the place has none', async () => {
+    h.tables.ticket_admissions[0].share_link_id = null
+    h.tables.ticket_passes[0].ticket_orders = { share_link_id: 'link-order' }
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: true })
+    expect(h.interest).toHaveBeenCalledWith('link-order', 'Ann')
+  })
+
+  it('refuses a place nobody shared', async () => {
+    h.tables.ticket_admissions[0].share_link_id = null
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: false, code: 'not_found' })
+    expect(h.tables.ticket_admissions[0].join_interest_at).toBeNull()
+    expect(h.interest).not.toHaveBeenCalled()
+  })
+
+  it('refuses another device: an emailed or forwarded link cannot speak for the guest', async () => {
+    h.jar.clear()
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: false, code: 'other_device' })
+    h.jar.set(`tkt_${A1}`, 'someone-else')
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: false, code: 'other_device' })
+    expect(h.interest).not.toHaveBeenCalled()
+  })
+
+  it('is offered only between the start and the end, and not on a cancelled event', async () => {
+    h.tables.calendar_events[0].start_time = iso(10)
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: false, code: 'outside_window' })
+    Object.assign(h.tables.calendar_events[0], { start_time: iso(-90), end_time: iso(-1) })
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: false, code: 'outside_window' })
+    Object.assign(h.tables.calendar_events[0], { end_time: iso(60), cancelled_at: iso(-1) })
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: false, code: 'cancelled' })
+    expect(h.interest).not.toHaveBeenCalled()
+  })
+
+  it('refuses a revoked place and a malformed id', async () => {
+    h.tables.ticket_admissions[0].status = 'revoked'
+    expect(await actions.expressJoinInterest({ admissionId: A1 })).toEqual({ ok: false, code: 'not_found' })
+    expect(await actions.expressJoinInterest({ admissionId: 'nope' })).toEqual({ ok: false, code: 'not_found' })
   })
 })
 

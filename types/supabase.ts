@@ -1891,6 +1891,7 @@ export type Database = {
           event_id: string
           id: string
           join_clicked_at: string | null
+          join_interest_at: string | null
           mode: string
           pass_id: string
           share_link_id: string | null
@@ -1918,6 +1919,7 @@ export type Database = {
           event_id: string
           id?: string
           join_clicked_at?: string | null
+          join_interest_at?: string | null
           mode: string
           pass_id: string
           share_link_id?: string | null
@@ -1945,6 +1947,7 @@ export type Database = {
           event_id?: string
           id?: string
           join_clicked_at?: string | null
+          join_interest_at?: string | null
           mode?: string
           pass_id?: string
           share_link_id?: string | null
@@ -2769,6 +2772,7 @@ export type Database = {
           event_id: string
           id: string
           join_clicked_at: string | null
+          join_interest_at: string | null
           mode: string
           pass_id: string
           share_link_id: string | null
@@ -2831,6 +2835,7 @@ export type Database = {
           event_id: string
           id: string
           join_clicked_at: string | null
+          join_interest_at: string | null
           mode: string
           pass_id: string
           share_link_id: string | null
@@ -2969,6 +2974,7 @@ export type Database = {
           in_meeting_at: string
           is_member: boolean
           join_clicked_at: string
+          join_interest_at: string
           left_at: string
           mode: string
           name: string
@@ -3071,6 +3077,7 @@ export type Database = {
           in_meeting_at: string
           is_member: boolean
           join_clicked_at: string
+          join_interest_at: string
           left_at: string
           mode: string
           name: string
@@ -3272,6 +3279,7 @@ export type Database = {
           event_id: string
           id: string
           join_clicked_at: string | null
+          join_interest_at: string | null
           mode: string
           pass_id: string
           share_link_id: string | null
@@ -3358,6 +3366,7 @@ export type Database = {
           event_id: string
           id: string
           join_clicked_at: string | null
+          join_interest_at: string | null
           mode: string
           pass_id: string
           share_link_id: string | null

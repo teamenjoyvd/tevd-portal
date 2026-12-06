@@ -88,7 +88,7 @@ export const CATEGORIES: readonly Category[] = [
     id: 'network',
     label: 'notif.cat.network', hint: 'notif.cat.network.hint',
     types: ['los_digest'],
-    emailTemplates: ['share_guest_registered', 'share_guest_attended', 'share_guest_cancelled'],
+    emailTemplates: ['share_guest_registered', 'share_guest_attended', 'share_guest_cancelled', 'share_guest_interested'],
     tone: 'info',
   },
   {

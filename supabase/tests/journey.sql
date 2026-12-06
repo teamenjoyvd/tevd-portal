@@ -209,6 +209,14 @@ SELECT pg_temp.ok('journey rows say where minutes came from',
 SELECT pg_temp.ok('event_journey passes the source through',
   (SELECT participation_source FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-admin')) WHERE name = 'Brief') = 'webhook');
 
+-- 2607-DEV-593: interest in joining is a signal beside the stages, not a stage.
+UPDATE ticket_admissions SET join_interest_at = now() WHERE id = (SELECT brief FROM a);
+SELECT pg_temp.ok('journey rows carry interest in joining',
+  (SELECT join_interest_at FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = 'Brief') IS NOT NULL
+  AND (SELECT join_interest_at FROM journey_rows((SELECT long_ev FROM ev)) WHERE name = 'Stayed') IS NULL);
+SELECT pg_temp.ok('event_journey passes interest through to the sharer''s screens',
+  (SELECT join_interest_at FROM event_journey((SELECT long_ev FROM ev), pg_temp.pid('jt-admin')) WHERE name = 'Brief') IS NOT NULL);
+
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 DO $$
 BEGIN

@@ -46,6 +46,7 @@ function toRegistration(r: JourneyRow): EventRegistration {
     cancelled_at: r.cancelled_at,
     created_at: r.registered_at,
     sharer_name: r.sharer_name,
+    join_interest_at: r.join_interest_at,
   }
 }
 

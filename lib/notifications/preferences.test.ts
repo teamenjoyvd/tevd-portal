@@ -38,6 +38,7 @@ describe('buildPreferencesJson', () => {
       share_guest_registered: false,
       share_guest_attended: false,
       share_guest_cancelled: false,
+      share_guest_interested: false,
     })
   })
 
