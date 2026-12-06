@@ -36,6 +36,8 @@ export type JourneyRow = {
   participated_minutes: number | null
   /** report = Zoom's participants report; webhook = estimated from first join to last leave (2612-DEV-923). */
   participation_source: 'report' | 'webhook' | null
+  /** 2607-DEV-593: the guest pressed "Interested in joining?"; a signal beside the stages, not a stage. */
+  join_interest_at: string | null
   cancelled_at: string | null
   stage: Stage
   exit: Exit | null

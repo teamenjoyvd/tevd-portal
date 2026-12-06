@@ -56,6 +56,8 @@ export type EventRegistration = {
   cancelled_at: string | null
   created_at: string
   sharer_name: string | null
+  /** 2607-DEV-593: the guest asked their sharer about joining. */
+  join_interest_at: string | null
 }
 
 export type CallerRegistration = {

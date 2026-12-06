@@ -42,6 +42,7 @@ export const adminContent = {
   'admin.settings.emailPanel.template.share_guest_registered': { en: 'Share Link: Guest Registered', bg: 'Връзка за споделяне: регистриран гост' },
   'admin.settings.emailPanel.template.share_guest_attended': { en: 'Share Link: Guest Joined', bg: 'Връзка за споделяне: гостът се присъедини' },
   'admin.settings.emailPanel.template.share_guest_cancelled': { en: 'Share Link: Guest Cancelled', bg: 'Връзка за споделяне: гостът се отказа' },
+  'admin.settings.emailPanel.template.share_guest_interested': { en: 'Share Link: Guest Interested in Joining', bg: 'Връзка за споделяне: гостът иска да се присъедини' },
   'admin.settings.emailPanel.template.admin_attention_digest': { en: 'Admins: daily Needs attention digest', bg: 'Администратори: дневен преглед „Изисква внимание“' },
 
   // -- Content: page --

@@ -251,6 +251,7 @@ function PersonJourney({ r, queryKey }: { r: EventRegistration; queryKey: readon
             : undefined,
         }]
       : []),
+    ...(r.join_interest_at ? [{ key: 'admin.hub.step.interested' as TranslationKey, at: r.join_interest_at }] : []),
   ]
   const ticket = r.source === 'admission' && r.exit !== 'cancelled'
   const path = (action: string) => `admissions/${r.id}/${action}`

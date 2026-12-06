@@ -24,6 +24,8 @@ export interface EventShareGuest {
   attended_at: string | null
   cancelled_at: string | null
   created_at: string
+  /** 2607-DEV-593: the guest asked this sharer to get in touch about joining. */
+  interested_at: string | null
 }
 
 export interface EventShareLink {
@@ -51,6 +53,7 @@ function toGuest(r: JourneyRow): EventShareGuest {
     attended_at: r.in_meeting_at,
     cancelled_at: r.cancelled_at,
     created_at: r.registered_at,
+    interested_at: r.join_interest_at,
   }
 }
 

@@ -19,6 +19,9 @@ import { resolveShareLink } from '@/lib/server/tickets/share'
 import { switchAdmissionMode } from '@/lib/server/tickets/switch-mode'
 import { placeFree, registerQuietly, rememberDevice } from '@/lib/server/tickets/free-registration'
 import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, type TicketAdmission } from '@/lib/server/tickets/redeem'
+import { admissionShareLink } from '@/lib/server/tickets/sharer'
+import { interestWindowOpen } from '@/lib/server/tickets/interest'
+import { notifySharerOfInterest } from '@/lib/notifications/share-events'
 
 // Each exported function is a public endpoint: every argument is untrusted.
 
@@ -266,6 +269,48 @@ async function stampJoinClick(supabase: ReturnType<typeof createServiceClient>, 
     .eq('id', admissionId)
     .is('join_clicked_at', null)
   if (error) console.error('[tickets] join click', error.code ?? 'error')
+}
+
+// ── Interested in joining (2607-DEV-593) ────────────────────────────────────
+
+/**
+ * The guest asks the member who invited them to get in touch about joining.
+ * Joining needs ABO verification through a sponsor, so all the portal does is
+ * tell the sharer. Only from the device that holds the place (its cookie lasts
+ * until the event ends), only once the event has started, and only for a place
+ * that came through a share link. join_interest_at is stamped once; the first
+ * stamp emails the sharer, a repeat press just answers ok.
+ */
+export async function expressJoinInterest(input: { admissionId: string }): Promise<{ ok: true } | Fail> {
+  if (!uuid.safeParse(input.admissionId).success) return fail('not_found')
+  try {
+    const supabase = createServiceClient()
+    const { data: row, error } = await supabase
+      .from('ticket_admissions')
+      .select('id, pass_id, share_link_id, attendee_name, device_token_hash, calendar_events!inner(start_time, end_time, cancelled_at)')
+      .eq('id', input.admissionId)
+      .eq('status', 'active')
+      .maybeSingle()
+    if (error) throw error
+    if (row === null) return fail('not_found')
+    if (!holdsDevice(row.device_token_hash, (await cookies()).get(deviceCookieName(row.id))?.value)) return fail('other_device')
+    if (Boolean(row.calendar_events.cancelled_at)) return fail('cancelled')
+    if (!interestWindowOpen(row.calendar_events)) return fail('outside_window')
+    const link = await admissionShareLink(supabase, row)
+    if (link === null) return fail('not_found')
+    const { data: stamped, error: stampError } = await supabase
+      .from('ticket_admissions')
+      .update({ join_interest_at: new Date().toISOString() })
+      .eq('id', row.id)
+      .is('join_interest_at', null)
+      .select('id')
+    if (stampError) throw stampError
+    if ((stamped ?? []).length > 0) notifySharerOfInterest(link, row.attendee_name)
+    return { ok: true }
+  } catch (err) {
+    console.error('[tickets] expressJoinInterest', err instanceof Error ? err.name : 'error')
+    return fail('failed')
+  }
 }
 
 async function sendCode(supabase: ReturnType<typeof createServiceClient>, row: TicketAdmission): Promise<{ ok: true } | Fail> {
