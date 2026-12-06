@@ -30,6 +30,7 @@ type Reminder = {
 
 import { StatusPill } from '@/components/admin/StatusPill'
 import { reminderLabelLong } from '@/components/admin/reminder-shared'
+import { Switch } from '@/components/ui/switch'
 
 // ---------------------------------------------------------------------------
 // EventRemindersToggle — hoisted to module scope
@@ -58,20 +59,12 @@ function EventRemindersToggle({ eventId, initialEnabled }: { eventId: string; in
       <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
         {enabled ? t('admin.calendar.reminders.enabled') : t('admin.calendar.reminders.disabled')}
       </span>
-      <button
-        onClick={handleToggle}
+      <Switch
+        checked={enabled}
+        onCheckedChange={handleToggle}
         disabled={toggleMutation.isPending}
         aria-label={enabled ? t('admin.calendar.reminders.disableAria') : t('admin.calendar.reminders.enableAria')}
-        className={[
-          'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50',
-          enabled ? 'bg-brand-crimson' : 'bg-border-default',
-        ].join(' ')}
-      >
-        <span className={[
-          'pointer-events-none inline-block h-5 w-5 rounded-full bg-bg-card shadow transform transition duration-200',
-          enabled ? 'translate-x-5' : 'translate-x-0',
-        ].join(' ')} />
-      </button>
+      />
     </div>
   )
 }
