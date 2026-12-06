@@ -4,7 +4,6 @@ Known issues not yet filed or fixed. When you pick one up, open a GitHub issue f
 
 ## Security and data safety
 - **DEV cron calls PROD edge functions** — filed as #768 (every notification and calendar cron hardcodes the PROD URL).
-- **RPC service-role guards fail open on NULL.** About 16 migrations use `IF auth.role() <> 'service_role' AND NOT is_admin()`. With no JWT claims `auth.role()` is NULL, so the guard does not fire. Not reachable through PostgREST, but sweep them to `IS DISTINCT FROM` (as in `20260705000700_notification_rpcs.sql`).
 
 ## UI
 - **#746** Radius Phase 2: `app/admin/**` still uses `rounded-full` / `rounded-lg` / `rounded-xl` instead of `rounded-control` / `rounded-container`.
