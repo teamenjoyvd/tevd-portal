@@ -5,6 +5,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 import { isSafeSupabaseTarget } from '../scripts/lib/safe-supabase-target'
 import { clearEventTickets, seedFreePlace } from './ticket-fixtures'
+import { sofiaDateKey, sofiaDateKeysBetween, sofiaMidnightUtc } from '../lib/calendar-dates'
 
 /**
  * 2611-DEV-825: a cancelled event stays on the calendar, marked, at 390px, and
@@ -29,13 +30,26 @@ test.beforeAll(async () => {
   if (!isSafeSupabaseTarget(url)) throw new Error('event-cancelled-auth needs local or DEV Supabase')
   sb = createClient(url, key)
 
-  const now = Date.now()
+  // The event must sit inside ONE Sofia day (2612-DEV-1018). MonthView labels
+  // each cell of a multi-day event "<title> (Day n/m) (Cancelled)", which the
+  // cell assertion below cannot match, and the old now+1h..now+2h seed crossed
+  // midnight on every run between 22:00 and 24:00 Sofia. So: start a minute
+  // from now (still upcoming) and end an hour later or just before the next
+  // Sofia midnight, whichever is sooner.
+  const start = new Date(Date.now() + 60_000)
+  const startKey = sofiaDateKey(start.toISOString())
+  const nextDay = new Date(`${startKey}T00:00:00Z`)
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1)
+  const nextMidnight = sofiaMidnightUtc(nextDay.toISOString().slice(0, 10))
+  const end = new Date(Math.min(start.getTime() + 3_600_000, nextMidnight.getTime() - 1_000))
+  const days = sofiaDateKeysBetween(start.toISOString(), end.toISOString())
+  if (days.length !== 1) throw new Error(`seed spans ${days.length} Sofia days: ${days.join(', ')}`)
   const { data: event, error } = await sb
     .from('calendar_events')
     .insert({
       title: TITLE,
-      start_time: new Date(now + 3_600_000).toISOString(),
-      end_time: new Date(now + 7_200_000).toISOString(),
+      start_time: start.toISOString(),
+      end_time: end.toISOString(),
       week_number: 1,
       allow_guest_registration: true,
       meeting_url: MEETING_URL,
