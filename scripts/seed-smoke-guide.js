@@ -6,7 +6,8 @@
  * clicks this guide's card, and lands on /library/<slug>.
  *
  * Idempotent: upserts on the fixed slug, so re-running never accumulates
- * rows. Re-run after any DEV re-mirror from prod (which drops this row).
+ * rows. preview-smoke.yml runs it before every preview smoke (2607-DEV-584),
+ * so a DEV re-mirror from prod (which drops this row) heals itself.
  *
  * SAFETY: refuses to run unless NEXT_PUBLIC_SUPABASE_URL points at a local
  * instance (127.0.0.1/localhost) or the hosted DEV project

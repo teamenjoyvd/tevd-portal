@@ -6,10 +6,10 @@ import { test, expect } from '@playwright/test'
  * now that previews use the DEV Supabase project (PR #579).
  *
  * Depends on a stable guest-visible guide seeded by scripts/seed-smoke-guide.js
- * (npm run seed:smoke-guide, DEV/local only). When that guide is absent — an
- * unseeded local DB, or DEV freshly re-mirrored from prod — the flow can't
- * run, so it skips with a pointer to the seed command rather than failing on
- * missing fixture data. In CI (seeded DEV preview) it runs for real.
+ * (npm run seed:smoke-guide, DEV/local only). preview-smoke seeds it before
+ * every run and sets SMOKE_FIXTURES_SEEDED=1, so there a missing guide FAILS
+ * (2607-DEV-584: a skip there was a vacuous green). Locally, against an
+ * unseeded DB, it skips with a pointer to the seed command.
  */
 
 // Kept in sync with scripts/seed-smoke-guide.js (SMOKE_GUIDE_SLUG / title).
@@ -26,6 +26,12 @@ test(`guest opens /library and clicks through to the ${SMOKE_GUIDE_SLUG} guide`,
 
   const card = page.locator(`a[href="/library/${SMOKE_GUIDE_SLUG}"]`)
   const seeded = (await card.count()) > 0
+  if (process.env.SMOKE_FIXTURES_SEEDED === '1') {
+    expect(
+      seeded,
+      `smoke guide "${SMOKE_GUIDE_SLUG}" is missing from /library although the seed step ran — check "Seed the DEV library guide smoke fixture"`,
+    ).toBe(true)
+  }
   test.skip(
     seeded === false,
     `smoke guide "${SMOKE_GUIDE_SLUG}" not present in this DB — run: npm run seed:smoke-guide (DEV/local)`,

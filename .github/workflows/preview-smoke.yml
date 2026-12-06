@@ -67,6 +67,15 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://${{ secrets.SUPABASE_PROJECT_ID_DEV }}.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_DEV }}
+      # e2e/library-guide.spec.ts clicks through to the `e2e-smoke-guide` guide.
+      # A DEV reload from prod drops it, and the spec used to skip when it was
+      # missing, a vacuous green (2607-DEV-584). The seed upserts it on every
+      # preview, with the same DEV-only pairing and guard as the calendar step.
+      - name: Seed the DEV library guide smoke fixture
+        run: npm run seed:smoke-guide
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://${{ secrets.SUPABASE_PROJECT_ID_DEV }}.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_DEV }}
       # VERCEL_AUTOMATION_BYPASS_SECRET: Vercel project -> Settings ->
       # Deployment Protection -> Protection Bypass for Automation, mirrored
       # into GitHub Actions secrets. Without it, deployment protection (SSO)
@@ -76,6 +85,9 @@ jobs:
         env:
           BASE_URL: ${{ github.event.deployment_status.environment_url }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          # The fixtures were seeded above, so a missing one fails the spec
+          # instead of skipping it.
+          SMOKE_FIXTURES_SEEDED: '1'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
