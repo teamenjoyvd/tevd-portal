@@ -106,7 +106,7 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           # Pinned, never `latest` (#781). Same version in every workflow.
-          version: 2.122.1
+          version: 3.4.0
       - name: Start local Supabase and replay all migrations
         run: |
           supabase start
@@ -126,7 +126,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v3
         with:
-          version: 2.122.1
+          version: 3.4.0
       # The DEV ref is written out, like the PROD ref below, so the target is
       # auditable from this file alone. Pooler host: the IPv4 session pooler
       # (runners have no IPv6 route to db.<ref>.supabase.co).
@@ -141,16 +141,16 @@ jobs:
       - name: Apply pending migrations
         run: |
           set -o pipefail
-          supabase migration list --db-url "$DB_URL" | tee before.txt
+          supabase migration list --remote="$DB_URL" | tee before.txt
           if node scripts/check-migration-ledger.js < before.txt; then
             echo "DEV already holds every migration on main; nothing to push."
           else
-            supabase db push --db-url "$DB_URL"
+            supabase db push --remote="$DB_URL" --yes
           fi
       - name: Prove the DEV ledger holds every local migration
         run: |
           set -o pipefail
-          supabase migration list --db-url "$DB_URL" | tee after.txt
+          supabase migration list --remote="$DB_URL" | tee after.txt
           node scripts/check-migration-ledger.js < after.txt
 
   migrate:
@@ -164,23 +164,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v3
         with:
-          # Pinned, never `latest` (#781). Under v3, `db push` needs `--yes` for
-          # a hosted target and `--db-url` is deprecated for `--remote`: moving
-          # to v3 means changing the commands below in the same PR.
-          version: 2.122.1
+          # Pinned, never `latest` (#781). v3 (2612-DEV-1014): a hosted `db push`
+          # needs `--yes`, and `--remote=<db-url>` replaces the deprecated
+          # `--db-url` (removed in v4). `migration list` prints JSON, which
+          # check-migration-ledger.js parses.
+          version: 3.4.0
       - name: Build pooler connection string
         run: |
           ENC_PW=$(jq -rn --arg p "$SUPABASE_DB_PASSWORD" '$p|@uri')
           echo "::add-mask::$ENC_PW"
           echo "DB_URL=postgresql://postgres.ynykjpnetfwqzdnsgkkg:${ENC_PW}@aws-1-eu-west-2.pooler.supabase.com:5432/postgres" >> "$GITHUB_ENV"
       - name: Log ledger state before push
-        run: supabase migration list --db-url "$DB_URL"
+        run: supabase migration list --remote="$DB_URL"
       - name: Apply pending migrations
-        run: supabase db push --db-url "$DB_URL"
+        run: supabase db push --remote="$DB_URL" --yes
       - name: Prove the PROD ledger holds every local migration
         run: |
           set -o pipefail
-          supabase migration list --db-url "$DB_URL" | tee after.txt
+          supabase migration list --remote="$DB_URL" | tee after.txt
           node scripts/check-migration-ledger.js < after.txt
 
   # Edge functions (2612-DEV-954). verify_jwt stays off: pg_cron calls them
@@ -200,7 +201,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v3
         with:
-          version: 2.122.1
+          version: 3.4.0
       - name: Deploy to DEV
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
@@ -208,7 +209,7 @@ jobs:
             exit 1
           fi
           for f in $FUNCTIONS; do
-            supabase functions deploy "$f" --project-ref iymwxdewcpvpjgzewtzk --use-api --no-verify-jwt --yes
+            supabase functions deploy "$f" --remote=iymwxdewcpvpjgzewtzk --use-api --no-verify-jwt --yes
           done
 
   functions-prod:
@@ -227,9 +228,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v3
         with:
-          version: 2.122.1
+          version: 3.4.0
       - name: Deploy to PROD
         run: |
           for f in $FUNCTIONS; do
-            supabase functions deploy "$f" --project-ref ynykjpnetfwqzdnsgkkg --use-api --no-verify-jwt --yes
+            supabase functions deploy "$f" --remote=ynykjpnetfwqzdnsgkkg --use-api --no-verify-jwt --yes
           done

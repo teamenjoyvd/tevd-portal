@@ -24,7 +24,7 @@ Prod ref: `ynykjpnetfwqzdnsgkkg`. This is the same procedure that repaired the D
 
 ```sh
 supabase link --project-ref ynykjpnetfwqzdnsgkkg   # prompts for SUPABASE_DB_PASSWORD
-supabase migration list --linked
+supabase migration list --remote
 ```
 
 Capture the output. Three drift classes to look for:
@@ -38,7 +38,7 @@ Capture the output. Three drift classes to look for:
 ## 2. Schema-vs-files check
 
 ```sh
-supabase db diff --linked
+supabase db diff --remote
 ```
 
 Empty diff = the migration files fully describe prod. Non-empty = schema was changed outside the files (MCP-era DDL): retro-fit an `IF NOT EXISTS`-safe migration file for it (normal `YYYYMMDD_NNN_description.sql` naming) or, if a file already exists, ledger-repair it as applied.
@@ -50,12 +50,12 @@ supabase migration repair --status applied <version> [...]
 supabase migration repair --status reverted <version> [...]
 ```
 
-Repair only touches the ledger table — it never runs SQL. Re-run `supabase migration list --linked` after each batch until local and remote columns match for every row.
+Repair only touches the ledger table — it never runs SQL. Re-run `supabase migration list --remote` after each batch until local and remote columns match for every row.
 
 ## 4. Verify (gate for the workflow)
 
 ```sh
-supabase db push --dry-run --linked
+supabase db push --dry-run --remote
 ```
 
 Must report exactly the expected pending set (usually: none). Paste the output into #570 before approving the first `migrate-prod` run.
