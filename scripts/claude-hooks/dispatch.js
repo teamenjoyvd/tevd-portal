@@ -73,6 +73,21 @@ function bashViolation(command) {
 }
 
 /** Non-blocking warnings (PostToolUse). Returns a message or null. */
+/**
+ * What the file holds after the write. By PostToolUse the edit has landed, so
+ * read it from disk: an Edit's new_string is only the replaced fragment, and
+ * judging the ROLLBACK comment on it warned on files that have one. Falls back
+ * to the payload when the file cannot be read.
+ */
+function writtenContent(ti) {
+  try {
+    if (ti.file_path) return require("fs").readFileSync(ti.file_path, "utf8");
+  } catch {
+    // unreadable or gone: judge what the payload carries
+  }
+  return (ti.content || "") + (ti.new_string || "");
+}
+
 function postWriteWarning(filePath, content) {
   const p = posix(filePath);
   if (rules.isMigrationPath(p) && content && !rules.hasRollbackComment(content)) {
@@ -133,7 +148,7 @@ function main() {
   if (event === "PostToolUse") {
     let warning = null;
     if (tool === "Write" || tool === "Edit") {
-      warning = postWriteWarning(ti.file_path, (ti.content || "") + (ti.new_string || ""));
+      warning = postWriteWarning(ti.file_path, writtenContent(ti));
     } else if (tool === "Bash") {
       warning = bashWarning(ti.command);
     }
