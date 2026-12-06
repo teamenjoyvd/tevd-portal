@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -125,6 +127,21 @@ describe('non-blocking warnings (exit 0 + context)', () => {
     }))
     expect(r.code).toBe(0)
     expect(r.stdout).toContain('ROLLBACK')
+  })
+
+  it('judges an Edit to a migration by the file on disk, not the replaced fragment', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dispatch-'))
+    const file = path.join(dir, 'supabase', 'migrations', '20260716000100_add_thing.sql')
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, 'create table x(id int);\n-- ROLLBACK: drop table x;\n')
+    const withRollback = run(post('Edit', { file_path: file, old_string: 'id int', new_string: 'id bigint' }))
+    expect(withRollback.code).toBe(0)
+    expect(withRollback.stdout).not.toContain('ROLLBACK')
+
+    writeFileSync(file, 'create table x(id bigint);\n')
+    const without = run(post('Edit', { file_path: file, old_string: 'id int', new_string: 'id bigint' }))
+    expect(without.stdout).toContain('ROLLBACK')
+    rmSync(dir, { recursive: true, force: true })
   })
 
   it('warns on commands touching the prod ref or db push', () => {

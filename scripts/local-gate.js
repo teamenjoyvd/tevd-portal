@@ -148,6 +148,31 @@ const MODES = {
   ],
 };
 
+/**
+ * Whether `git push` runs this gate (2612-DEV-1010). Asks git which pre-push
+ * hook it will run — `--git-path` honours core.hooksPath, relative or absolute
+ * (a worktree points at the main checkout's .githooks) — and checks that hook
+ * runs the gate, directly or by handing off to .githooks/pre-push. Comparing
+ * core.hooksPath to the literal ".githooks" warned falsely in both cases.
+ */
+function prePushHookRunsGate({ gitPath = defaultGitHookPath, read = (f) => fs.readFileSync(f, "utf8") } = {}) {
+  const hook = gitPath();
+  if (!hook) return false;
+  let body;
+  try {
+    body = read(hook);
+  } catch {
+    return false;
+  }
+  return /local-gate\.js\s+pre-push|\.githooks\/pre-push/.test(body);
+}
+
+function defaultGitHookPath() {
+  const r = run("git", ["rev-parse", "--git-path", "hooks/pre-push"], { quiet: true });
+  if (!r.ok || !r.stdout.trim()) return null;
+  return path.resolve(ROOT, r.stdout.trim());
+}
+
 function main() {
   const mode = process.argv[2];
   const steps = MODES[mode];
@@ -156,11 +181,8 @@ function main() {
     process.exit(2);
   }
 
-  if (mode === "ci") {
-    const hooks = run("git", ["config", "--get", "core.hooksPath"], { quiet: true });
-    if (hooks.stdout.trim() !== ".githooks") {
-      console.warn("local-gate: the pre-push hook is not enabled. Run once: git config core.hooksPath .githooks");
-    }
+  if (mode === "ci" && !prePushHookRunsGate()) {
+    console.warn("local-gate: the pre-push hook is not enabled. Run once: git config core.hooksPath .githooks");
   }
 
   const results = [];
@@ -187,4 +209,6 @@ function main() {
   if (notRun > 0) console.log(`${notRun} check(s) NOT RUN here: CI must run them before this is green.`);
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { prePushHookRunsGate };
