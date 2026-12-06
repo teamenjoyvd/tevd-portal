@@ -18,6 +18,18 @@ Deno.serve(async (req: Request) => {
   }
 
   const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+  // isTicketedEvent takes only the query it runs. Passing the whole client made
+  // deno check compare it to that narrow shape and fail with TS2589
+  // (2612-DEV-1012); the shared file stays jsr-free for its Node parity test.
+  const ticketLookup = {
+    from: (table: string) => ({
+      select: (columns: string) => ({
+        eq: (column: string, value: string) => ({
+          limit: (n: number) => sb.from(table).select(columns).eq(column, value).limit(n),
+        }),
+      }),
+    }),
+  }
   const workerId = 'email-worker-' + crypto.randomUUID()
 
   // Claim pending/failed email notifications from the queue (up to 10)
@@ -122,7 +134,7 @@ Deno.serve(async (req: Request) => {
 
         const minutesBefore = item.type === 'event_reminder_1h' ? 60 : 15
         // A ticketed event has no shared link (2608-DEV-760).
-        const meetingUrl = event.meeting_url && !(await isTicketedEvent(sb, event)) ? event.meeting_url : null
+        const meetingUrl = event.meeting_url && !(await isTicketedEvent(ticketLookup, event)) ? event.meeting_url : null
         html = buildReminderEmail(name, event.title, minutesBefore, event.start_time, meetingUrl)
       } else if (item.type === 'doc_expiry') {
         const profileId = item.profile_id

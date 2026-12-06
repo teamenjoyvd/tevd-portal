@@ -130,6 +130,18 @@ function replayMigrations() {
   }
 }
 
+/**
+ * deno check on the edge functions (2612-DEV-1012): tsconfig excludes them, so
+ * this is their only type gate. Deno is not part of the Node setup, so a
+ * machine without it reports NOT RUN and CI's job decides.
+ */
+function checkEdgeFunctions() {
+  if (!run("deno", ["--version"], { quiet: true }).ok) {
+    return result(NOT_RUN, "deno is not installed; CI type-checks the edge functions");
+  }
+  return fromRun(run("npm", ["run", "-s", "check:edge"]));
+}
+
 const FAST = [
   ["Node version", checkNode],
   ["Colour tokens", npmScript("check:colors")],
@@ -143,6 +155,7 @@ const MODES = {
   "pre-push": FAST,
   ci: [
     ...FAST,
+    ["Edge functions type check", checkEdgeFunctions],
     ["Build (CI placeholder env)", npmScript("build", CI_BUILD_ENV)],
     ["Replay migrations", replayMigrations],
   ],

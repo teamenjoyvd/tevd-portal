@@ -38,6 +38,19 @@ jobs:
       - run: npm ci
       - run: npm run check-types
 
+  edge-typecheck:
+    # tsconfig.json excludes supabase/functions (Deno), so `npm run
+    # check-types` never sees them; this is their type gate (2612-DEV-1012).
+    name: Edge Functions Type Check
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: npm run check:edge
+
   lint:
     name: Lint
     if: github.event.pull_request.draft != true

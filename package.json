@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "check-types": "tsc --noEmit",
+    "check:edge": "deno check --no-lock --node-modules-dir=none supabase/functions/*/index.ts",
     "test": "vitest run",
     "test:sql": "node scripts/test-ticket-sql.mjs",
     "test:e2e": "playwright test",
