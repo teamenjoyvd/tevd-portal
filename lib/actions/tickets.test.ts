@@ -360,6 +360,19 @@ describe('device', () => {
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: false, code: 'other_device' })
   })
 
+  it('lets a free place join from a second device without moving it (2612-DEV-1020)', async () => {
+    h.tables.ticket_admissions[0].ticket_passes = { status: 'active', ticket_products: { kind: 'free_registration' } }
+    expect((await actions.joinAdmission({ admissionId: A1 })).ok).toBe(true)
+    const first = new Map(h.jar)
+    const claimed = h.tables.ticket_admissions[0].device_token_hash
+    h.jar.clear()
+    expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: true, url: LINK })
+    expect(h.jar.size).toBe(0)
+    expect(h.tables.ticket_admissions[0].device_token_hash).toBe(claimed)
+    for (const [k, v] of first) h.jar.set(k, v)
+    expect(await heldAdmissions(createServiceClient(), EV)).toEqual([{ id: A1, name: 'Ann' }])
+  })
+
   it('refuses an expired code and one for another place', async () => {
     h.tables.ticket_admissions.push(admission({ id: A2 }))
     await actions.requestDeviceCode({ admissionId: A1 })
