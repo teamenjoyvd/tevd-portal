@@ -31,6 +31,8 @@
 | ADR-020 | A linked webinar is priced at €5 on link | 2026-11-29 | Active |
 | ADR-021 | Member notification preferences are enforced where rows are written | 2026-11-30 | Active |
 | ADR-022 | One registration model and the invite journey | 2026-11-30 | Accepted, not yet built |
+| ADR-023 | Zoom is the source for webinar events | 2026-12-01 | Accepted, built in steps |
+| ADR-024 | /bp, the permanent Business Preview link | 2026-12-07 | Accepted, not yet built |
 
 ---
 
@@ -1100,3 +1102,47 @@ The owner wants the flow to be portal ↔ Zoom, with Zoom → Google Calendar on
 - The Zoom app needs the event subscriptions *Webinar created*, *Webinar updated* and *Webinar deleted* on the existing endpoint. Without them nothing breaks: the daily check still runs.
 - Re-delivery is harmless. Every step converges on Zoom's current state: re-read, upsert, or delete.
 - In DEV, `ZOOM_ALLOWED_EVENT_IDS` still limits which webinars the portal reads. An event for any other webinar is logged and ignored.
+
+---
+
+## ADR-024 — /bp, the Permanent Business Preview Link
+
+**Date:** 2026-12-07
+**Status:** Accepted, not yet built (#1025–#1030)
+
+### Context
+Monday's Business Preview is for new people: it is lead generation. Tickets are not on sale (Stripe is not wired), and the ticket flow was too heavy for a first visit. Each member's invite link was tied to one event, so nothing could be printed, posted or forwarded for good. Failures before registration reached only the server log, which Vercel keeps for an hour. The owner wants one permanent link for everyone, every step tracked, and a returning lead to be visible.
+
+### Decision
+1. **Monday is free, permanently.** The Monday Business Preview is one recurring Zoom webinar, linked as series `monday`, whose `free_registration` product covers every session (#1025). ADR-020 adds no €5 product because the series already has one.
+2. **`/bp` is permanent and public** (#1026). It opens the current Monday session until that session ends, then the next one; a cancelled Monday is skipped. The form is name and email, which is what gives each person their own Zoom link and so attendance. The language follows the site's language setting.
+3. **Capacity 100, shown without numbers:** open below 30 registrations, filling up from 30 to 99, full at 100.
+4. **Rate limits on `/bp`:** no per-link cap; a few registrations per hour per device. Capacity is the overall cap.
+5. **A lead is a person, keyed by email** (#1027). Each member has one permanent personal link, `/bp?s=<code>`; plain `/bp` is direct.
+6. **The first member wins, for good.** At registration the lead owner is the earliest member link the portal can tie to the person: the same device's steps that day, or the lead's existing owner. It never changes by itself; an admin can reassign it, and the change is audited. The owner gets the registered and attended emails for every later Monday, whichever link the person came back through. Other members who invited the same person get nothing; admins see them as "also invited by".
+7. **Three layers of identity** (#1028):
+   - *before registration:* the existing anonymous daily hash (2612-DEV-921), no cookie;
+   - *from registration:* a long-lived device cookie, announced by a short note under the form. Set only from registration, so no consent banner is needed;
+   - *across devices:* the email.
+
+   At registration, the day's anonymous steps from that device are joined to the lead.
+8. **Every step is logged**: opened (page beacon, so link previews don't count), form started, submitted and its result (new, returning, refused with its reason), Zoom registration, email delivery, reminder, Join pressed, in the meeting, minutes, and page errors. Only admins see the log. It is kept until an admin purges it, with no automatic roll-up.
+9. **Return leads are visible** (#1029): to admins as a badge and a timeline, to the lead owner in My invites and in the registered email, and to the guest on a remembered device ("Welcome back", one tap).
+10. **One reminder email**, an hour before the start (#1030). No other follow-up: interested guests are followed up offline by their lead owner.
+
+### Consequences
+**Benefits:**
+- One link to print, post and forward, which never expires.
+- Every drop-off and failure has a reason an admin can read, not a one-hour log line.
+- A member keeps credit for the people they brought, across Mondays.
+
+**Risks:**
+- This amends 2612-DEV-921's rule that nobody is recognised across days: a registered lead now is.
+- Credit is lost when someone opens a member's link one day and registers on another day without it (no cookie before registration).
+- A second email address makes a second lead.
+- Anyone who types a registered address on a free event joins as that person (2612-DEV-1022, ADR-022 amendment).
+
+**Mitigations:**
+- The cookie and the log start only at registration, announced under the form; the privacy notice gets a line; `anonymisePerson` covers leads; an admin can purge the log.
+- Admins can reassign an owner and merge two leads.
+- Zoom's `allow_multiple_devices: false` keeps a place to one device at a time.
