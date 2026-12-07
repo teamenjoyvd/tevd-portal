@@ -108,7 +108,15 @@ export async function placeFree(supabase: ServiceClient, input: FreePlaceInput):
     return { ok: true, admissionId: created ? admission.id : null, ready: false, mode: admission.mode as AttendMode }
   }
 
-  // Someone who only typed the address gets nothing on screen: the link goes to its inbox.
+  // 2612-DEV-1022: a free online place is shown again on screen, like a
+  // member's. Free events are lead generation, Join works from any device for
+  // a free place (2612-DEV-1020), and Zoom still allows one device at a time.
+  if (!created && profileId === null && admission.mode === 'online' && (await isFreePass(supabase, admission.pass_id))) {
+    const token = await claimFirstDevice(supabase, admission.id)
+    if (token !== null) await rememberDevice(admission, flow.event.end_time, token)
+    return { ok: true, admissionId: admission.id, ready: admission.status === 'active', mode: 'online' }
+  }
+  // Otherwise someone who only typed the address gets nothing on screen: the link goes to its inbox.
   // A member asking again is the same person, so they see their place.
   if (!created && profileId === null) {
     await emailJoinLink(admission)
@@ -124,6 +132,13 @@ export async function placeFree(supabase: ServiceClient, input: FreePlaceInput):
   // A pending row gets its email from the healing job.
   if (active !== null) after(() => emailJoinLink(active))
   return { ok: true, admissionId: admission.id, ready: active !== null, mode }
+}
+
+/** A place from a free_registration product, not a paid or code pass on the same event. */
+async function isFreePass(supabase: ServiceClient, passId: string): Promise<boolean> {
+  const { data, error } = await supabase.from('ticket_passes').select('ticket_products(kind)').eq('id', passId).maybeSingle()
+  if (error) throw error
+  return data?.ticket_products?.kind === 'free_registration'
 }
 
 /**
