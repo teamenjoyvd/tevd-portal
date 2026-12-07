@@ -226,7 +226,7 @@ export async function redeemCode(input: {
 async function loadAdmission(supabase: ReturnType<typeof createServiceClient>, admissionId: string) {
   const { data, error } = await supabase
     .from('ticket_admissions')
-    .select('*, calendar_events!inner(end_time, tickets_cancelled_at, cancelled_at), ticket_passes!inner(status)')
+    .select('*, calendar_events!inner(end_time, tickets_cancelled_at, cancelled_at), ticket_passes!inner(status, ticket_products(kind))')
     .eq('id', admissionId)
     .eq('mode', 'online')
     .in('status', ['pending_zoom', 'active'])
@@ -248,8 +248,11 @@ export async function joinAdmission(input: { admissionId: string }): Promise<{ o
 
     if (!holdsDevice(row.device_token_hash, (await cookies()).get(deviceCookieName(row.id))?.value)) {
       const token = await claimFirstDevice(supabase, row.id)
-      if (token === null) return fail('other_device')
-      await rememberDevice(row, row.calendar_events.end_time, token)
+      if (token !== null) await rememberDevice(row, row.calendar_events.end_time, token)
+      // 2612-DEV-1020: a free place joins from any device with its link; the
+      // first device still holds it (My place, Interested in joining). Zoom's
+      // allow_multiple_devices: false still keeps it to one device at a time.
+      else if (row.ticket_passes.ticket_products?.kind !== 'free_registration') return fail('other_device')
     }
     const active = row.status === 'active' ? row : await registerQuietly(supabase, row)
     if (active === null || active.zoom_join_link === null) return fail('not_ready')

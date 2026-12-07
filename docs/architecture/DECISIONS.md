@@ -1068,6 +1068,7 @@ The screens never change while the data underneath moves, and if the move stalls
 - Backfilled admissions carry the old token, so links already sent keep working until the event ends.
 - The report job is built and proven on DEV before it is scheduled, the same rule as `tickets-release-left`. Without the scope, "participated" falls back to "joined" and the hub says so.
 - Both new webhook endpoints (Resend, Zoom) are configured per environment, and their secrets are set in the matching Vercel scope (#787).
+**Amendment (2026-12-07, 2612-DEV-1020):** a free place (its pass comes from a `free_registration` product) is not locked to its first device. Join on another device opens the meeting without a one-time code and without moving the claim, so the first device keeps My place and Interested in joining. Free events are lead generation and cost nothing, so the code was friction with nothing to protect; Zoom's `allow_multiple_devices: false` still allows one device at a time. Paid and code places keep the lock.
 
 ---
 
