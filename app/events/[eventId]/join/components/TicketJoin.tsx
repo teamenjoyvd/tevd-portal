@@ -63,7 +63,8 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
             const mine = journey.get(p.id)
             return (
               <div key={p.id} className="space-y-3">
-                <TicketJoinCard admissionId={p.id} name={p.name} lang={lang} held={heldIds.includes(p.id)} />
+                {/* 2612-DEV-1022: on a free event Join claims nothing on another device, so no "claims this device" hint. */}
+                <TicketJoinCard admissionId={p.id} name={p.name} lang={lang} held={heldIds.includes(p.id) || flow.kind === 'free'} />
                 {mine !== undefined && (
                   <MyPlace admissionId={p.id} eventId={event.id} lang={lang} stage={mine.stage} exit={mine.exit}
                     email={mine.email} canFixEmail={mine.canFixEmail} canSwitch={canSwitch && heldIds.includes(p.id)} />

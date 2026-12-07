@@ -189,10 +189,31 @@ describe('free registration', () => {
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: true, url: LINK })
   })
 
-  it('shows nothing to someone who typed an address that is already registered', async () => {
+  it('shows nothing to someone who typed an address that already holds a paid place', async () => {
     answer(false, admission())
     expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: null, ready: false, mode: 'online' })
     expect(h.jar.size).toBe(0)
+    expect(h.send).toHaveBeenCalledOnce()
+  })
+
+  it('shows a free online place again on screen, claiming this device only if unclaimed (2612-DEV-1022)', async () => {
+    h.tables.ticket_passes[0].ticket_products = { kind: 'free_registration' }
+    h.tables.ticket_admissions[0].ticket_passes = { status: 'active', ticket_products: { kind: 'free_registration' } }
+    answer(false, admission())
+    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: A1, ready: true, mode: 'online' })
+    expect([...h.jar.keys()]).toEqual([`tkt_${A1}`])
+    expect(h.send).not.toHaveBeenCalled()
+    // Another device: the place is already claimed, so no cookie here, and Join still works.
+    h.jar.clear()
+    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: A1, ready: true, mode: 'online' })
+    expect(h.jar.size).toBe(0)
+    expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: true, url: LINK })
+  })
+
+  it('still emails, not shows, a free in-person place typed again', async () => {
+    h.tables.ticket_passes[0].ticket_products = { kind: 'free_registration' }
+    answer(false, admission({ mode: 'in_person' }))
+    expect(await actions.registerFree(input)).toEqual({ ok: true, admissionId: null, ready: false, mode: 'in_person' })
     expect(h.send).toHaveBeenCalledOnce()
   })
 
