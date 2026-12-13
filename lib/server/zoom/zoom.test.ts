@@ -312,6 +312,31 @@ describe('importSeries', () => {
     expect(priced.ticket_products).toHaveLength(1)
   })
 
+  it('switches off a paid product left on a session of a free series (2612-DEV-1025)', async () => {
+    const tables: Record<string, Row[]> = { ticket_products: [{ id: 'free', kind: 'free_registration', series_key: 'monday', active: true }] }
+    const db = fakeDb(tables)
+    answer(() => json(200, webinar()), () => json(200, webinar()))
+    await importSeries(db, { ...config, seriesKey: 'monday' })
+    const session = tables.calendar_events[0].id
+    tables.ticket_products.push(
+      { id: 'stray', kind: 'single', event_id: session, series_key: null, active: true },
+      { id: 'eventFree', kind: 'free_registration', event_id: session, series_key: null, active: true },
+    )
+    await importSeries(db, { ...config, seriesKey: 'monday' })
+    expect(tables.ticket_products.find((p) => p.id === 'stray')).toMatchObject({ active: false })
+    expect(tables.ticket_products.find((p) => p.id === 'eventFree')).toMatchObject({ active: true })
+  })
+
+  it('leaves session prices alone on a series that sells', async () => {
+    const tables: Record<string, Row[]> = {}
+    const db = fakeDb(tables)
+    answer(() => json(200, webinar()), () => json(200, webinar()))
+    await importSeries(db, config)
+    tables.ticket_products.push({ id: 'own', kind: 'single', event_id: tables.calendar_events[0].id, series_key: null, active: true })
+    await importSeries(db, config)
+    expect(tables.ticket_products.find((p) => p.id === 'own')).toMatchObject({ active: true })
+  })
+
   it('refuses to relink the webinar under another series', async () => {
     const db = fakeDb({})
     answer(() => json(200, webinar()), () => json(200, webinar()))
