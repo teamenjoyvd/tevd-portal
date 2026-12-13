@@ -70,7 +70,8 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
     return (
       <div className="space-y-4">
         <Message text={t('tickets.register.done')} />
-        {!heldIds.includes(admissionId) && <TicketJoinCard admissionId={admissionId} lang={lang} held />}
+        {/* data-bp-join: /bp logs Join pressed (2612-DEV-1028). */}
+        {!heldIds.includes(admissionId) && <div data-bp-join><TicketJoinCard admissionId={admissionId} lang={lang} held /></div>}
         <Message text={t(ready ? 'tickets.register.sentTo' : 'tickets.join.notReady')} />
       </div>
     )

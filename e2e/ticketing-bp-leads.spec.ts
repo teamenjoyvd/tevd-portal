@@ -93,3 +93,53 @@ test('plain /bp makes a direct lead with no owner', async ({ browser, baseURL })
   await register(browser, baseURL, '', email)
   expect(await lead(email)).toMatchObject({ owner_profile_id: null, first_source: 'direct' })
 })
+
+// ── 2612-DEV-1028: the journey log ─────────────────────────────────────────
+test('the journey log joins the anonymous steps to the lead and remembers the device', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const email = run.email('bp-journey')
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': run.ip() }, viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(`/bp?series=${key}&lang=en&s=${members[0].code}`)
+  await expect(page.getByTestId('bp-device-note')).toContainText('this device is remembered')
+  await page.locator('#ticket-name').fill('Jo Journey')
+  await page.locator('#ticket-email').fill(email)
+  await page.locator('form button[type=submit]').click()
+  await expect(page.getByText(/You are registered|We sent/).first()).toBeVisible({ timeout: 30_000 })
+
+  const cookie = (await context.cookies()).find((c) => c.name === 'tevd_bp_device')
+  expect(cookie?.httpOnly).toBe(true)
+  expect(cookie?.expires ?? 0).toBeGreaterThan(Date.now() / 1000 + 300 * 24 * 3600)
+
+  const l = await lead(email)
+  await expect.poll(async () => {
+    const { data } = await run.sb.from('bp_journey').select('step, result, device_id, link_profile_id').eq('lead_id', l!.id).order('at')
+    return (data ?? []).map((r) => r.step)
+  }, { timeout: 15_000 }).toEqual(expect.arrayContaining(['opened', 'form_started', 'submitted', 'result', 'zoom']))
+  const { data: rows } = await run.sb.from('bp_journey').select('step, result, device_id, link_profile_id').eq('lead_id', l!.id)
+  expect(rows?.find((r) => r.step === 'result')?.result).toBe('new')
+  expect(rows?.find((r) => r.step === 'opened')?.link_profile_id).toBe(members[0].id)
+  expect(new Set(rows?.map((r) => r.device_id))).toEqual(new Set([cookie!.value]))
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await context.close()
+})
+
+test('a refused registration is logged with its reason', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const ip = run.ip()
+  const context = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': ip }, viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(`/bp?series=${key}&lang=en`)
+  for (let i = 0; i < 6; i++) {
+    await page.locator('#ticket-name').fill('Ray Limit')
+    await page.locator('#ticket-email').fill(run.email(`bp-limit-${i}`))
+    await page.locator('form button[type=submit]').click()
+    await expect(page.getByRole('alert').or(page.getByText(/You are registered|We sent/)).first()).toBeVisible({ timeout: 30_000 })
+    if (i < 5) await page.goto(`/bp?series=${key}&lang=en`)
+  }
+  await expect.poll(async () => {
+    const { data } = await run.sb.from('bp_journey').select('error_code').eq('event_id', eventId).eq('step', 'result').eq('result', 'refused')
+    return (data ?? []).map((r) => r.error_code)
+  }, { timeout: 15_000 }).toContain('rate_limited')
+  await context.close()
+})

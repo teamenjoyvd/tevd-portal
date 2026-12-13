@@ -109,6 +109,12 @@ export async function consumeShareVisitSlot(ip: string): Promise<boolean> {
   return consumeSlot(`share-visit:${ip}`, 'share-visit', 60 * 60 * 1000, 30)
 }
 
+// -- /bp journey steps per IP (2612-DEV-1028) ----------------------------------
+// The page reports a handful of steps per view; this only stops a flood.
+export async function consumeBpStepSlot(ip: string): Promise<boolean> {
+  return consumeSlot(`bp-step:${ip}`, 'bp-step', 60 * 60 * 1000, 200)
+}
+
 // -- /bp registrations per device (2612-DEV-1026) -------------------------------
 // ADR-024: no per-link cap on /bp, a few registrations per hour per device; the
 // session's capacity is the overall cap. Before registration a device is its IP

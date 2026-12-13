@@ -38,6 +38,7 @@ export const PUBLIC_ROUTE_PATTERNS = [
   '/api/internal/jobs/(.*)',
   '/api/tickets/checkout',
   '/api/share-links/visit',
+  '/api/bp/step',
   '/api/calendar',
   '/api/calendar/(.*)',
   '/api/events/:id',

@@ -13,6 +13,7 @@ import { loadMember } from '@/app/events/[eventId]/register/components/TicketReg
 import { ShareVisitBeacon } from '@/app/events/[eventId]/register/components/ShareVisitBeacon'
 import { BP_CODE } from '@/lib/server/bp/links'
 import { BpFillBadge } from './components/BpFillBadge'
+import { BpJourney } from './components/BpJourney'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Business Preview' }
@@ -39,6 +40,7 @@ export default async function BpPage({ searchParams }: Props) {
     return (
       <BuyShell brand={brand} title={t('tickets.bp.title', lang)}>
         {beacon}
+        <BpJourney eventId={null} code={code} />
         <p data-testid="bp-none" className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('tickets.bp.none', lang)}</p>
       </BuyShell>
     )
@@ -49,6 +51,7 @@ export default async function BpPage({ searchParams }: Props) {
   return (
     <BuyShell brand={brand} title={session.title} subtitle={formatDateTime(session.start_time)}>
       {beacon}
+      <BpJourney eventId={session.id} code={code} />
       <BpFillBadge fill={fill} lang={lang} />
       {fill === 'full' ? (
         <Message alert text={t('tickets.bp.fullText', lang)} />
@@ -56,8 +59,11 @@ export default async function BpPage({ searchParams }: Props) {
         <TicketRegisterForm eventId={session.id} lang={lang} member={member} heldIds={held.map((h) => h.id)}
           share={null} modes={['online']} bp={{ series: series ?? null, code }} />
       )}
+      {fill !== 'full' && (
+        <p data-testid="bp-device-note" className="text-xs mt-3" style={{ color: 'var(--text-secondary)' }}>{t('tickets.bp.deviceNote', lang)}</p>
+      )}
       {held.length > 0 && (
-        <div className="space-y-4 mt-6 pt-6" style={{ borderTop: '1px solid var(--border-default)' }}>
+        <div data-bp-join className="space-y-4 mt-6 pt-6" style={{ borderTop: '1px solid var(--border-default)' }}>
           {held.map((h) => <TicketJoinCard key={h.id} admissionId={h.id} name={h.name} lang={lang} held />)}
         </div>
       )}

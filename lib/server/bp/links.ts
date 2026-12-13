@@ -24,7 +24,7 @@ export async function memberBpCode(supabase: ServiceClient, profileId: string): 
   throw new Error('no personal /bp code')
 }
 
-export type ClaimedLead = { leadId: string | null; ownerId: string | null }
+export type ClaimedLead = { leadId: string | null; ownerId: string | null; member: boolean; fresh: boolean }
 
 /** First member wins, decided in SQL (bp_claim_lead). A member registering is not a lead. */
 export async function claimLead(
@@ -40,8 +40,8 @@ export async function claimLead(
     p_profile_id: p.profileId,
   })
   if (error) throw error
-  const r = data as { lead_id: string | null; owner_profile_id: string | null }
-  return { leadId: r.lead_id, ownerId: r.owner_profile_id }
+  const r = data as { lead_id: string | null; owner_profile_id: string | null; member: boolean; new?: boolean }
+  return { leadId: r.lead_id, ownerId: r.owner_profile_id, member: r.member, fresh: r.new === true }
 }
 
 /**

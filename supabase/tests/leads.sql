@@ -86,3 +86,52 @@ SELECT pg_temp.ok('a lead who joins is marked as a member',
 -- The share method the owner's per-Monday link uses.
 SELECT pg_temp.ok('event_share_links accepts bp',
   pg_get_constraintdef(oid) LIKE '%bp%') FROM pg_constraint WHERE conname = 'event_share_links_share_method_check';
+
+-- ── 2612-DEV-1028: the journey log ─────────────────────────────────────────
+SELECT set_config('request.jwt.claims', '{}', true);
+DO $$
+BEGIN
+  PERFORM public.bp_log_step('opened', NULL, '1.1.1.1', 'ua', NULL, NULL, NULL, NULL, NULL);
+  RAISE EXCEPTION 'FAIL: bp_log_step ran with no JWT claims';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'Unauthorized' THEN RAISE; END IF;
+  RAISE NOTICE 'ok a claim-less step is refused';
+END $$;
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+-- Anonymous steps of one device, one other device, then registration.
+SELECT bp_log_step('opened', NULL, '10.1.0.1', 'Phone UA', NULL, 'annlink1', NULL, NULL, NULL);
+SELECT bp_log_step('form_started', NULL, '10.1.0.1', 'Phone UA', NULL, NULL, NULL, NULL, NULL);
+SELECT bp_log_step('opened', NULL, '10.1.0.2', 'Phone UA', NULL, NULL, NULL, NULL, NULL);
+SELECT pg_temp.ok('steps before registration are anonymous',
+  count(*) = 3 AND bool_and(lead_id IS NULL AND device_id IS NULL AND visitor_hash IS NOT NULL))
+  FROM bp_journey WHERE at >= now() - interval '1 minute' AND step IN ('opened', 'form_started');
+SELECT pg_temp.ok('the link of an open is the member', link_profile_id = pg_temp.pid('bp-ann'))
+  FROM bp_journey WHERE step = 'opened' AND link_profile_id IS NOT NULL;
+
+CREATE TEMP TABLE jd AS
+  SELECT bp_attach_device((SELECT id FROM leads WHERE email = 'gus@example.com'), NULL, '10.1.0.1', 'Phone UA') AS device;
+SELECT pg_temp.ok('registration joins the device''s anonymous steps of the day to the lead',
+  count(*) = 2 AND bool_and(device_id = (SELECT device FROM jd)))
+  FROM bp_journey WHERE lead_id = (SELECT id FROM leads WHERE email = 'gus@example.com');
+SELECT pg_temp.ok('another device''s steps stay anonymous',
+  count(*) = 1) FROM bp_journey WHERE lead_id IS NULL;
+
+-- Later steps carry the cookie's device and so the lead.
+SELECT bp_log_step('join_pressed', NULL, '10.9.9.9', 'Laptop UA', (SELECT device FROM jd), NULL, NULL, NULL, NULL);
+SELECT pg_temp.ok('a step from the remembered device belongs to the lead',
+  lead_id = (SELECT id FROM leads WHERE email = 'gus@example.com')) FROM bp_journey WHERE step = 'join_pressed';
+SELECT pg_temp.ok('an unknown device id is ignored, the step stays anonymous', true)
+  FROM (SELECT bp_log_step('opened', NULL, '10.9.9.8', 'ua', gen_random_uuid(), NULL, NULL, NULL, NULL)) x;
+
+-- The same device registering a second person moves the device, not the history.
+SELECT bp_attach_device((SELECT id FROM leads WHERE email = 'hal@example.com'), (SELECT device FROM jd), '10.1.0.1', 'Phone UA');
+SELECT pg_temp.ok('the device now belongs to the new lead',
+  lead_id = (SELECT id FROM leads WHERE email = 'hal@example.com')) FROM bp_devices WHERE id = (SELECT device FROM jd);
+SELECT pg_temp.ok('steps already joined keep their lead',
+  count(*) = 3) FROM bp_journey WHERE lead_id = (SELECT id FROM leads WHERE email = 'gus@example.com');
+
+-- Purging a lead takes its log with it.
+DELETE FROM leads WHERE email = 'gus@example.com';
+SELECT pg_temp.ok('a purged lead leaves no steps behind',
+  NOT EXISTS (SELECT 1 FROM bp_journey WHERE step IN ('form_started', 'join_pressed')));

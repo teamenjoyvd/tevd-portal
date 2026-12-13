@@ -17,7 +17,8 @@ import { findPass, verifiedEmails, type TicketPass } from '@/lib/server/tickets/
 import { sendPassCopy } from '@/lib/server/tickets/pass-email'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 import { resolveShareLink } from '@/lib/server/tickets/share'
-import { claimLead, ownerShareToken } from '@/lib/server/bp/links'
+import { claimLead, ownerShareToken, type ClaimedLead } from '@/lib/server/bp/links'
+import { attachBpDevice, bpDevice, logBpStep } from '@/lib/server/bp/journey'
 import { switchAdmissionMode } from '@/lib/server/tickets/switch-mode'
 import { placeFree, registerQuietly, rememberDevice } from '@/lib/server/tickets/free-registration'
 import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, type TicketAdmission } from '@/lib/server/tickets/redeem'
@@ -71,7 +72,7 @@ export async function requestPlace(input: RegisterInput): Promise<RequestResult>
 }
 
 /** 2612-DEV-1027: on /bp the person becomes a lead, and the owner's link is credited. */
-type BpAttribution = { code: string | null; ip: string; userAgent: string }
+type BpAttribution = { code: string | null; ip: string; userAgent: string; lead?: ClaimedLead }
 
 async function registerOrRequest(input: RegisterInput, kind: 'register' | 'request', bp?: BpAttribution): Promise<RegisterResult> {
   const parsed = registerInput.safeParse(input)
@@ -110,7 +111,7 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
         if (full !== '') name = full
       }
     }
-    if (bp !== undefined) shareLinkId = await bpShareLink(supabase, eventId, { ...bp, email, name, profileId })
+    if (bp !== undefined) shareLinkId = await bpShareLink(supabase, eventId, bp, { email, name, profileId })
     return await placeFree(supabase, { eventId, name, email, profileId, mode: parsed.data.mode ?? null, shareLinkId, kind })
   } catch (err) {
     console.error('[tickets] registerFree', err instanceof Error ? err.name : 'error')
@@ -129,12 +130,13 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
 async function bpShareLink(
   supabase: ReturnType<typeof createServiceClient>,
   eventId: string,
-  p: BpAttribution & { email: string; name: string; profileId: string | null },
+  bp: BpAttribution,
+  who: { email: string; name: string; profileId: string | null },
 ): Promise<string | null> {
   try {
-    const { ownerId } = await claimLead(supabase, p)
-    if (ownerId === null) return null
-    return await resolveShareLink(supabase, eventId, await ownerShareToken(supabase, ownerId, eventId))
+    bp.lead = await claimLead(supabase, { ...bp, ...who })
+    if (bp.lead.ownerId === null) return null
+    return await resolveShareLink(supabase, eventId, await ownerShareToken(supabase, bp.lead.ownerId, eventId))
   } catch (err) {
     console.error('[tickets] registerBp lead', err instanceof Error ? err.name : 'error')
     return null
@@ -148,23 +150,53 @@ export type BpRegisterInput = { name: string; email: string; series?: string | n
  * and never taken from the browser. A few per hour per device; no per-link cap.
  */
 export async function registerBp(input: BpRegisterInput): Promise<RegisterResult> {
-  const parsed = person.extend({ series: z.string().max(60).nullish(), code: z.string().max(20).nullish() }).safeParse(input)
-  if (!parsed.success) return fail('invalid_input')
   const h = await headers()
   const ip = await clientIp()
   const userAgent = h.get('user-agent') ?? ''
-  if (!(await consumeBpDeviceSlot({ ip, userAgent }))) return fail('rate_limited')
+  const supabase = createServiceClient()
+  const device = await bpDevice()
+  const code = typeof input?.code === 'string' ? input.code : null
+  // 2612-DEV-1028: every submission and its outcome goes in the journey log.
+  const log = (step: 'submitted' | 'result' | 'zoom', eventId: string | null, more: { result?: string; error?: string; admissionId?: string | null } = {}) =>
+    logBpStep(supabase, { step, eventId, ip, userAgent, device, code, ...more })
+
+  const parsed = person.extend({ series: z.string().max(60).nullish(), code: z.string().max(20).nullish() }).safeParse(input)
+  if (!parsed.success) {
+    await log('result', null, { result: 'refused', error: 'invalid_input' })
+    return fail('invalid_input')
+  }
   let eventId: string
   try {
-    const session = await resolveBpSession(createServiceClient(), bpSeriesKey(parsed.data.series))
-    if (session === null) return fail('not_found')
+    const session = await resolveBpSession(supabase, bpSeriesKey(parsed.data.series))
+    if (session === null) {
+      await log('result', null, { result: 'refused', error: 'not_found' })
+      return fail('not_found')
+    }
     eventId = session.id
   } catch (err) {
     console.error('[tickets] registerBp session', err instanceof Error ? err.name : 'error')
+    await log('result', null, { result: 'refused', error: 'failed' })
     return fail('failed')
   }
-  return registerOrRequest({ eventId, name: parsed.data.name, email: parsed.data.email, mode: 'online' }, 'register',
-    { code: parsed.data.code ?? null, ip, userAgent })
+  await log('submitted', eventId)
+  if (!(await consumeBpDeviceSlot({ ip, userAgent }))) {
+    await log('result', eventId, { result: 'refused', error: 'rate_limited' })
+    return fail('rate_limited')
+  }
+  const bp: BpAttribution = { code: parsed.data.code ?? null, ip, userAgent }
+  const result = await registerOrRequest({ eventId, name: parsed.data.name, email: parsed.data.email, mode: 'online' }, 'register', bp)
+  if (!result.ok) {
+    await log('result', eventId, { result: 'refused', error: result.code })
+    return result
+  }
+  const lead = bp.lead
+  await log('result', eventId, {
+    result: lead === undefined ? 'unknown' : lead.member ? 'member' : lead.fresh ? 'new' : 'returning',
+    admissionId: result.admissionId,
+  })
+  if (result.admissionId !== null) await log('zoom', eventId, { result: result.ready ? 'ok' : 'pending', admissionId: result.admissionId })
+  if (lead?.leadId) await attachBpDevice(supabase, lead.leadId, ip, userAgent)
+  return result
 }
 
 // ── Join with code ──────────────────────────────────────────────────────────
