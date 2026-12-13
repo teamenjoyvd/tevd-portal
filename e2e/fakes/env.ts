@@ -27,5 +27,7 @@ export function fakeEnv(): Record<string, string> {
     STRIPE_WEBHOOK_SECRET: E2E_STRIPE_WEBHOOK_SECRET,
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_e2e',
     SYNC_SECRET: E2E_SYNC_SECRET,
+    // 2612-DEV-1026: /bp?series=e2e-… so each run opens its own sessions.
+    BP_SERIES_PARAM: '1',
   }
 }

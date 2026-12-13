@@ -109,6 +109,15 @@ export async function consumeShareVisitSlot(ip: string): Promise<boolean> {
   return consumeSlot(`share-visit:${ip}`, 'share-visit', 60 * 60 * 1000, 30)
 }
 
+// -- /bp registrations per device (2612-DEV-1026) -------------------------------
+// ADR-024: no per-link cap on /bp, a few registrations per hour per device; the
+// session's capacity is the overall cap. Before registration a device is its IP
+// and browser; people on one network keep a slot each.
+
+export async function consumeBpDeviceSlot({ ip, userAgent }: { ip: string; userAgent: string }): Promise<boolean> {
+  return consumeSlot(`bp-device:${ip}:${keyDigest(userAgent)}`, 'bp-device', 60 * 60 * 1000, 5)
+}
+
 // -- Ticket codes -------------------------------------------------------------
 // Per IP and, when a code is typed, per code. Both must have room.
 
