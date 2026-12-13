@@ -180,3 +180,16 @@ SELECT pg_temp.ok('cancelling a Google event revokes its admissions',
   count(*) = 1 AND bool_and(status = 'revoked')) FROM g, LATERAL cancel_ticketed_session(g.ev, NULL);
 SELECT pg_temp.ok('and marks its tickets cancelled',
   tickets_cancelled_at IS NOT NULL) FROM calendar_events WHERE id = (SELECT ev FROM g);
+
+-- 2612-DEV-1030 (ADR-024): a Monday Business Preview place gets one reminder, the hour before.
+CREATE TEMP TABLE mon AS SELECT pg_temp.event('zoom') AS id;
+UPDATE calendar_events SET series_key = 'monday' WHERE id = (SELECT id FROM mon);
+INSERT INTO ticket_products (kind, event_id, price_cents, entries) SELECT 'free_registration', id, 0, 1 FROM mon;
+CREATE TEMP TABLE r5 AS SELECT pg_temp.reg((SELECT id FROM mon), 'Mona', 'online') AS r;
+SELECT pg_temp.ok('a Monday place gets only the 1-hour reminder',
+  array_agg(type::text) = ARRAY['event_reminder_1h'])
+  FROM notification_queue WHERE admission_id = ((SELECT r FROM r5)->'admission'->>'id')::uuid;
+UPDATE ticket_admissions SET status = 'revoked', cancelled_at = now()
+  WHERE id = ((SELECT r FROM r5)->'admission'->>'id')::uuid;
+SELECT pg_temp.ok('and none once the place is cancelled',
+  count(*) = 0) FROM notification_queue WHERE admission_id = ((SELECT r FROM r5)->'admission'->>'id')::uuid;

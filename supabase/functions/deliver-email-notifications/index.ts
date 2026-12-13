@@ -2,10 +2,12 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { buildReminderEmail, buildHtmlEmail, REMINDER_SUBJECT } from '../_shared/email-templates.ts'
 import { isTicketedEvent } from '../_shared/ticketed-event.ts'
+import { appBaseUrl, joinPageUrl } from '../_shared/app-url.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
+const APP_BASE_URL = appBaseUrl(Deno.env.get('APP_BASE_URL'), SUPABASE_URL)
 
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('SYNC_SECRET')
@@ -117,9 +119,10 @@ Deno.serve(async (req: Request) => {
         // trigger clears its queue, this covers a row already claimed) and an
         // address whose last email to this person bounced: a reminder to it
         // would bounce too.
+        let joinUrl: string | null = null
         if (item.admission_id) {
           const [{ data: admission }, { data: lastMail }] = await Promise.all([
-            sb.from('ticket_admissions').select('status').eq('id', item.admission_id).maybeSingle(),
+            sb.from('ticket_admissions').select('status, mode').eq('id', item.admission_id).maybeSingle(),
             sb.from('notification_delivery_log').select('bounced_at').eq('admission_id', item.admission_id)
               .order('created_at', { ascending: false }).limit(1).maybeSingle(),
           ])
@@ -130,11 +133,13 @@ Deno.serve(async (req: Request) => {
               .eq('id', item.id)
             continue
           }
+          // 2612-DEV-1030: an online place gets the portal's Join button.
+          if (admission.mode === 'online' && APP_BASE_URL !== null) joinUrl = joinPageUrl(APP_BASE_URL, eventId, item.admission_id)
         }
 
         const minutesBefore = item.type === 'event_reminder_1h' ? 60 : 15
         // A ticketed event has no shared link (2608-DEV-760).
-        const meetingUrl = event.meeting_url && !(await isTicketedEvent(ticketLookup, event)) ? event.meeting_url : null
+        const meetingUrl = joinUrl ?? (event.meeting_url && !(await isTicketedEvent(ticketLookup, event)) ? event.meeting_url : null)
         html = buildReminderEmail(name, event.title, minutesBefore, event.start_time, meetingUrl)
       } else if (item.type === 'doc_expiry') {
         const profileId = item.profile_id
