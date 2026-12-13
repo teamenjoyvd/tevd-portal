@@ -4,11 +4,13 @@ import { useEffect } from 'react'
 
 type Step = 'opened' | 'form_started' | 'join_pressed' | 'page_error'
 
-function send(body: Record<string, unknown>) {
-  const json = JSON.stringify(body)
-  const url = '/api/bp/step'
-  const sent = typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(url, new Blob([json], { type: 'application/json' }))
-  if (!sent) void fetch(url, { method: 'POST', body: json, headers: { 'Content-Type': 'application/json' }, keepalive: true }).catch(() => {})
+/** The step goes in the query with no body: a closed tab cannot cut a body off mid-read. */
+function send(step: Record<string, string | null | undefined>) {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(step)) if (v) q.set(k, v)
+  const url = `/api/bp/step?${q}`
+  const sent = typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(url)
+  if (!sent) void fetch(url, { method: 'POST', keepalive: true }).catch(() => {})
 }
 
 /**
@@ -18,7 +20,7 @@ function send(body: Record<string, unknown>) {
  */
 export function BpJourney({ eventId, code }: { eventId: string | null; code: string | null }) {
   useEffect(() => {
-    const step = (s: Step, error?: string) => send({ step: s, event: eventId, code, ...(error ? { error } : {}) })
+    const step = (s: Step, error?: string) => send({ step: s, event: eventId, code, error })
     step('opened')
     let started = false
     let joined = false
