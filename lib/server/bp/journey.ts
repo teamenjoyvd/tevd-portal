@@ -52,20 +52,26 @@ export async function logBpStep(supabase: ServiceClient, s: StepInput): Promise<
 }
 
 /**
- * At registration: ties the day's anonymous steps from this device to the
- * lead and keeps the device in a long-lived cookie, as the note under the form
- * says. No consent banner (ADR-024): it is needed for one-tap registration.
+ * At registration, before the place is taken: the device this browser keeps in
+ * a long-lived cookie, as the note under the form says (no consent banner,
+ * ADR-024: it is needed for one-tap registration). A cookie naming no known
+ * device gets a new one. The cookie is set here, first, because the
+ * registration queues after() work, and once that runs Next no longer lets the
+ * action change cookies.
  */
-export async function attachBpDevice(supabase: ServiceClient, leadId: string, ip: string, userAgent: string): Promise<void> {
-  const { data, error } = await supabase.rpc('bp_attach_device', {
-    p_lead: leadId, p_device: await bpDevice(), p_ip: ip, p_user_agent: userAgent,
-  })
-  if (error || typeof data !== 'string') {
-    console.error('[bp] device not attached', error?.code ?? 'no id')
-    return
+export async function ensureBpDevice(supabase: ServiceClient): Promise<string | null> {
+  const known = await bpDevice()
+  if (known !== null) {
+    const { data } = await supabase.from('bp_devices').select('id').eq('id', known).maybeSingle()
+    if (data !== null) return known
+  }
+  const { data, error } = await supabase.from('bp_devices').insert({}).select('id').single()
+  if (error || data === null) {
+    console.error('[bp] device not made', error?.code ?? 'no id')
+    return null
   }
   try {
-    ;(await cookies()).set(BP_DEVICE_COOKIE, data, {
+    ;(await cookies()).set(BP_DEVICE_COOKIE, data.id, {
       httpOnly: true,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
@@ -73,7 +79,15 @@ export async function attachBpDevice(supabase: ServiceClient, leadId: string, ip
       maxAge: 400 * 24 * 60 * 60,
     })
   } catch (err) {
-    // The browser left before the answer (a closed tab): the place stands, the device is not remembered.
     console.error('[bp] device cookie not set', err instanceof Error ? err.name : 'error')
   }
+  return data.id
+}
+
+/** After registration: the device and the day's anonymous steps from it are tied to the lead. */
+export async function attachBpDevice(supabase: ServiceClient, leadId: string, device: string | null, ip: string, userAgent: string): Promise<void> {
+  const { error } = await supabase.rpc('bp_attach_device', {
+    p_lead: leadId, p_device: device, p_ip: ip, p_user_agent: userAgent,
+  })
+  if (error) console.error('[bp] device not attached', error.code)
 }

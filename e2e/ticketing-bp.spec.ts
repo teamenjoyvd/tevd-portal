@@ -81,7 +81,13 @@ test('30 registrations show filling up, with no count', async ({ page }) => {
   await page.goto(`/bp?series=${key}&lang=en`)
   await expect(page.getByTestId('bp-fill')).toHaveAttribute('data-fill', 'filling')
   await expect(page.getByTestId('bp-fill')).toHaveText('Filling up')
-  await expect(page.locator('body')).not.toContainText('30')
+  // No count anywhere. The random title, the date and the time can hold "30"
+  // themselves, so they are taken out before looking.
+  const shown = (await page.locator('body').innerText())
+    .replaceAll(s.title, '')
+    .replace(/\d{2}\.\d{2}\.\d{4}/g, '')
+    .replace(/\d{1,2}:\d{2}/g, '')
+  expect(shown).not.toMatch(/\b30\b/)
   await expect(page.locator('form')).toHaveCount(1)
 })
 

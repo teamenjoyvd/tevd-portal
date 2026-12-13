@@ -124,6 +124,14 @@ SELECT pg_temp.ok('a step from the remembered device belongs to the lead',
 SELECT pg_temp.ok('an unknown device id is ignored, the step stays anonymous', true)
   FROM (SELECT bp_log_step('opened', NULL, '10.9.9.8', 'ua', gen_random_uuid(), NULL, NULL, NULL, NULL)) x;
 
+-- Page steps past 200 an hour from one IP are dropped; the server's own steps are not.
+SELECT count(bp_log_step('opened', NULL, '10.7.7.7', 'Flood UA', NULL, NULL, NULL, NULL, NULL)) FROM generate_series(1, 205);
+SELECT pg_temp.ok('page steps stop at 200 an hour per IP',
+  count(*) = 200) FROM bp_journey WHERE visitor_hash = private.bp_visitor_hash('10.7.7.7', 'Flood UA');
+SELECT bp_log_step('submitted', NULL, '10.7.7.7', 'Flood UA', NULL, NULL, NULL, NULL, NULL);
+SELECT pg_temp.ok('the server''s own steps are not counted against it',
+  count(*) = 1) FROM bp_journey WHERE visitor_hash = private.bp_visitor_hash('10.7.7.7', 'Flood UA') AND step = 'submitted';
+
 -- The same device registering a second person moves the device, not the history.
 SELECT bp_attach_device((SELECT id FROM leads WHERE email = 'hal@example.com'), (SELECT device FROM jd), '10.1.0.1', 'Phone UA');
 SELECT pg_temp.ok('the device now belongs to the new lead',
