@@ -152,6 +152,13 @@ export const tickets = {
   'tickets.popup.soon': { en: 'Tickets coming soon', bg: 'Билетите идват скоро' },
   'tickets.roleNeedsTicket': { en: 'A role does not include entry: you still need a ticket.', bg: 'Ролята не включва вход: пак ви трябва билет.' },
   'tickets.register.intro': { en: 'Register to join online for free.', bg: 'Регистрирайте се за безплатно онлайн включване.' },
+  // 2612-DEV-1026: /bp, the permanent Business Preview link (ADR-024).
+  'tickets.bp.title': { en: 'Business Preview', bg: 'Бизнес презентация' },
+  'tickets.bp.none': { en: 'The next date is coming soon. Come back to this page: the link stays the same.', bg: 'Следващата дата предстои. Върнете се на тази страница: връзката остава същата.' },
+  'tickets.bp.open': { en: 'Places available', bg: 'Има свободни места' },
+  'tickets.bp.filling': { en: 'Filling up', bg: 'Местата се запълват' },
+  'tickets.bp.full': { en: 'Full', bg: 'Няма места' },
+  'tickets.bp.fullText': { en: 'This session is full. The next Monday opens on this page once it ends.', bg: 'Тази сесия е пълна. Следващият понеделник се отваря на тази страница, след като тя приключи.' },
   'tickets.register.submit': { en: 'Register', bg: 'Регистрация' },
   'tickets.register.done': { en: 'You are registered.', bg: 'Регистрирани сте.' },
   'tickets.register.check': { en: 'This email is already registered. We are sending your link there.', bg: 'Този имейл вече е регистриран. Изпращаме връзката на него.' },

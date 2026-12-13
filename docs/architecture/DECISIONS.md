@@ -32,7 +32,7 @@
 | ADR-021 | Member notification preferences are enforced where rows are written | 2026-11-30 | Active |
 | ADR-022 | One registration model and the invite journey | 2026-11-30 | Accepted, not yet built |
 | ADR-023 | Zoom is the source for webinar events | 2026-12-01 | Accepted, built in steps |
-| ADR-024 | /bp, the permanent Business Preview link | 2026-12-07 | Accepted, not yet built |
+| ADR-024 | /bp, the permanent Business Preview link | 2026-12-07 | Accepted, being built |
 
 ---
 
@@ -1108,7 +1108,7 @@ The owner wants the flow to be portal ↔ Zoom, with Zoom → Google Calendar on
 ## ADR-024 — /bp, the Permanent Business Preview Link
 
 **Date:** 2026-12-07
-**Status:** Accepted, not yet built (#1025–#1030)
+**Status:** Accepted, being built (#1025–#1030)
 
 ### Context
 Monday's Business Preview is for new people: it is lead generation. Tickets are not on sale (Stripe is not wired), and the ticket flow was too heavy for a first visit. Each member's invite link was tied to one event, so nothing could be printed, posted or forwarded for good. Failures before registration reached only the server log, which Vercel keeps for an hour. The owner wants one permanent link for everyone, every step tracked, and a returning lead to be visible.
