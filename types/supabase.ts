@@ -182,6 +182,41 @@ export type Database = {
         }
         Relationships: []
       }
+      bp_link_opens: {
+        Row: {
+          first_seen: string
+          last_seen: string
+          link_profile_id: string
+          opens: number
+          visit_day: string
+          visitor_hash: string
+        }
+        Insert: {
+          first_seen?: string
+          last_seen?: string
+          link_profile_id: string
+          opens?: number
+          visit_day: string
+          visitor_hash: string
+        }
+        Update: {
+          first_seen?: string
+          last_seen?: string
+          link_profile_id?: string
+          opens?: number
+          visit_day?: string
+          visitor_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bp_link_opens_link_profile_id_fkey"
+            columns: ["link_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       calendar_events: {
         Row: {
           access_roles: Database["public"]["Enums"]["user_role"][]
@@ -623,6 +658,149 @@ export type Database = {
           },
         ]
       }
+      lead_invites: {
+        Row: {
+          first_at: string
+          lead_id: string
+          profile_id: string
+        }
+        Insert: {
+          first_at?: string
+          lead_id: string
+          profile_id: string
+        }
+        Update: {
+          first_at?: string
+          lead_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_invites_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_invites_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_owner_changes: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          from_owner: string | null
+          id: string
+          lead_id: string
+          note: string | null
+          to_owner: string | null
+        }
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          from_owner?: string | null
+          id?: string
+          lead_id: string
+          note?: string | null
+          to_owner?: string | null
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          from_owner?: string | null
+          id?: string
+          lead_id?: string
+          note?: string | null
+          to_owner?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_owner_changes_changed_by_fkey"
+            columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_owner_changes_from_owner_fkey"
+            columns: ["from_owner"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_owner_changes_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_owner_changes_to_owner_fkey"
+            columns: ["to_owner"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      leads: {
+        Row: {
+          created_at: string
+          email: string
+          first_seen_at: string
+          first_source: string
+          id: string
+          last_seen_at: string
+          member_profile_id: string | null
+          name: string | null
+          owner_profile_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          first_seen_at?: string
+          first_source: string
+          id?: string
+          last_seen_at?: string
+          member_profile_id?: string | null
+          name?: string | null
+          owner_profile_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          first_seen_at?: string
+          first_source?: string
+          id?: string
+          last_seen_at?: string
+          member_profile_id?: string | null
+          name?: string | null
+          owner_profile_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leads_member_profile_id_fkey"
+            columns: ["member_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_owner_profile_id_fkey"
+            columns: ["owner_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       links: {
         Row: {
           access_roles: string[]
@@ -850,6 +1028,32 @@ export type Database = {
           {
             foreignKeyName: "los_submission_requests_resolved_by_fkey"
             columns: ["resolved_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      member_bp_links: {
+        Row: {
+          code: string
+          created_at: string
+          profile_id: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          profile_id: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "member_bp_links_profile_id_fkey"
+            columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -2808,6 +3012,14 @@ export type Database = {
           upline_abo_number: string
         }[]
       }
+      bp_claim_lead: {
+        Args: { p_code: string | null; p_email: string; p_ip: string; p_name: string; p_profile_id: string | null; p_user_agent: string }
+        Returns: Json
+      }
+      bp_reassign_lead_owner: {
+        Args: { p_actor: string | null; p_lead: string; p_note: string | null; p_owner: string | null }
+        Returns: undefined
+      }
       can_pay_for: {
         Args: { p_beneficiary: string; p_payer: string }
         Returns: boolean
@@ -3237,6 +3449,10 @@ export type Database = {
         Returns: Json
       }
       rebuild_tree_paths: { Args: never; Returns: undefined }
+      record_bp_link_open: {
+        Args: { p_code: string; p_ip: string; p_profile_id: string | null; p_user_agent: string }
+        Returns: boolean
+      }
       record_share_link_visit: {
         Args: { p_ip: string; p_profile_id: string | null; p_token: string; p_user_agent: string }
         Returns: boolean

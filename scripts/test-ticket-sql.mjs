@@ -117,6 +117,11 @@ const bodies = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/fun
 const bodiesPassed = (bodies.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`SQL function bodies (${bodiesPassed} checks)`, bodies.code === 0 && bodiesPassed > 0, bodies.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 // 2612-DEV-1006: SECURITY DEFINER guards fail closed with no JWT claims.
+// 2612-DEV-1027: leads and first-member-wins attribution, same harness.
+const leads = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/leads.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const leadsPassed = (leads.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`leads SQL (${leadsPassed} checks)`, leads.code === 0 && leadsPassed > 0, leads.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 const guards = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/rpc-guards.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
 const guardsPassed = (guards.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`RPC guards SQL (${guardsPassed} checks)`, guards.code === 0 && guardsPassed > 0, guards.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))

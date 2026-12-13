@@ -17,6 +17,7 @@ import { findPass, verifiedEmails, type TicketPass } from '@/lib/server/tickets/
 import { sendPassCopy } from '@/lib/server/tickets/pass-email'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 import { resolveShareLink } from '@/lib/server/tickets/share'
+import { claimLead, ownerShareToken } from '@/lib/server/bp/links'
 import { switchAdmissionMode } from '@/lib/server/tickets/switch-mode'
 import { placeFree, registerQuietly, rememberDevice } from '@/lib/server/tickets/free-registration'
 import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, type TicketAdmission } from '@/lib/server/tickets/redeem'
@@ -69,7 +70,10 @@ export async function requestPlace(input: RegisterInput): Promise<RequestResult>
   return r.ok ? { ok: true, created: r.admissionId !== null } : r
 }
 
-async function registerOrRequest(input: RegisterInput, kind: 'register' | 'request'): Promise<RegisterResult> {
+/** 2612-DEV-1027: on /bp the person becomes a lead, and the owner's link is credited. */
+type BpAttribution = { code: string | null; ip: string; userAgent: string }
+
+async function registerOrRequest(input: RegisterInput, kind: 'register' | 'request', bp?: BpAttribution): Promise<RegisterResult> {
   const parsed = registerInput.safeParse(input)
   if (!parsed.success) return fail('invalid_input')
   const { eventId, shareToken } = parsed.data
@@ -106,6 +110,7 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
         if (full !== '') name = full
       }
     }
+    if (bp !== undefined) shareLinkId = await bpShareLink(supabase, eventId, { ...bp, email, name, profileId })
     return await placeFree(supabase, { eventId, name, email, profileId, mode: parsed.data.mode ?? null, shareLinkId, kind })
   } catch (err) {
     console.error('[tickets] registerFree', err instanceof Error ? err.name : 'error')
@@ -115,17 +120,40 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
 
 // ── /bp (ADR-024, 2612-DEV-1026) ────────────────────────────────────────────
 
-export type BpRegisterInput = { name: string; email: string; series?: string | null }
+/**
+ * The lead's owner, first member wins (bp_claim_lead), and that member's link
+ * for this Monday, so the usual registered and attended notices reach them.
+ * Attribution never stops a registration: a failure is logged and the place is
+ * taken with no link.
+ */
+async function bpShareLink(
+  supabase: ReturnType<typeof createServiceClient>,
+  eventId: string,
+  p: BpAttribution & { email: string; name: string; profileId: string | null },
+): Promise<string | null> {
+  try {
+    const { ownerId } = await claimLead(supabase, p)
+    if (ownerId === null) return null
+    return await resolveShareLink(supabase, eventId, await ownerShareToken(supabase, ownerId, eventId))
+  } catch (err) {
+    console.error('[tickets] registerBp lead', err instanceof Error ? err.name : 'error')
+    return null
+  }
+}
+
+export type BpRegisterInput = { name: string; email: string; series?: string | null; code?: string | null }
 
 /**
  * Registers for whatever Monday session /bp opens now, online, resolved here
  * and never taken from the browser. A few per hour per device; no per-link cap.
  */
 export async function registerBp(input: BpRegisterInput): Promise<RegisterResult> {
-  const parsed = person.extend({ series: z.string().max(60).nullish() }).safeParse(input)
+  const parsed = person.extend({ series: z.string().max(60).nullish(), code: z.string().max(20).nullish() }).safeParse(input)
   if (!parsed.success) return fail('invalid_input')
   const h = await headers()
-  if (!(await consumeBpDeviceSlot({ ip: await clientIp(), userAgent: h.get('user-agent') ?? '' }))) return fail('rate_limited')
+  const ip = await clientIp()
+  const userAgent = h.get('user-agent') ?? ''
+  if (!(await consumeBpDeviceSlot({ ip, userAgent }))) return fail('rate_limited')
   let eventId: string
   try {
     const session = await resolveBpSession(createServiceClient(), bpSeriesKey(parsed.data.series))
@@ -135,7 +163,8 @@ export async function registerBp(input: BpRegisterInput): Promise<RegisterResult
     console.error('[tickets] registerBp session', err instanceof Error ? err.name : 'error')
     return fail('failed')
   }
-  return registerOrRequest({ eventId, name: parsed.data.name, email: parsed.data.email, mode: 'online' }, 'register')
+  return registerOrRequest({ eventId, name: parsed.data.name, email: parsed.data.email, mode: 'online' }, 'register',
+    { code: parsed.data.code ?? null, ip, userAgent })
 }
 
 // ── Join with code ──────────────────────────────────────────────────────────

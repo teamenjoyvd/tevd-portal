@@ -7,14 +7,15 @@ import { useEffect } from 'react'
  * runs scripts, so link-preview bots don't count. Fires once per page view and
  * stores nothing in the browser.
  */
-export function ShareVisitBeacon({ token }: { token: string }) {
+export function ShareVisitBeacon({ token, bp }: { token?: string; bp?: string }) {
   useEffect(() => {
-    const body = JSON.stringify({ token })
+    // 2612-DEV-1027: a member's personal /bp link counts the same way.
+    const body = JSON.stringify(bp !== undefined ? { bp } : { token })
     const url = '/api/share-links/visit'
     const sent =
       typeof navigator.sendBeacon === 'function' &&
       navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))
     if (!sent) void fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json' }, keepalive: true }).catch(() => {})
-  }, [token])
+  }, [token, bp])
   return null
 }
