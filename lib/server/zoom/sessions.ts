@@ -228,6 +228,32 @@ export async function importSeries(
 }
 
 /**
+ * ADR-024 (2612-DEV-1025): a series whose only live product is free registration
+ * (Monday) sells nothing. A paid product left on one of its sessions, from an
+ * earlier one-off link or an admin's price, would keep that session selling, so
+ * linking the series switches it off. Places already bought stay valid.
+ */
+export async function keepFreeSeriesFree(supabase: ServiceClient, seriesKey: string): Promise<number> {
+  const { data: series, error } = await supabase.from('ticket_products').select('kind, active').eq('series_key', seriesKey)
+  if (error) throw error
+  const free = series.some((p) => p.kind === 'free_registration' && p.active)
+  const paid = series.some((p) => p.kind !== 'free_registration' && p.active)
+  if (!free || paid) return 0
+  const { data: events, error: eventsError } = await supabase.from('calendar_events').select('id').eq('series_key', seriesKey)
+  if (eventsError) throw eventsError
+  if (events.length === 0) return 0
+  const { data: off, error: offError } = await supabase
+    .from('ticket_products')
+    .update({ active: false })
+    .in('event_id', events.map((e) => e.id))
+    .not('kind', 'eq', 'free_registration')
+    .eq('active', true)
+    .select('id')
+  if (offError) throw offError
+  return off.length
+}
+
+/**
  * ADR-020: a linked webinar is on sale at €5 straight away. A one-off gets a
  * per-event single; a series with no product of any kind gets a series single.
  * Existing products are never changed, so a price or "free" an admin set stays.
@@ -236,7 +262,10 @@ async function ensureDefaultProduct(supabase: ServiceClient, config: SeriesConfi
   if (config.seriesKey !== null) {
     const { data, error } = await supabase.from('ticket_products').select('id').eq('series_key', config.seriesKey).limit(1)
     if (error) throw error
-    if (data.length > 0) return
+    if (data.length > 0) {
+      await keepFreeSeriesFree(supabase, config.seriesKey)
+      return
+    }
     await insertProduct(supabase, {
       kind: 'single', series_key: config.seriesKey, price_cents: DEFAULT_PRICE_CENTS, entries: 1, validity_days: DEFAULT_SERIES_VALIDITY_DAYS,
     })
