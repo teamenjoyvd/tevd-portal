@@ -18,7 +18,7 @@ import { sendPassCopy } from '@/lib/server/tickets/pass-email'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
 import { resolveShareLink } from '@/lib/server/tickets/share'
 import { claimLead, ownerShareToken, type ClaimedLead } from '@/lib/server/bp/links'
-import { attachBpDevice, bpDevice, logBpStep } from '@/lib/server/bp/journey'
+import { attachBpDevice, bpDevice, ensureBpDevice, logBpStep } from '@/lib/server/bp/journey'
 import { switchAdmissionMode } from '@/lib/server/tickets/switch-mode'
 import { placeFree, registerQuietly, rememberDevice } from '@/lib/server/tickets/free-registration'
 import { healPendingAdmissions, MAX_ZOOM_ATTEMPTS, redeem, type TicketAdmission } from '@/lib/server/tickets/redeem'
@@ -154,7 +154,7 @@ export async function registerBp(input: BpRegisterInput): Promise<RegisterResult
   const ip = await clientIp()
   const userAgent = h.get('user-agent') ?? ''
   const supabase = createServiceClient()
-  const device = await bpDevice()
+  let device = await bpDevice()
   const code = typeof input?.code === 'string' ? input.code : null
   // 2612-DEV-1028: every submission and its outcome goes in the journey log.
   const log = (step: 'submitted' | 'result' | 'zoom', eventId: string | null, more: { result?: string; error?: string; admissionId?: string | null } = {}) =>
@@ -183,6 +183,9 @@ export async function registerBp(input: BpRegisterInput): Promise<RegisterResult
     await log('result', eventId, { result: 'refused', error: 'rate_limited' })
     return fail('rate_limited')
   }
+  // Before the place is taken: the registration queues after() work, and after
+  // that Next no longer lets this action set the device cookie.
+  device = await ensureBpDevice(supabase)
   const bp: BpAttribution = { code: parsed.data.code ?? null, ip, userAgent }
   const result = await registerOrRequest({ eventId, name: parsed.data.name, email: parsed.data.email, mode: 'online' }, 'register', bp)
   if (!result.ok) {
@@ -195,7 +198,7 @@ export async function registerBp(input: BpRegisterInput): Promise<RegisterResult
     admissionId: result.admissionId,
   })
   if (result.admissionId !== null) await log('zoom', eventId, { result: result.ready ? 'ok' : 'pending', admissionId: result.admissionId })
-  if (lead?.leadId) await attachBpDevice(supabase, lead.leadId, ip, userAgent)
+  if (lead?.leadId) await attachBpDevice(supabase, lead.leadId, device, ip, userAgent)
   return result
 }
 
