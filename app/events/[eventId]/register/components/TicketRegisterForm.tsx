@@ -19,8 +19,8 @@ type Props = {
   share: string | null
   /** How this event can be attended, preferred first; never empty. */
   modes: AttendMode[]
-  /** 2612-DEV-1026: on /bp, register for whatever session it opens; full is full. */
-  bp?: { series: string | null }
+  /** 2612-DEV-1026: on /bp, register for whatever session it opens; full is full. 1027: code is ?s=. */
+  bp?: { series: string | null; code: string | null }
 }
 
 const MODE_KEY: Record<AttendMode, TranslationKey> = {
@@ -39,7 +39,7 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
   const input = () => ({ eventId, name: who.name, email: who.email, shareToken: share, mode })
   const register = useMutation({
     mutationFn: async () => {
-      const result = bp ? await registerBp({ name: who.name, email: who.email, series: bp.series }) : await registerFree(input())
+      const result = bp ? await registerBp({ name: who.name, email: who.email, series: bp.series, code: bp.code }) : await registerFree(input())
       if (result.ok) guest.keep(who)
       return result
     },

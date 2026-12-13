@@ -67,6 +67,18 @@ describe('POST /api/share-links/visit', () => {
     expect((await post({ token: 'abc' })).status).toBe(204)
   })
 
+  it('records an open of a personal /bp link (2612-DEV-1027)', async () => {
+    expect((await post({ bp: 'abcd2345' })).status).toBe(204)
+    expect(mockRpc).toHaveBeenCalledWith('record_bp_link_open', {
+      p_code: 'abcd2345', p_ip: '1.2.3.4', p_user_agent: 'Firefox', p_profile_id: null,
+    })
+  })
+
+  it('ignores a malformed /bp code', async () => {
+    for (const b of [{ bp: 'ABC' }, { bp: 'abcd23456' }, { bp: '../x' }]) expect((await post(b)).status).toBe(204)
+    expect(mockRpc).not.toHaveBeenCalled()
+  })
+
   it('keys a request with no forwarded IP as unknown', async () => {
     await post({ token: 'abc' }, {})
     expect(mockSlot).toHaveBeenCalledWith('unknown')

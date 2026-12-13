@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server'
 import { redirect } from 'next/navigation'
 import { InvitesSection } from '../components/InvitesSection'
+import { BpLinkCard } from '../components/BpLinkCard'
 import { ProfileBackLink } from '../components/ProfileBackLink'
 
 export default async function ProfileInvitesPage() {
@@ -19,6 +20,7 @@ export default async function ProfileInvitesPage() {
           border: '1px solid var(--border-default)',
         }}
       >
+        <BpLinkCard />
         <InvitesSection />
       </div>
     </div>

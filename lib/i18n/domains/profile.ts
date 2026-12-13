@@ -163,6 +163,12 @@ export const profile = {
   'profile.bento.expand':             { en: 'Expand',                 bg: 'Разгъни'                         },
   'profile.bento.collapse':           { en: 'Collapse',               bg: 'Свий'                            },
   // InvitesSection
+  // 2612-DEV-1027: the personal Business Preview link (ADR-024).
+  'profile.invites.bpTitle':              { en: 'Your Business Preview link', bg: 'Вашата връзка за Бизнес презентацията' },
+  'profile.invites.bpIntro':              { en: 'Always opens the next Monday session. Whoever registers through it first is your guest for every later Monday too.', bg: 'Винаги отваря следващата сесия в понеделник. Който се регистрира пръв през нея, е ваш гост и за всеки следващ понеделник.' },
+  'profile.invites.bpCopy':               { en: 'Copy',                       bg: 'Копирай'                              },
+  'profile.invites.bpCopied':             { en: 'Link copied',                bg: 'Връзката е копирана'                  },
+  'profile.invites.bpCopyFailed':         { en: 'Could not copy the link',    bg: 'Връзката не можа да бъде копирана'    },
   'profile.invites.title':                { en: 'My Invites',                 bg: 'Моите покани'                         },
   'profile.invites.empty':                { en: 'No results match your filters.', bg: 'Няма резултати за избраните филтри.'  },
   'profile.invites.opens':                { en: 'opens',                      bg: 'отваряния'                            },

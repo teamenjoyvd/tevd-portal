@@ -10,12 +10,14 @@ import { BuyShell } from '@/app/events/[eventId]/buy/components/BuyShell'
 import { Message, TicketJoinCard } from '@/app/events/[eventId]/components/TicketJoinCard'
 import { TicketRegisterForm } from '@/app/events/[eventId]/register/components/TicketRegisterForm'
 import { loadMember } from '@/app/events/[eventId]/register/components/TicketRegister'
+import { ShareVisitBeacon } from '@/app/events/[eventId]/register/components/ShareVisitBeacon'
+import { BP_CODE } from '@/lib/server/bp/links'
 import { BpFillBadge } from './components/BpFillBadge'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Business Preview' }
 
-type Props = { searchParams: Promise<{ series?: string }> }
+type Props = { searchParams: Promise<{ series?: string; s?: string }> }
 
 /**
  * ADR-024 (2612-DEV-1026): one permanent public link. It opens the current
@@ -23,7 +25,10 @@ type Props = { searchParams: Promise<{ series?: string }> }
  * skipped. Registration is online and free; capacity shows as three states.
  */
 export default async function BpPage({ searchParams }: Props) {
-  const { series } = await searchParams
+  const { series, s } = await searchParams
+  // 2612-DEV-1027: a member's personal link, /bp?s=<code>. Anything else is ignored.
+  const code = typeof s === 'string' && BP_CODE.test(s) ? s : null
+  const beacon = code === null ? null : <ShareVisitBeacon bp={code} />
   const supabase = createServiceClient()
   const lang = await getLangFromCookies()
   const brand = t('event.join.brandName', lang)
@@ -33,6 +38,7 @@ export default async function BpPage({ searchParams }: Props) {
   if (session === null || flow === null || flow.kind !== 'free') {
     return (
       <BuyShell brand={brand} title={t('tickets.bp.title', lang)}>
+        {beacon}
         <p data-testid="bp-none" className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('tickets.bp.none', lang)}</p>
       </BuyShell>
     )
@@ -42,12 +48,13 @@ export default async function BpPage({ searchParams }: Props) {
   const [held, member] = await Promise.all([heldAdmissions(supabase, session.id), loadMember(supabase)])
   return (
     <BuyShell brand={brand} title={session.title} subtitle={formatDateTime(session.start_time)}>
+      {beacon}
       <BpFillBadge fill={fill} lang={lang} />
       {fill === 'full' ? (
         <Message alert text={t('tickets.bp.fullText', lang)} />
       ) : (
         <TicketRegisterForm eventId={session.id} lang={lang} member={member} heldIds={held.map((h) => h.id)}
-          share={null} modes={['online']} bp={{ series: series ?? null }} />
+          share={null} modes={['online']} bp={{ series: series ?? null, code }} />
       )}
       {held.length > 0 && (
         <div className="space-y-4 mt-6 pt-6" style={{ borderTop: '1px solid var(--border-default)' }}>

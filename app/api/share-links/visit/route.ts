@@ -10,7 +10,11 @@ import { consumeShareVisitSlot } from '@/lib/rate-limit'
  * scripts, aren't counted. The database decides whether the open counts: an
  * active link, not its owner. Nothing is stored in the browser.
  */
-const bodySchema = z.object({ token: z.string().min(1).max(200) })
+const bodySchema = z.union([
+  z.object({ token: z.string().min(1).max(200) }),
+  // 2612-DEV-1027: a member's personal /bp link, /bp?s=<code>.
+  z.object({ bp: z.string().regex(/^[a-z0-9]{8}$/) }),
+])
 
 const done = () => new Response(null, { status: 204 })
 
@@ -29,12 +33,10 @@ export async function POST(req: Request) {
     profileId = data?.id ?? null
   }
 
-  const { error } = await supabase.rpc('record_share_link_visit', {
-    p_token: body.data.token,
-    p_ip: ip,
-    p_user_agent: req.headers.get('user-agent') ?? '',
-    p_profile_id: profileId,
-  })
-  if (error) console.error('record_share_link_visit failed', { code: error.code, message: error.message })
+  const userAgent = req.headers.get('user-agent') ?? ''
+  const { error } = 'bp' in body.data
+    ? await supabase.rpc('record_bp_link_open', { p_code: body.data.bp, p_ip: ip, p_user_agent: userAgent, p_profile_id: profileId })
+    : await supabase.rpc('record_share_link_visit', { p_token: body.data.token, p_ip: ip, p_user_agent: userAgent, p_profile_id: profileId })
+  if (error) console.error('link visit not recorded', { code: error.code, message: error.message })
   return done()
 }

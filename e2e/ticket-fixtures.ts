@@ -182,6 +182,8 @@ export class TicketRun {
     const { admissions } = await clearEventTickets(this.sb, ids)
     if (ids.length > 0) await ok(this.sb.from('calendar_events').delete().in('id', ids))
     await ok(this.sb.from('notification_delivery_log').delete().like('recipient', `e2e-ticket-${this.id}-%`))
+    // 2612-DEV-1027: the run's /bp leads, with who invited them.
+    await ok(this.sb.from('leads').delete().like('email', `e2e-ticket-${this.id}-%`))
     // Rate-limit slots the run consumed: its recipients, IPs, events and admissions.
     await ok(this.sb.from('rate_limit_events').delete().like('bucket_key', `email:e2e-ticket-${this.id}-%`))
     const keys = [
