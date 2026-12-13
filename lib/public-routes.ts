@@ -12,6 +12,7 @@ import { createRouteMatcher } from '@clerk/nextjs/server'
  *   /sign-in(.*)       auth
  *   /sign-up(.*)       auth
  *   /erc2026           ERC 2026 trip guide (public link, no login required)
+ *   /bp                Business Preview: the current or next Monday session (ADR-024)
  *   /api/webhooks/(.*) Clerk, Zoom, Stripe and Resend webhooks
  *   /api/internal/jobs/(.*) scheduled jobs (no user; x-sync-secret, ADR-018)
  *   /api/tickets/checkout ticket purchase by anyone (rate limited)
@@ -32,6 +33,7 @@ export const PUBLIC_ROUTE_PATTERNS = [
   '/sign-in(.*)',
   '/sign-up(.*)',
   '/erc2026',
+  '/bp',
   '/api/webhooks/(.*)',
   '/api/internal/jobs/(.*)',
   '/api/tickets/checkout',
@@ -57,6 +59,7 @@ export const PUBLIC_SMOKE_ROUTES = [
   '/calendar',
   '/trips',
   '/erc2026',
+  '/bp',
   '/library',
   '/sign-in',
   '/sign-up',

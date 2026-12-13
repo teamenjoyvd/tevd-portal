@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 import { PUBLIC_ROUTE_PATTERNS, isPublicRoute } from '@/lib/public-routes'
 
 describe('PUBLIC_ROUTE_PATTERNS', () => {
-  it('equals the documented 19-entry guest surface exactly', () => {
+  it('equals the documented 20-entry guest surface exactly', () => {
     expect(PUBLIC_ROUTE_PATTERNS).toEqual([
       '/',
       '/about',
@@ -15,6 +15,7 @@ describe('PUBLIC_ROUTE_PATTERNS', () => {
       '/sign-in(.*)',
       '/sign-up(.*)',
       '/erc2026',
+      '/bp',
       '/api/webhooks/(.*)',
       '/api/internal/jobs/(.*)',
       '/api/tickets/checkout',
@@ -25,7 +26,7 @@ describe('PUBLIC_ROUTE_PATTERNS', () => {
       '/api/socials',
       '/api/socials/(.*)',
     ])
-    expect(PUBLIC_ROUTE_PATTERNS).toHaveLength(19)
+    expect(PUBLIC_ROUTE_PATTERNS).toHaveLength(20)
   })
 })
 
@@ -48,6 +49,7 @@ describe('isPublicRoute', () => {
     '/sign-up',
     '/sign-up/verify',
     '/erc2026',
+    '/bp',
     '/api/webhooks/clerk',
     '/api/webhooks/zoom',
     '/api/webhooks/stripe',
@@ -66,7 +68,7 @@ describe('isPublicRoute', () => {
     expect(isPublicRoute(reqFor(path))).toBe(true)
   })
 
-  const privatePaths = ['/profile', '/api/profile', '/api/admin/members', '/api/internal', '/api/internal/other', '/api/admin/zoom/series', '/api/tickets/mine']
+  const privatePaths = ['/bp/anything', '/profile', '/api/profile', '/api/admin/members', '/api/internal', '/api/internal/other', '/api/admin/zoom/series', '/api/tickets/mine']
 
   it.each(privatePaths)('rejects %s', (path) => {
     expect(isPublicRoute(reqFor(path))).toBe(false)

@@ -5,7 +5,8 @@ import { cookies, headers } from 'next/headers'
 import { auth, currentUser } from '@clerk/nextjs/server'
 import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
-import { consumeCodeAttempt, consumeDeviceCodeAttempt, consumeRegistrationSlot } from '@/lib/rate-limit'
+import { consumeBpDeviceSlot, consumeCodeAttempt, consumeDeviceCodeAttempt, consumeRegistrationSlot } from '@/lib/rate-limit'
+import { bpSeriesKey, resolveBpSession } from '@/lib/server/bp/session'
 import { createZoomPort } from '@/lib/server/zoom/port'
 import { claimFirstDevice, createDeviceCode, holdsDevice, moveDevice } from '@/lib/server/tickets/device'
 import { deviceCookieName } from '@/lib/server/tickets/held'
@@ -110,6 +111,31 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
     console.error('[tickets] registerFree', err instanceof Error ? err.name : 'error')
     return fail('failed')
   }
+}
+
+// ── /bp (ADR-024, 2612-DEV-1026) ────────────────────────────────────────────
+
+export type BpRegisterInput = { name: string; email: string; series?: string | null }
+
+/**
+ * Registers for whatever Monday session /bp opens now, online, resolved here
+ * and never taken from the browser. A few per hour per device; no per-link cap.
+ */
+export async function registerBp(input: BpRegisterInput): Promise<RegisterResult> {
+  const parsed = person.extend({ series: z.string().max(60).nullish() }).safeParse(input)
+  if (!parsed.success) return fail('invalid_input')
+  const h = await headers()
+  if (!(await consumeBpDeviceSlot({ ip: await clientIp(), userAgent: h.get('user-agent') ?? '' }))) return fail('rate_limited')
+  let eventId: string
+  try {
+    const session = await resolveBpSession(createServiceClient(), bpSeriesKey(parsed.data.series))
+    if (session === null) return fail('not_found')
+    eventId = session.id
+  } catch (err) {
+    console.error('[tickets] registerBp session', err instanceof Error ? err.name : 'error')
+    return fail('failed')
+  }
+  return registerOrRequest({ eventId, name: parsed.data.name, email: parsed.data.email, mode: 'online' }, 'register')
 }
 
 // ── Join with code ──────────────────────────────────────────────────────────

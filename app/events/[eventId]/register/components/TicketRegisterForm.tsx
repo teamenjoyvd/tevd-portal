@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { registerFree, requestPlace } from '@/lib/actions/tickets'
+import { registerBp, registerFree, requestPlace } from '@/lib/actions/tickets'
 import type { AttendMode } from '@/lib/server/tickets/flow'
 import { t as translate, type TranslationKey } from '@/lib/i18n'
 import {
@@ -19,6 +19,8 @@ type Props = {
   share: string | null
   /** How this event can be attended, preferred first; never empty. */
   modes: AttendMode[]
+  /** 2612-DEV-1026: on /bp, register for whatever session it opens; full is full. */
+  bp?: { series: string | null }
 }
 
 const MODE_KEY: Record<AttendMode, TranslationKey> = {
@@ -26,7 +28,7 @@ const MODE_KEY: Record<AttendMode, TranslationKey> = {
   in_person: 'tickets.register.modeInPerson',
 }
 
-export function TicketRegisterForm({ eventId, lang, member, heldIds, share, modes }: Props) {
+export function TicketRegisterForm({ eventId, lang, member, heldIds, share, modes, bp }: Props) {
   const t = (key: TranslationKey) => translate(key, lang)
   const [name, setName] = useState(member?.name ?? '')
   const [email, setEmail] = useState(member?.email ?? '')
@@ -37,7 +39,7 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
   const input = () => ({ eventId, name: who.name, email: who.email, shareToken: share, mode })
   const register = useMutation({
     mutationFn: async () => {
-      const result = await registerFree(input())
+      const result = bp ? await registerBp({ name: who.name, email: who.email, series: bp.series }) : await registerFree(input())
       if (result.ok) guest.keep(who)
       return result
     },
@@ -75,6 +77,7 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
   }
 
   const full = register.data !== undefined && !register.data.ok && register.data.code === 'full'
+  if (full && bp) return <Message alert text={t('tickets.bp.fullText')} />
   const failure =
     request.isError ? 'failed'
     : request.data !== undefined && !request.data.ok ? request.data.code
