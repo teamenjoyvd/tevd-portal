@@ -135,3 +135,36 @@ SELECT pg_temp.ok('steps already joined keep their lead',
 DELETE FROM leads WHERE email = 'gus@example.com';
 SELECT pg_temp.ok('a purged lead leaves no steps behind',
   NOT EXISTS (SELECT 1 FROM bp_journey WHERE step IN ('form_started', 'join_pressed')));
+
+-- ── 2612-DEV-1029: a person's places across one series ─────────────────────
+CREATE FUNCTION pg_temp.monday(p_series text, p_days integer) RETURNS uuid LANGUAGE sql AS $$
+  INSERT INTO calendar_events (title, start_time, end_time, week_number, source, meeting_url, series_key)
+  VALUES ('series test', now() + make_interval(days => p_days), now() + make_interval(days => p_days, hours => 1), 1,
+          'google', 'https://meet.example/series', p_series)
+  RETURNING id $$;
+CREATE TEMP TABLE mon AS SELECT
+  pg_temp.monday('sql-bp', 1) AS m1, pg_temp.monday('sql-bp', 8) AS m2, pg_temp.monday('sql-bp', 15) AS m3,
+  pg_temp.monday('sql-other', 3) AS other;
+SELECT register_free_admission(e, 'Ray', em, NULL, 'online', 'registration', NULL, gen_random_uuid()::text, gen_random_uuid()::text)
+  FROM (VALUES ((SELECT m1 FROM mon), 'ray@example.com'), ((SELECT m2 FROM mon), 'Ray@Example.com'),
+               ((SELECT m3 FROM mon), ' RAY@example.com'), ((SELECT other FROM mon), 'ray@example.com')) AS v(e, em);
+UPDATE ticket_admissions SET attended_online_at = now() WHERE event_id = (SELECT m2 FROM mon);
+
+SELECT pg_temp.ok('one person''s places in the series, matched case-blind, other series left out',
+  count(*) = 3 AND bool_and(email = 'ray@example.com'))
+  FROM series_place_history('sql-bp', ARRAY['RAY@EXAMPLE.COM ']);
+SELECT pg_temp.ok('the attended Monday is marked',
+  count(*) FILTER (WHERE attended_online_at IS NOT NULL) = 1) FROM series_place_history('sql-bp', ARRAY['ray@example.com']);
+SELECT pg_temp.ok('someone with no places has no rows',
+  count(*) = 0) FROM series_place_history('sql-bp', ARRAY['nobody@example.com']);
+
+SELECT set_config('request.jwt.claims', '{}', true);
+DO $$
+BEGIN
+  PERFORM * FROM public.series_place_history('sql-bp', ARRAY['ray@example.com']);
+  RAISE EXCEPTION 'FAIL: series_place_history ran with no JWT claims';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'Unauthorized' THEN RAISE; END IF;
+  RAISE NOTICE 'ok a claim-less history read is refused';
+END $$;
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);

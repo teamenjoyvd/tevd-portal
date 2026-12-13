@@ -166,6 +166,7 @@ export const profile = {
   // 2612-DEV-1027: the personal Business Preview link (ADR-024).
   'profile.invites.bpTitle':              { en: 'Your Business Preview link', bg: 'Вашата връзка за Бизнес презентацията' },
   'profile.invites.bpIntro':              { en: 'Always opens the next Monday session. Whoever registers through it first is your guest for every later Monday too.', bg: 'Винаги отваря следващата сесия в понеделник. Който се регистрира пръв през нея, е ваш гост и за всеки следващ понеделник.' },
+  'profile.invites.backAgain':            { en: 'Back again ({{nth}} time)',   bg: 'Отново тук ({{nth}} път)'              },
   'profile.invites.bpCopy':               { en: 'Copy',                       bg: 'Копирай'                              },
   'profile.invites.bpCopied':             { en: 'Link copied',                bg: 'Връзката е копирана'                  },
   'profile.invites.bpCopyFailed':         { en: 'Could not copy the link',    bg: 'Връзката не можа да бъде копирана'    },

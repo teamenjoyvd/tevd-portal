@@ -11,6 +11,7 @@ import { emailJoinLink } from './link-email'
 import { withFreshCodes } from './passes'
 import { registerWithZoom, type TicketAdmission } from './redeem'
 import type { TicketError } from '@/lib/actions/tickets'
+import { admissionReturnNth } from '@/lib/server/bp/returns'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
@@ -147,6 +148,16 @@ async function isFreePass(supabase: ServiceClient, passId: string): Promise<bool
  * Opens are counted by the register page's beacon (2612-DEV-921), so the old
  * click counter is no longer bumped here.
  */
+/** 2612-DEV-1029: a return in the event's series, for the sharer's email; never blocks it. */
+async function returnNth(supabase: ServiceClient, admissionId: string): Promise<number | null> {
+  try {
+    return await admissionReturnNth(supabase, admissionId)
+  } catch (err) {
+    console.error('[tickets] return count', err instanceof Error ? err.name : 'error')
+    return null
+  }
+}
+
 async function creditShare(supabase: ServiceClient, admissionId: string, shareLinkId: string, created: boolean, name: string) {
   try {
     const { data, error } = await supabase
@@ -157,7 +168,7 @@ async function creditShare(supabase: ServiceClient, admissionId: string, shareLi
       .select('id')
     if (error) throw error
     if (!created || data.length === 0) return
-    notifySharerOfRegistration(shareLinkId, name)
+    notifySharerOfRegistration(shareLinkId, name, await returnNth(supabase, admissionId))
   } catch (err) {
     console.error('[tickets] share credit', err instanceof Error ? err.name : 'error')
   }

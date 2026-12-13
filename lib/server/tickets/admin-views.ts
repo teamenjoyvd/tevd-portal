@@ -2,6 +2,7 @@ import type { createServiceClient } from '@/lib/supabase/service'
 import { normalizeUnlockCode } from './codes'
 import { MAX_EMAIL_ATTEMPTS } from './pass-email'
 import { MAX_ZOOM_ATTEMPTS } from './redeem'
+import { seriesReturns, type Returning } from '@/lib/server/bp/returns'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 const LIMIT = 50
@@ -114,6 +115,8 @@ function toAdmission({ zoom_ref, calendar_events: event, ...admission }: Admissi
     eventStart: event.start_time,
     /** Revoked here, still registered in Zoom. */
     zoomCancelFailed: admission.status === 'revoked' && zoom_ref !== null,
+    /** 2612-DEV-1029: back for the series again; only on one session's list. */
+    returning: null as Returning | null,
   }
 }
 export type AdminAdmission = ReturnType<typeof toAdmission>
@@ -127,7 +130,7 @@ export type AdminAdmissions = {
 
 export async function listAdmissions(supabase: ServiceClient, eventId: string): Promise<AdminAdmissions> {
   const [event, rows] = await Promise.all([
-    supabase.from('calendar_events').select('online_capacity, in_person_capacity').eq('id', eventId).maybeSingle(),
+    supabase.from('calendar_events').select('id, series_key, online_capacity, in_person_capacity').eq('id', eventId).maybeSingle(),
     admissionQuery(supabase).eq('event_id', eventId),
   ])
   if (event.error) throw event.error
@@ -138,7 +141,21 @@ export async function listAdmissions(supabase: ServiceClient, eventId: string): 
     inPerson: used('in_person'),
     onlineCapacity: event.data?.online_capacity ?? null,
     inPersonCapacity: event.data?.in_person_capacity ?? null,
-    admissions: rows.data.map(toAdmission),
+    admissions: await withReturns(supabase, event.data, rows.data.map(toAdmission)),
+  }
+}
+
+/** 2612-DEV-1029: marks the people back for the series again. A failure only leaves the marks off. */
+async function withReturns(
+  supabase: ServiceClient, event: { id: string; series_key: string | null } | null, admissions: AdminAdmission[],
+): Promise<AdminAdmission[]> {
+  if (event === null || event.series_key === null) return admissions
+  try {
+    const returns = await seriesReturns(supabase, event, admissions.map((a) => a.attendee_email ?? ''))
+    return admissions.map((a) => ({ ...a, returning: a.attendee_email ? returns.get(a.attendee_email.trim().toLowerCase()) ?? null : null }))
+  } catch (err) {
+    console.error('[admin tickets] returns', err instanceof Error ? err.name : 'error')
+    return admissions
   }
 }
 
