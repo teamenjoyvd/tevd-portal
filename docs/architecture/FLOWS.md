@@ -273,6 +273,11 @@ sequenceDiagram
 
 ---
 
+### /bp, the permanent Business Preview link (ADR-024)
+- **Page (2612-DEV-1026):** `app/bp/page.tsx`, public. `resolveBpSession` (`lib/server/bp/session.ts`) opens the series `monday` session that has not ended, earliest first, skipping a cancelled one; none (or one whose flow is not free) shows "next date coming soon", never an error. Capacity shows as open (below 30 online places), filling up (30 and over) or full (at the session's `online_capacity`, else 100), never a count; `ticket_admit` enforces the capacity (`TK008`). Language follows the site's cookie.
+- **Registering:** the shared register form in `bp` mode calls `registerBp`, which resolves the session on the server (never from the browser), registers online through the same path as `registerFree`, and spends a `bp-device` slot: 5 an hour per IP and browser, no per-link cap. A remembered device registers in one tap; a device holding a place sees its Join card.
+- **Browser tests** run their own series with `?series=e2e-…`, honoured only when the E2E dev server sets `BP_SERIES_PARAM` (`e2e/ticketing-bp.spec.ts`).
+
 ### Ticket Purchase (ADR-019)
 1. `/events/[id]/buy` → `POST /api/tickets/checkout`: `pending` order, then a Checkout Session whose id is stored on it.
 2. Paid: the Stripe webhook and `/events/[id]/buy/return` both call `fulfillOrder` → `fulfill_ticket_order` issues the pass once. A door order also uses one entry.

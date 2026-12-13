@@ -13,7 +13,7 @@ import { TicketRegisterForm } from './TicketRegisterForm'
 type Props = { supabase: ReturnType<typeof createServiceClient>; flow: TicketFlow; lang: 'en' | 'bg'; share: string | null }
 
 /** The same address registerFree() enforces: the verified primary one. */
-async function loadMember(supabase: Props['supabase']) {
+export async function loadMember(supabase: Props['supabase']) {
   const { userId } = await auth()
   if (!userId) return null
   const email = (await currentUser())?.primaryEmailAddress

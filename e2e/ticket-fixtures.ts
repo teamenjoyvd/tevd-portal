@@ -190,6 +190,7 @@ export class TicketRun {
       ...admissions.map((id) => `ticket-device:${id}`),
     ]
     if (keys.length > 0) await ok(this.sb.from('rate_limit_events').delete().in('bucket_key', keys))
+    for (const ip of this.ips) await ok(this.sb.from('rate_limit_events').delete().like('bucket_key', `bp-device:${ip}:%`))
     for (const { session } of this.events) await fake('/forget', { session, emailPart: `e2e-ticket-${this.id}-` })
   }
 }
