@@ -465,7 +465,16 @@ export async function anonymisePerson(deps: AdminDeps, email: string) {
   if (error) throw error
   await scrubDeliveryLog(deps, email)
   await dropUnmatched(deps, email)
+  await dropLead(deps, email)
   return { zoomFailed: await cancelAllInZoom(deps, data) }
+}
+
+/** 2612-DEV-1027: the person's lead goes, with who invited them and its owner history. */
+async function dropLead(deps: AdminDeps, email: string) {
+  const address = email.trim().toLowerCase()
+  if (address === '') return
+  const { error } = await deps.supabase.from('leads').delete().eq('email', address)
+  if (error) throw error
 }
 
 /** Zoom report rows kept under this address (2612-DEV-936) go entirely: they are only who joined. */
