@@ -32,6 +32,12 @@ const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 // silently omitted from the other two.
 const AUTHENTICATED_SPECS = /(admin-auth|admin-mobile-auth|admin-tickets-auth|los-submission-auth|profile-bento-auth|payments-on-behalf|payments-guest|event-registrations-auth|member-role-cancel-auth|admin-cancel-event-auth|admin-zoom-discovery-auth|admin-reminders-auth|admin-insights-auth|admin-unmatched-auth|roles-board-auth|notifications-auth|install-app-auth|admin-calendar-list-auth)\.spec\.ts/
 
+// 2612-DEV-1028: CI runs every project on a production build (E2E_SERVER=production,
+// scripts/e2e-server.js). Under load the dev runtime starts failing ticketed
+// pages for good, and the ticketing specs alone now make enough registrations
+// to get there. The separate projects below are what met it first.
+const PRODUCTION_SERVER = process.env.E2E_SERVER === 'production'
+
 // Own project, run on its own server: after the other authenticated specs, Next
 // 16.2.10's dev runtime fails to render ticketed event pages ("Object prototype
 // may only be an Object or null", React debug decoding, absent from the
@@ -124,7 +130,10 @@ export default defineConfig({
         url: `${FAKE_URL}/health`,
         reuseExistingServer: !process.env.CI,
       }, {
-        command: 'npm run dev',
+        // E2E_SERVER=production (CI): a production build and `next start`,
+        // through scripts/e2e-server.js, which refuses to run on anything but a
+        // local or DEV database. Otherwise the dev server.
+        command: PRODUCTION_SERVER ? 'node scripts/e2e-server.js' : 'npm run dev',
         // Zoom, Resend and Stripe never see a test (2611-DEV-803).
         env: fakeEnv(),
         url: 'http://localhost:3400',
@@ -136,6 +145,7 @@ export default defineConfig({
         // by hand had become a required, undocumented step. A warm server is
         // still reused instantly (reuseExistingServer), so this costs nothing
         // on the common path; it only buys a cold start the time it needs.
-        timeout: 300_000,
+        // A production server may build first: 900s.
+        timeout: PRODUCTION_SERVER ? 900_000 : 300_000,
       }],
 })

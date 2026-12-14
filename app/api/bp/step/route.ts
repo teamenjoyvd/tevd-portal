@@ -8,8 +8,7 @@ import { BP_PAGE_STEPS, bpDevice, logBpStep } from '@/lib/server/bp/journey'
  * Before registration the step is keyed by the daily visitor hash; after, by
  * the device cookie set at registration. The step comes in the query, never a
  * body: a tab closed while a body is still arriving aborts the request mid-read.
- * One database call per step: bp_log_step applies the per-IP flood limit itself
- * (two awaited calls per beacon left the dev server failing later renders).
+ * One database call per step: bp_log_step applies the per-IP flood limit itself.
  */
 const bodySchema = z.object({
   step: z.enum(BP_PAGE_STEPS),
