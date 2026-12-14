@@ -214,10 +214,15 @@ jobs:
       - name: Install Playwright chromium
         if: steps.check.outputs.ready == 'true'
         run: bash scripts/playwright-install.sh
+      # 2612-DEV-1028: all three runs use a production build and `next start`
+      # (scripts/e2e-server.js), built once by the first run: the dev runtime
+      # fails ticketed pages under load. The build needs the same env as the
+      # server, so it happens inside Playwright's webServer, not as its own step.
       - name: Run authenticated Playwright project
         if: steps.check.outputs.ready == 'true'
         run: npx playwright test --project=authenticated
         env:
+          E2E_SERVER: production
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_APP_URL: "http://localhost:3400"
@@ -250,6 +255,7 @@ jobs:
         if: '!cancelled() && steps.check.outputs.ready == ''true'''
         run: PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/ticketed-auth npx playwright test --project=ticketed-auth
         env:
+          E2E_SERVER: production
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_APP_URL: "http://localhost:3400"
@@ -282,6 +288,7 @@ jobs:
         if: '!cancelled() && steps.check.outputs.ready == ''true'''
         run: PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/ticketing npx playwright test --project=ticketing
         env:
+          E2E_SERVER: production
           DEBUG: pw:webserver
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}

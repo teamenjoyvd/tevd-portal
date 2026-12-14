@@ -182,6 +182,116 @@ export type Database = {
         }
         Relationships: []
       }
+      bp_devices: {
+        Row: {
+          created_at: string
+          id: string
+          last_seen_at: string
+          lead_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          last_seen_at?: string
+          lead_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          last_seen_at?: string
+          lead_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bp_devices_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bp_journey: {
+        Row: {
+          admission_id: string | null
+          at: string
+          device_id: string | null
+          error_code: string | null
+          event_id: string | null
+          id: number
+          lead_id: string | null
+          link_profile_id: string | null
+          result: string | null
+          step: string
+          visit_day: string
+          visitor_hash: string | null
+        }
+        Insert: {
+          admission_id?: string | null
+          at?: string
+          device_id?: string | null
+          error_code?: string | null
+          event_id?: string | null
+          id?: number
+          lead_id?: string | null
+          link_profile_id?: string | null
+          result?: string | null
+          step: string
+          visit_day?: string
+          visitor_hash?: string | null
+        }
+        Update: {
+          admission_id?: string | null
+          at?: string
+          device_id?: string | null
+          error_code?: string | null
+          event_id?: string | null
+          id?: number
+          lead_id?: string | null
+          link_profile_id?: string | null
+          result?: string | null
+          step?: string
+          visit_day?: string
+          visitor_hash?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bp_journey_admission_id_fkey"
+            columns: ["admission_id"]
+            isOneToOne: false
+            referencedRelation: "ticket_admissions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bp_journey_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "bp_devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bp_journey_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "calendar_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bp_journey_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bp_journey_link_profile_id_fkey"
+            columns: ["link_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bp_link_opens: {
         Row: {
           first_seen: string
@@ -3012,9 +3122,27 @@ export type Database = {
           upline_abo_number: string
         }[]
       }
+      bp_attach_device: {
+        Args: { p_device: string | null; p_ip: string; p_lead: string; p_user_agent: string }
+        Returns: string
+      }
       bp_claim_lead: {
         Args: { p_code: string | null; p_email: string; p_ip: string; p_name: string; p_profile_id: string | null; p_user_agent: string }
         Returns: Json
+      }
+      bp_log_step: {
+        Args: {
+          p_admission: string | null
+          p_code: string | null
+          p_device: string | null
+          p_error: string | null
+          p_event: string | null
+          p_ip: string
+          p_result: string | null
+          p_step: string
+          p_user_agent: string
+        }
+        Returns: undefined
       }
       bp_reassign_lead_owner: {
         Args: { p_actor: string | null; p_lead: string; p_note: string | null; p_owner: string | null }
