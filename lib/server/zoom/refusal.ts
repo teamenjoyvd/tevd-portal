@@ -2,6 +2,8 @@ import type { ZoomWebinar } from './client'
 
 /** A one-off webinar, one session (2611-DEV-859). */
 export const ONE_OFF = 5
+/** Zoom's approval_type for "registration not required". */
+export const NO_REGISTRATION = 2
 /** A recurring webinar with fixed times. Recurring with no fixed time (6) has no sessions to import. */
 export const RECURRING_FIXED = 9
 

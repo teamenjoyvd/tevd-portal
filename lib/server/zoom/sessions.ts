@@ -5,7 +5,7 @@ import { toSofiaLocalInput } from '@/lib/format'
 import { countRegistrants, getWebinar, updateWebinarSettings, ZoomError, type ZoomWebinar } from './client'
 import { sameZoomSession, uniqueMatch } from './session-match'
 import { discoverWebinars } from './discovery'
-import { ONE_OFF, RECURRING_FIXED, refusalReason, settingsFix } from './refusal'
+import { NO_REGISTRATION, ONE_OFF, RECURRING_FIXED, refusalReason, settingsFix } from './refusal'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 type EventInsert = Database['public']['Tables']['calendar_events']['Insert']
@@ -85,7 +85,10 @@ export async function importSeries(
   const fix = options.fixSettings ? settingsFix(webinar) : null
   if (fix !== null) {
     // ADR-017: changing registration_type is assumed to drop every registration.
-    if (fix.registration_type !== undefined && (await countRegistrants(input.eventRef)) > 0) {
+    // 2612-DEV-1044: with registration off (approval_type 2) there is nobody to
+    // drop, and Zoom refuses the registrant lookup, so it is not made.
+    const registrationOn = webinar.settings.approval_type !== NO_REGISTRATION
+    if (fix.registration_type !== undefined && registrationOn && (await countRegistrants(input.eventRef)) > 0) {
       return { ok: false, code: 'has_registrants' }
     }
     await updateWebinarSettings(input.eventRef, fix)

@@ -366,6 +366,14 @@ describe('importSeries with fixSettings (2612-DEV-976)', () => {
     expect(JSON.parse(String(patch?.[1].body))).toEqual({ settings: { registration_type: 2, approval_type: 1 } })
   })
 
+  it('links a webinar made with no registration, without asking Zoom for registrants (2612-DEV-1044)', async () => {
+    answer(() => json(200, webinar({ settings: { registration_type: 1, approval_type: 2 } })), noContent, () => json(200, webinar()))
+    expect(await importSeries(fakeDb({}), config, { fixSettings: true })).toMatchObject({ ok: true, created: 3 })
+    expect(apiCalls().some(([url]) => String(url).includes('/registrants'))).toBe(false)
+    const patch = apiCalls().find(([, init]) => init.method === 'PATCH')
+    expect(JSON.parse(String(patch?.[1].body))).toEqual({ settings: { registration_type: 2, approval_type: 1 } })
+  })
+
   it('refuses, writing nothing, when that switch would drop registrations', async () => {
     const tables: Record<string, Row[]> = {}
     answer(() => json(200, webinar({ settings: { registration_type: 1, approval_type: 1 } })), count(0), count(3))
