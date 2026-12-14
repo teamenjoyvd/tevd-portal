@@ -40,6 +40,13 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No supabase/ changes — replay skipped, check passes."
           fi
+      # PROD's plain `db push` (migrate-prod.yml) refuses a migration dated
+      # before the newest one it holds, so every migration this PR adds must
+      # sort after the base's newest (2612-DEV-1040). Before the replay: it
+      # needs no Docker and names the fix.
+      - name: Migrations dated after the base's newest
+        if: steps.diff.outputs.changed == 'true'
+        run: node scripts/check-migration-order.js "origin/${{ github.base_ref }}"
       # Keeps image-pull connections off Supabase's fixed host ports, which sit in
       # the ephemeral range; reasoning in ci.yml "Reserve Supabase ports".
       - name: Reserve Supabase ports from the ephemeral range
