@@ -8,7 +8,7 @@ import { resolveProfileEmail } from '@/lib/server/profile-email'
 import { getEmailConfig, isEmailAllowedFor, sendNotificationEmail, type SendEmailPayload } from '@/lib/email/send'
 import { consumeEmailCap } from '@/lib/rate-limit'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
-import { ShareGuestRegisteredEmail } from '@/lib/email/templates/ShareGuestRegisteredEmail'
+import { ShareGuestRegisteredEmail, registeredSubject } from '@/lib/email/templates/ShareGuestRegisteredEmail'
 import { ShareGuestAttendedEmail } from '@/lib/email/templates/ShareGuestAttendedEmail'
 import { ShareGuestCancelledEmail } from '@/lib/email/templates/ShareGuestCancelledEmail'
 import { ShareGuestInterestedEmail } from '@/lib/email/templates/ShareGuestInterestedEmail'
@@ -120,7 +120,7 @@ async function sendShareNotification(payload: SendEmailPayload): Promise<void> {
 // ── Public API ────────────────────────────────────────────────────────────
 
 /** Fire-and-forget: notify sharer that a guest registered through their link. */
-export function notifySharerOfRegistration(shareLinkId: string, guestName: string): void {
+export function notifySharerOfRegistration(shareLinkId: string, guestName: string, returnNth: number | null = null): void {
   resolveShareLinkContext(shareLinkId, guestName)
     .then(async ctx => {
       if (!ctx) return
@@ -130,11 +130,10 @@ export function notifySharerOfRegistration(shareLinkId: string, guestName: strin
           guestName:  ctx.guestName,
           eventTitle: ctx.eventTitle,
           lang:       ctx.lang,
+          returnNth,
         }),
       )
-      const subject = ctx.lang === 'bg'
-        ? `${ctx.guestName} се регистрира за ${ctx.eventTitle}`
-        : `${ctx.guestName} registered for ${ctx.eventTitle}`
+      const subject = registeredSubject(ctx.lang, ctx.guestName, ctx.eventTitle, returnNth)
       await sendShareNotification({
         to:       ctx.sharerEmail,
         recipientProfileId: ctx.sharerId,

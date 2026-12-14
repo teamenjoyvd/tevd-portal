@@ -49,6 +49,7 @@ vi.mock('@/lib/email/templates/render', () => ({
 }))
 vi.mock('@/lib/email/templates/ShareGuestRegisteredEmail', () => ({
   ShareGuestRegisteredEmail: () => null,
+  registeredSubject: () => 'Guest registered',
 }))
 vi.mock('@/lib/email/templates/ShareGuestAttendedEmail', () => ({
   ShareGuestAttendedEmail: () => null,

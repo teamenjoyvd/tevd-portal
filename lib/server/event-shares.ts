@@ -1,6 +1,10 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js'
 import { guestStatus } from '@/lib/invites'
 import { countVisits, matchesJourneyFilter, type Exit, type JourneyRow, type Stage, type VisitRow } from '@/lib/journey'
+import { seriesReturns } from '@/lib/server/bp/returns'
+import type { createServiceClient } from '@/lib/supabase/service'
+
+type ServiceClient = ReturnType<typeof createServiceClient>
 
 export interface EventShareFilters {
   eventId?: string | null
@@ -26,6 +30,8 @@ export interface EventShareGuest {
   created_at: string
   /** 2607-DEV-593: the guest asked this sharer to get in touch about joining. */
   interested_at: string | null
+  /** 2612-DEV-1029: which time this is for the guest in the event's series, from the 2nd; else null. */
+  back_again: number | null
 }
 
 export interface EventShareLink {
@@ -38,7 +44,7 @@ export interface EventShareLink {
   visitors: number
   created_at: string
   revoked_at: string | null
-  event: { id: string; title: string; start_time: string } | null
+  event: { id: string; title: string; start_time: string; series_key?: string | null } | null
   guests: EventShareGuest[]
 }
 
@@ -54,6 +60,7 @@ function toGuest(r: JourneyRow): EventShareGuest {
     cancelled_at: r.cancelled_at,
     created_at: r.registered_at,
     interested_at: r.join_interest_at,
+    back_again: null,
   }
 }
 
@@ -72,7 +79,7 @@ export async function fetchEventShares(
 ): Promise<{ data: EventShareLink[] | null; error: PostgrestError | null }> {
   let query = supabase
     .from('event_share_links')
-    .select('id, token, share_method, created_at, revoked_at, event:calendar_events ( id, title, start_time )')
+    .select('id, token, share_method, created_at, revoked_at, event:calendar_events ( id, title, start_time, series_key )')
     .eq('profile_id', profileId)
     .order('created_at', { ascending: false })
 
@@ -117,6 +124,20 @@ export async function fetchEventShares(
       const list = byLink.get(r.share_link_id) ?? []
       list.push(toGuest(r))
       byLink.set(r.share_link_id, list)
+    }
+  }
+
+  // 2612-DEV-1029: a guest back for the series again says so. A failure only leaves it off.
+  for (const eventId of eventIds) {
+    const event = links.find((l) => l.event?.id === eventId)?.event
+    if (!event?.series_key) continue
+    const guests = links.filter((l) => l.event?.id === eventId).flatMap((l) => byLink.get(l.id) ?? [])
+    try {
+      const returns = await seriesReturns(supabase as unknown as ServiceClient, { id: eventId, series_key: event.series_key },
+        guests.map((g) => g.email ?? ''))
+      for (const g of guests) g.back_again = g.email ? returns.get(g.email.trim().toLowerCase())?.nth ?? null : null
+    } catch (err) {
+      console.error('[event-shares] returns', err instanceof Error ? err.name : 'error')
     }
   }
 

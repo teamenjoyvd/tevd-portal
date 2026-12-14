@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { apiClient } from '@/lib/apiClient'
 import { formatCurrency, formatDate, formatDateTime, fromSofiaLocalInput } from '@/lib/format'
 import { useLanguage } from '@/lib/hooks/useLanguage'
+import { ordinal } from '@/lib/bp-return'
 import type { TranslationKey } from '@/lib/i18n'
 import type { AdminAdmission, AdminAdmissions, AdminAttention, AdminOrder, AdminPass, AdminSession } from '@/lib/server/tickets/admin-views'
 import { INPUT_CLASS, INPUT_STYLE, SMALL_BUTTON, SMALL_STYLE, TicketAction, TICKETS_KEY } from '@/components/tickets/TicketAction'
@@ -35,10 +36,14 @@ function useLabels() {
   return { t, status: (s: string) => from(STATUS, s), kind: (k: string) => from(KIND, k) }
 }
 
-function Card({ title, lines, children }: { title: string; lines: (string | null)[]; children?: ReactNode }) {
+function Card({ title, badge = null, lines, children }: { title: string; badge?: string | null; lines: (string | null)[]; children?: ReactNode }) {
   return (
     <li className="border rounded-container px-4 py-3 space-y-1" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }}>
       <p className="text-sm font-semibold break-words" style={{ color: 'var(--text-primary)' }}>{title}</p>
+      {badge !== null && (
+        <p data-testid="returning-badge" className="inline-block text-xs font-semibold rounded-control px-2 py-0.5"
+          style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}>{badge}</p>
+      )}
       {lines.map((line, i) =>
         line === null ? null : (
           <p key={i} className="text-sm break-words" style={{ color: 'var(--text-secondary)' }}>{line}</p>
@@ -169,14 +174,25 @@ export function OrdersTab() {
   )
 }
 
+/** "Returning · 3rd Monday · last attended 30.11.2026 · lead of Anna" (2612-DEV-1029). */
+function returningLabel(r: NonNullable<AdminAdmission['returning']>, t: (k: TranslationKey) => string, lang: 'en' | 'bg') {
+  return [
+    t('admin.tickets.returning').replace('{{nth}}', ordinal(r.nth, lang)),
+    r.lastAttended ? t('admin.tickets.lastAttended').replace('{{date}}', formatDate(r.lastAttended)) : null,
+    r.owner ? t('admin.tickets.leadOf').replace('{{name}}', r.owner) : null,
+  ].filter(Boolean).join(' · ')
+}
+
 function AdmissionCard({ admission: a, showEvent = false, started }: { admission: AdminAdmission; showEvent?: boolean; started: boolean }) {
   const { t, status } = useLabels()
+  const { lang } = useLanguage()
   const usedUp = a.zoom_attempts >= MAX_ATTEMPTS
   const path = (action: string) => `admissions/${a.id}/${action}`
   const online = a.mode === 'online'
   return (
     <Card
       title={`${a.attendee_name} · ${status(a.status)}`}
+      badge={a.returning === null ? null : returningLabel(a.returning, t, lang)}
       lines={[
         showEvent ? `${a.eventTitle} · ${formatDateTime(a.eventStart)}` : null,
         a.attendee_email,

@@ -262,7 +262,8 @@ describe('free registration', () => {
       expect(await actions.registerFree({ ...input, shareToken: TOKEN })).toMatchObject({ ok: true, admissionId: A1 })
       expect(h.tables.ticket_admissions[0].share_link_id).toBe('link-1')
       expect(linkCount()).toEqual([])
-      expect(h.notify).toHaveBeenCalledWith('link-1', 'Ann Lee')
+      // An event outside a series: no return count (2612-DEV-1029).
+      expect(h.notify).toHaveBeenCalledWith('link-1', 'Ann Lee', null)
       // Its own throttle bucket, as on the guest form.
       expect(slotKeys()).toContain('guest-reg:link:link-1')
     })

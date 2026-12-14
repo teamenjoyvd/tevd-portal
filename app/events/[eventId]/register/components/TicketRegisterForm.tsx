@@ -94,7 +94,14 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
       if (full) request.mutate()
       else register.mutate()
     }}>
-      <Message text={t(modes.includes('online') ? 'tickets.register.intro' : 'tickets.register.introInPerson')} />
+      {/* 2612-DEV-1029: on /bp a remembered guest is greeted and registers in one tap. */}
+      {bp && guest.known ? (
+        <p data-testid="bp-welcome" className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+          {t('tickets.bp.welcomeBack').replace('{{name}}', guest.known.name.split(/\s+/)[0])}
+        </p>
+      ) : (
+        <Message text={t(modes.includes('online') ? 'tickets.register.intro' : 'tickets.register.introInPerson')} />
+      )}
       {guest.known ? (
         <KnownGuest guest={guest.known} lang={lang} onForget={guest.forget} />
       ) : (

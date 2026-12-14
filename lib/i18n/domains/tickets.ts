@@ -216,6 +216,8 @@ export const tickets = {
   'admin.bp.kind.email_delivered': { en: 'Email delivered', bg: 'Имейлът е доставен' },
   'admin.bp.kind.email_bounced': { en: 'Email bounced', bg: 'Имейлът е върнат' },
   'admin.bp.kind.owner_changed': { en: 'Owner changed', bg: 'Смяна на собственика' },
+  // 2612-DEV-1029: a remembered guest on /bp.
+  'tickets.bp.welcomeBack': { en: 'Welcome back, {{name}}', bg: 'Добре дошли отново, {{name}}' },
   // 2612-DEV-1028: the privacy line under the /bp form (ADR-024, no consent banner).
   'tickets.bp.deviceNote': { en: 'When you register, this device is remembered so you can register again in one tap. We keep a record of your visits and registrations to improve these sessions; ask us any time to delete it.', bg: 'Когато се регистрирате, това устройство се запомня, за да се регистрирате отново с едно докосване. Пазим запис на посещенията и регистрациите ви, за да подобряваме тези сесии; можете по всяко време да поискате да го изтрием.' },
   'tickets.register.submit': { en: 'Register', bg: 'Регистрация' },
@@ -381,6 +383,10 @@ export const tickets = {
   'admin.tickets.retry': { en: 'Try Zoom again', bg: 'Опитай Zoom отново' },
   'admin.tickets.cancelZoom': { en: 'Remove from Zoom again', bg: 'Премахни от Zoom отново' },
   'admin.tickets.stillInZoom': { en: 'Still registered in Zoom', bg: 'Още е записан в Zoom' },
+  // 2612-DEV-1029: a person back for the series again.
+  'admin.tickets.returning': { en: 'Returning, {{nth}} Monday', bg: 'Връща се, {{nth}} понеделник' },
+  'admin.tickets.lastAttended': { en: 'last attended {{date}}', bg: 'последно присъствал {{date}}' },
+  'admin.tickets.leadOf': { en: 'lead of {{name}}', bg: 'контакт на {{name}}' },
   'admin.tickets.anonymise': { en: 'Delete a person’s data', bg: 'Изтрий данните на човек' },
   'admin.tickets.anonymise.label': { en: 'Email of the person', bg: 'Имейл на човека' },
   'admin.tickets.anonymise.confirm': { en: 'This cannot be undone. Unused entries are lost. Payments and attendance stay without a name.', bg: 'Това е необратимо. Неизползваните влизания се губят. Плащанията и присъствията остават без име.' },

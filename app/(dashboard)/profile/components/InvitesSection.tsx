@@ -19,6 +19,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import { apiClient } from '@/lib/apiClient'
 import { formatDate } from '@/lib/format'
+import { ordinal } from '@/lib/bp-return'
 import { type GuestRow as InviteGuestRow } from '@/lib/invites'
 import { journeyFunnel, matchesJourneyFilter, reached, needsNudge, STAGES, type Exit, type Stage } from '@/lib/journey'
 import type { TranslationKey } from '@/lib/i18n'
@@ -42,6 +43,8 @@ type GuestRow = InviteGuestRow & {
   exit:         Exit | null
   // 2607-DEV-593: asked to hear from you about joining.
   interested_at?: string | null
+  // 2612-DEV-1029: which time this is in the series, from the 2nd.
+  back_again?: number | null
 }
 
 type ShareLink = {
@@ -67,7 +70,7 @@ function fmt(d: string | null): string {
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function InvitesSection() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
 
   // ── Filters (client-side, no re-fetch) ───────────────────────────────────
   const [filterEvent,  setFilterEvent]  = useState<string>('all')
@@ -392,6 +395,7 @@ export function InvitesSection() {
                                 <td className="px-4 py-2 font-medium" style={{ color: 'var(--text-primary)' }}>
                                   {g.name}
                                   {g.interested_at && <InterestedBadge label={t('profile.invites.interested')} />}
+                                  {g.back_again ? <BackAgainBadge label={t('profile.invites.backAgain').replace('{{nth}}', ordinal(g.back_again, lang))} /> : null}
                                 </td>
                                 <td className="px-4 py-2" style={{ color: 'var(--text-secondary)' }}>{g.email ?? '—'}</td>
                                 <td className="px-4 py-2">
@@ -415,6 +419,7 @@ export function InvitesSection() {
                               <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                                 {g.name}
                                 {g.interested_at && <InterestedBadge label={t('profile.invites.interested')} />}
+                                  {g.back_again ? <BackAgainBadge label={t('profile.invites.backAgain').replace('{{nth}}', ordinal(g.back_again, lang))} /> : null}
                               </p>
                               <StagePill stage={g.stage} exit={g.exit} className="shrink-0" />
                             </div>
@@ -445,6 +450,15 @@ export function InvitesSection() {
 }
 
 /** 2607-DEV-593: the guest pressed "Interested in joining?". */
+function BackAgainBadge({ label }: { label: string }) {
+  return (
+    <span data-testid="back-again" className="ml-2 inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-control align-middle"
+      style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}>
+      {label}
+    </span>
+  )
+}
+
 function InterestedBadge({ label }: { label: string }) {
   return (
     <span className="ml-2 inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-control align-middle"

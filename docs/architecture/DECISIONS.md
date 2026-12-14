@@ -1108,7 +1108,7 @@ The owner wants the flow to be portal ↔ Zoom, with Zoom → Google Calendar on
 ## ADR-024 — /bp, the Permanent Business Preview Link
 
 **Date:** 2026-12-07
-**Status:** Accepted, being built (#1025–#1030)
+**Status:** Accepted; built in #1025–#1030 (the production Zoom series link for #1025 is the owner's step)
 
 ### Context
 Monday's Business Preview is for new people: it is lead generation. Tickets are not on sale (Stripe is not wired), and the ticket flow was too heavy for a first visit. Each member's invite link was tied to one event, so nothing could be printed, posted or forwarded for good. Failures before registration reached only the server log, which Vercel keeps for an hour. The owner wants one permanent link for everyone, every step tracked, and a returning lead to be visible.

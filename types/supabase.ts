@@ -3360,6 +3360,16 @@ export type Database = {
         }[]
       }
       prepaid_pack_cents: { Args: never; Returns: number }
+      series_place_history: {
+        Args: { p_emails: string[]; p_series: string }
+        Returns: {
+          attended_online_at: string | null
+          email: string
+          event_id: string
+          start_time: string
+          status: string
+        }[]
+      }
       sharer_stats: {
         Args: { p_from: string; p_to: string }
         Returns: {
