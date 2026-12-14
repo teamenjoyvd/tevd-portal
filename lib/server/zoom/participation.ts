@@ -20,7 +20,7 @@ export const SETTLE_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
 /** Zoom can take a while to list a past session; until then, wait rather than fall back. */
 const REPORT_GRACE_MS = 2 * 60 * 60 * 1000
 /** A past session farther than this from the event's start is another occurrence. */
-const SAME_SESSION_MS = 4 * 60 * 60 * 1000
+export const SAME_SESSION_MS = 4 * 60 * 60 * 1000
 const EVENTS_PER_RUN = 20
 
 type Event = { id: string; zoom_event_ref: string; start_time: string; end_time: string }

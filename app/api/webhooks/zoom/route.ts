@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { after } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { notifyArrived } from '@/lib/server/tickets/sharer'
+import { matchPresence } from '@/lib/server/zoom/presence'
 import { onWebinarChange, type WebinarChange } from '@/lib/server/zoom/webinar-events'
 
 const MAX_SKEW_S = 300
@@ -15,8 +16,11 @@ const participantEvent = z.object({
   event: z.enum(['webinar.participant_joined', 'webinar.participant_left']),
   payload: z.object({
     object: z.object({
+      // The webinar; with the time it names the Monday (2612-DEV-1047).
+      id: z.union([z.string(), z.number()]).optional(),
       participant: z.object({
         registrant_id: z.string().optional(),
+        email: z.string().optional(),
         join_time: z.string().optional(),
         leave_time: z.string().optional(),
       }),
@@ -87,36 +91,51 @@ export async function POST(req: Request) {
 
   const parsed = participantEvent.safeParse(body)
   if (!parsed.success) return Response.json({ ok: true })
-  const { registrant_id: ref, join_time, leave_time } = parsed.data.payload.object.participant
-  if (ref === undefined || ref === '') return Response.json({ ok: true })
+  const { event, payload } = parsed.data
+  const { registrant_id, email, join_time, leave_time } = payload.object.participant
+  const joining = event === 'webinar.participant_joined'
+  const at = validTime(joining ? join_time : leave_time)
+  if (at === null) return Response.json({ ok: true })
 
   const supabase = createServiceClient()
-  if (parsed.data.event === 'webinar.participant_joined') {
-    const joinedAt = validTime(join_time)
-    if (joinedAt === null) return Response.json({ ok: true })
+  let ids: string[]
+  try {
+    const match = await matchPresence(supabase, {
+      webinarId: payload.object.id === undefined ? null : String(payload.object.id),
+      registrantId: registrant_id || null,
+      email: email || null,
+      at,
+    })
+    ids = match.ids
+    // 2612-DEV-1047: no joins were ever recorded; this line says which part of the payload matched. No personal data.
+    console.info('[zoom] presence', event, { webinar: payload.object.id !== undefined, registrant: Boolean(registrant_id), email: Boolean(email), by: match.by, places: ids.length })
+  } catch {
+    return Response.json({ error: 'Retry' }, { status: 500 })
+  }
+  if (ids.length === 0) return Response.json({ ok: true })
+
+  if (joining) {
     const first = await supabase
       .from('ticket_admissions')
-      .update({ attended_online_at: joinedAt })
-      .eq('zoom_ref', ref)
+      .update({ attended_online_at: at })
+      .in('id', ids)
       .is('attended_online_at', null)
       .select('share_link_id, pass_id, attendee_name')
     // Back inside: an earlier departure no longer counts towards the grace period.
     const back = await supabase
       .from('ticket_admissions')
       .update({ zoom_left_at: null })
-      .eq('zoom_ref', ref)
-      .lte('zoom_left_at', joinedAt)
+      .in('id', ids)
+      .lte('zoom_left_at', at)
     if (first.error || back.error) return Response.json({ error: 'Retry' }, { status: 500 })
     // Only the first join stamps a row, so the sharer hears once (ADR-022).
     const arrived = first.data ?? []
     if (arrived.length > 0) after(() => notifyArrived(supabase, arrived))
   } else {
-    const leftAt = validTime(leave_time)
-    if (leftAt === null) return Response.json({ ok: true })
     const { error } = await supabase
       .from('ticket_admissions')
-      .update({ zoom_left_at: leftAt })
-      .eq('zoom_ref', ref)
+      .update({ zoom_left_at: at })
+      .in('id', ids)
       .eq('status', 'active')
       .is('zoom_left_at', null)
     if (error) return Response.json({ error: 'Retry' }, { status: 500 })

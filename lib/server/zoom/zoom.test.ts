@@ -563,6 +563,8 @@ describe('after a session (2611-DEV-890)', () => {
     const [first, second] = apiCalls().map(([url]) => url)
     expect(first).toContain('/report/webinars/%252Fab%252F%252Fc%253D%253D/participants?page_size=300')
     expect(second).toContain('next_page_token=p2')
+    // 2612-DEV-1047: without it Zoom leaves the registrant out and only the email matches.
+    expect(first).toContain('include_fields=registrant_id')
   })
 
   it('says a missing report scope is permanent', async () => {
