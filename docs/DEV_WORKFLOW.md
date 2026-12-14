@@ -97,7 +97,7 @@ npm run verify:ci
 
 Check: every line of the `verify:ci` summary says PASS. From now on each `git push` runs the fast half (Node version, colour tokens, lint, type check, unit tests, attribution; about 20 seconds). `verify:ci` adds the build with CI's placeholder env and, when `supabase/` changed, the migration replay on a local Docker stack. Without Docker that line says NOT RUN and CI's required replay job stays the gate.
 
-**7. E2E.** Playwright starts `npm run dev` itself, or reuses one that's already running. A cold first boot can take a few minutes.
+**7. E2E.** Playwright starts `npm run dev` itself, or reuses one that's already running. A cold first boot can take a few minutes. `E2E_SERVER=production` runs the specs on a production build and `next start` instead, as CI does (`scripts/e2e-server.js`; it builds only when the tree changed and refuses any database but local or DEV). Use it when the dev server starts failing ticketed pages part-way through a run.
 
 ```bash
 npx playwright install chromium
@@ -150,7 +150,7 @@ Covers the authenticated pass-through path (`proxy.ts` + role gates in `lib/supa
 2. `npm run e2e:seed-clerk` — idempotently creates two Clerk test-instance users (`E2E_CLERK_MEMBER_EMAIL`/`E2E_CLERK_ADMIN_EMAIL`, default `e2e-{member,admin}-tevd-portal@example.com`) via `@clerk/backend` and upserts matching `profiles` rows. It also seeds the on-behalf fixture `e2e/payments-on-behalf.spec.ts` needs to run rather than self-skip: a downline profile (`clerk_id = seed_e2e_downline_tevd_portal`, `abo_number` from `E2E_CLERK_DOWNLINE_ABO`, default `E2E-DOWNLINE-0001`) with a `tree_nodes` row under the member, and one active `payable_items` row titled **E2E Test Fee**. These land in the **shared** DEV database like any other write from this workflow — synthetic and easy to spot, but not private to your session, and the payable item *is* visible to everyone else's payment drawer on DEV. The member's own tree node is only planted when it has none, so re-running never reparents an existing LOS position.
 3. `npm run test:e2e:auth` — signs in as each user via `@clerk/testing`'s ticket-strategy `clerk.signIn({ emailAddress })` (no password ever generated or stored) and asserts the role-gate baseline: non-admin redirected off `/admin/*` + `403` from `/api/admin/*`; admin gets `200` on both.
 
-CI (`e2e-authenticated` job in `ci.yml`) does the same against a fresh local Supabase stack, using the `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` repo secrets (the local dev-instance keys). The job **fails** when either is missing: PRs auto-merge on green, so a skipped E2E run must never count as one.
+CI (`e2e-authenticated` job in `ci.yml`) does the same against a fresh local Supabase stack, using the `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` repo secrets (the local dev-instance keys). Since 2612-DEV-1028 its three Playwright runs use a production build (`E2E_SERVER=production`), built once by the first run, not `next dev`. The job **fails** when either is missing: PRs auto-merge on green, so a skipped E2E run must never count as one.
 
 ## The local loop
 
