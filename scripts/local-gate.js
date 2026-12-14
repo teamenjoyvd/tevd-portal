@@ -90,6 +90,21 @@ function checkAttribution() {
   return fromRun(run(process.execPath, ["scripts/check-ai-attribution.js", `${BASE}..HEAD`]));
 }
 
+/**
+ * Every migration this branch adds sorts after main's newest (2612-DEV-1040):
+ * PROD's plain `db push` refuses one dated earlier. Exit 2 means origin/main
+ * could not be read, which is NOT RUN here; CI's replay job runs it too.
+ */
+function checkMigrationOrder() {
+  const r = spawnSync(process.execPath, ["scripts/check-migration-order.js", BASE], {
+    cwd: ROOT,
+    stdio: "inherit",
+  });
+  if (r.status === 0) return result(PASS);
+  if (r.status === 2) return result(NOT_RUN, `cannot read ${BASE} (run git fetch origin); CI checks it`);
+  return result(FAIL, "re-date the migrations named above");
+}
+
 /** true / false, or null when git cannot tell (no origin/main, not a repo). */
 function supabaseChanged() {
   const mb = run("git", ["merge-base", BASE, "HEAD"], { quiet: true });
@@ -149,6 +164,7 @@ const FAST = [
   ["Type check", npmScript("check-types")],
   ["Unit tests", npmScript("test")],
   ["No AI attribution", checkAttribution],
+  ["Migration order", checkMigrationOrder],
 ];
 
 const MODES = {
