@@ -108,7 +108,7 @@ export const tickets = {
   'admin.zoom.error.otherSeries': { en: 'This webinar is already linked under another series.', bg: 'Този уебинар вече е свързан под друга серия.' },
   'admin.zoom.error.notAllowed': { en: 'This webinar may not be used outside production.', bg: 'Този уебинар не може да се ползва извън продукционната среда.' },
   'admin.zoom.error.notFound': { en: 'Zoom has no webinar with this ID.', bg: 'В Zoom няма уебинар с това ID.' },
-  'tickets.guest.remember': { en: 'Remember me on this phone', bg: 'Запомни ме на този телефон' },
+  'tickets.guest.remember': { en: 'Remember me on this device', bg: 'Запомни ме на това устройство' },
   'tickets.guest.as': { en: 'Registering as', bg: 'Регистрирате се като' },
   'tickets.guest.notYou': { en: 'Not you?', bg: 'Не сте вие?' },
   'tickets.buy.choose': { en: 'Choose a ticket', bg: 'Изберете билет' },

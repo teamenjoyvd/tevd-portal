@@ -36,7 +36,7 @@ test('a remembered guest is welcomed back and registers in one tap', async ({ br
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(first.title)
   await page.locator('#ticket-name').fill('Lena Return')
   await page.locator('#ticket-email').fill(email)
-  await page.getByLabel('Remember me on this phone').check()
+  await page.getByLabel('Remember me on this device').check()
   await page.locator('form button[type=submit]').click()
   await expect(page.getByText(/You are registered|We sent/).first()).toBeVisible({ timeout: 30_000 })
 
