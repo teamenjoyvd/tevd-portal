@@ -61,6 +61,10 @@ test('a guest registers for the current session; a cancelled Monday is skipped',
 
   const { data } = await run.sb.from('ticket_admissions').select('event_id, mode').eq('attendee_email', run.email('bp-guest'))
   expect(data).toEqual([{ event_id: next.id, mode: 'online' }])
+  // 2612-DEV-1042: the personal join link is on the page too, for the place just taken.
+  const { data: place } = await run.sb.from('ticket_admissions').select('id').eq('attendee_email', run.email('bp-guest')).single()
+  await expect(page.getByTestId('personal-join-link')).toHaveValue(new URL(`/events/${next.id}/join?a=${place?.id}`, baseURL).href)
+  await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await context.close()
 })

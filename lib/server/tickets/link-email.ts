@@ -7,6 +7,7 @@ import { getBaseUrl } from '@/lib/utils/base-url'
 import { createServiceClient } from '@/lib/supabase/service'
 import { sendPassCopy } from './pass-email'
 import type { TicketAdmission } from './redeem'
+import { joinPagePath } from '@/lib/join-link'
 
 type Recipient = Pick<TicketAdmission, 'id' | 'event_id' | 'attendee_name' | 'attendee_email' | 'mode' | 'pass_id'>
 
@@ -36,7 +37,7 @@ export async function sendJoinLinkEmail(row: Recipient): Promise<boolean> {
     if (error) throw error
     return pass !== null && pass.status !== 'void' && (await sendPassCopy(supabase, pass, row.id))
   }
-  const url = `${await getBaseUrl()}/events/${row.event_id}/join?a=${row.id}`
+  const url = `${await getBaseUrl()}${joinPagePath(row.event_id, row.id)}`
   const result = await sendTransactionalEmail({
     to: row.attendee_email,
     subject: 'Вашата връзка за включване / Your link to join',

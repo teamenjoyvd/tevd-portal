@@ -2,8 +2,10 @@
 
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { confirmDeviceCode, joinAdmission, requestDeviceCode, type TicketError } from '@/lib/actions/tickets'
 import { t as translate, type TranslationKey } from '@/lib/i18n'
+import { joinPagePath } from '@/lib/join-link'
 
 export const INPUT_CLASS = 'w-full border rounded-xl px-3 py-2.5 text-base sm:text-sm'
 export const INPUT_STYLE = { borderColor: 'var(--border-default)', color: 'var(--text-primary)', backgroundColor: 'var(--bg-card)' }
@@ -124,6 +126,37 @@ export function TicketJoinCard({ admissionId, name, lang, held }: {
           onMoved={() => join.reset()}
         />
       )}
+    </div>
+  )
+}
+
+/**
+ * 2612-DEV-1042: the personal join link, shown on the page after registering
+ * as well as emailed, so the guest can keep or copy it at once. It is the join
+ * page the email carries, never the raw Zoom URL.
+ */
+export function PersonalJoinLink({ eventId, admissionId, lang }: { eventId: string; admissionId: string; lang: 'en' | 'bg' }) {
+  const t = (key: TranslationKey) => translate(key, lang)
+  const url = `${window.location.origin}${joinPagePath(eventId, admissionId)}`
+  return (
+    <div className="space-y-2">
+      <label htmlFor="personal-join-link" className="text-xs block" style={{ color: 'var(--text-secondary)' }}>{t('tickets.join.linkLabel')}</label>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input id="personal-join-link" readOnly value={url} data-testid="personal-join-link" onFocus={(e) => e.target.select()}
+          className="flex-1 min-w-0 rounded-control px-3 py-2 text-sm min-h-11"
+          style={{ backgroundColor: 'var(--bg-global)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }} />
+        <button type="button" className="rounded-control px-4 py-2 text-sm font-semibold min-h-11 text-on-accent"
+          style={{ backgroundColor: 'var(--brand-crimson)' }}
+          onClick={() => {
+            navigator.clipboard.writeText(url).then(
+              () => toast.success(t('tickets.join.copied')),
+              () => toast.error(t('tickets.join.copyFailed')),
+            )
+          }}>
+          {t('tickets.join.copy')}
+        </button>
+      </div>
+      <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{t('tickets.join.linkNote')}</p>
     </div>
   )
 }
