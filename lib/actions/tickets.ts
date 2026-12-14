@@ -50,7 +50,8 @@ async function clientIp(): Promise<string> {
 
 // ── Free registration ───────────────────────────────────────────────────────
 
-export type RegisterResult = { ok: true; admissionId: string | null; ready: boolean; mode: AttendMode } | Fail
+/** eventId: the session /bp actually registered, which can differ from the one the page showed (2612-DEV-1042). */
+export type RegisterResult = { ok: true; admissionId: string | null; ready: boolean; mode: AttendMode; eventId?: string } | Fail
 export type RegisterInput = { eventId: string; name: string; email: string; shareToken?: string | null; mode?: AttendMode | null }
 
 const registerInput = person.extend({
@@ -199,7 +200,7 @@ export async function registerBp(input: BpRegisterInput): Promise<RegisterResult
   })
   if (result.admissionId !== null) await log('zoom', eventId, { result: result.ready ? 'ok' : 'pending', admissionId: result.admissionId })
   if (lead?.leadId) await attachBpDevice(supabase, lead.leadId, device, ip, userAgent)
-  return result
+  return { ...result, eventId }
 }
 
 // ── Join with code ──────────────────────────────────────────────────────────

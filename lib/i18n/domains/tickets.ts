@@ -234,6 +234,12 @@ export const tickets = {
   'tickets.register.requestKnown': { en: 'This email already has a place or a request for this event.', bg: 'Този имейл вече има място или заявка за това събитие.' },
   'tickets.register.sentTo': { en: 'We are also sending a link to your email.', bg: 'Изпращаме връзка и на вашия имейл.' },
   'tickets.join.button': { en: 'Join the meeting', bg: 'Включване в срещата' },
+  // 2612-DEV-1042: the personal join link, shown after registering as well as emailed.
+  'tickets.join.linkLabel': { en: 'Your personal link to the meeting', bg: 'Вашата лична връзка за срещата' },
+  'tickets.join.linkNote': { en: 'Keep it: it opens your place at any time until the meeting ends.', bg: 'Запазете я: отваря мястото ви по всяко време до края на срещата.' },
+  'tickets.join.copy': { en: 'Copy', bg: 'Копиране' },
+  'tickets.join.copied': { en: 'Link copied', bg: 'Връзката е копирана' },
+  'tickets.join.copyFailed': { en: 'Could not copy the link', bg: 'Връзката не можа да бъде копирана' },
   'tickets.join.working': { en: 'One moment…', bg: 'Един момент…' },
   'tickets.join.notReady': { en: 'Your place is kept. The link is not ready yet; we will email you, or try again in a minute.', bg: 'Мястото ви е запазено. Връзката още не е готова; ще ви пишем, или опитайте след минута.' },
   'tickets.join.claims': { en: 'The first device you press this on becomes yours.', bg: 'Първото устройство, на което натиснете, става ваше.' },

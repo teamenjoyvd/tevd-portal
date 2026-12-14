@@ -6,7 +6,7 @@ import { registerBp, registerFree, requestPlace } from '@/lib/actions/tickets'
 import type { AttendMode } from '@/lib/server/tickets/flow'
 import { t as translate, type TranslationKey } from '@/lib/i18n'
 import {
-  BUTTON_CLASS, BUTTON_STYLE, INPUT_CLASS, INPUT_STYLE, Message, TicketJoinCard, errorText,
+  BUTTON_CLASS, BUTTON_STYLE, INPUT_CLASS, INPUT_STYLE, Message, PersonalJoinLink, TicketJoinCard, errorText,
 } from '../../components/TicketJoinCard'
 import { useRememberedGuest } from '../../components/useRememberedGuest'
 import { KnownGuest, RememberBox } from '../../components/RememberedGuest'
@@ -72,6 +72,8 @@ export function TicketRegisterForm({ eventId, lang, member, heldIds, share, mode
         <Message text={t('tickets.register.done')} />
         {/* data-bp-join: /bp logs Join pressed (2612-DEV-1028). */}
         {!heldIds.includes(admissionId) && <div data-bp-join><TicketJoinCard admissionId={admissionId} lang={lang} held /></div>}
+        {/* 2612-DEV-1042: the link itself, as well as by email; /bp sends back the session it registered. */}
+        <PersonalJoinLink eventId={register.data.eventId ?? eventId} admissionId={admissionId} lang={lang} />
         <Message text={t(ready ? 'tickets.register.sentTo' : 'tickets.join.notReady')} />
       </div>
     )
