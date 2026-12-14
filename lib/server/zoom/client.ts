@@ -268,7 +268,8 @@ export async function listParticipantReport(eventRef: string, instanceUuid: stri
   const rows: ZoomReportRow[] = []
   let pageToken = ''
   for (let page = 0; page < MAX_REPORT_PAGES; page++) {
-    const query = new URLSearchParams({ page_size: '300' })
+    // Zoom leaves registrant_id out unless asked (2612-DEV-1047); without it only the email matched.
+    const query = new URLSearchParams({ page_size: '300', include_fields: 'registrant_id' })
     if (pageToken !== '') query.set('next_page_token', pageToken)
     const body = await parse(await call('GET', `/report/webinars/${uuidPath(instanceUuid)}/participants?${query}`), reportSchema)
     rows.push(...body.participants)
