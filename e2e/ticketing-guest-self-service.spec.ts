@@ -35,7 +35,7 @@ test('a guest who ticks "Remember me" registers for the next event in one tap, u
   const page = await context.newPage()
 
   await page.goto(`/events/${first.id}/register?lang=en`)
-  const remember = page.getByRole('checkbox', { name: 'Remember me on this phone' })
+  const remember = page.getByRole('checkbox', { name: 'Remember me on this device' })
   await expect(remember).not.toBeChecked()
   await page.locator('#ticket-name').fill('Rita Remembered')
   await page.locator('#ticket-email').fill(email)
@@ -56,7 +56,7 @@ test('a guest who ticks "Remember me" registers for the next event in one tap, u
   await page.goto(`/events/${third.id}/register?lang=en`)
   await page.getByTestId('known-guest').getByRole('button', { name: 'Not you?' }).click()
   await expect(page.locator('#ticket-name')).toHaveValue('')
-  await expect(page.getByRole('checkbox', { name: 'Remember me on this phone' })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Remember me on this device' })).not.toBeChecked()
   await page.reload()
   await expect(page.locator('#ticket-name')).toBeVisible()
   await expect(page.getByTestId('known-guest')).toHaveCount(0)

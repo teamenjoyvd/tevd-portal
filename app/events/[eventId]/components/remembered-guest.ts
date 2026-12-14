@@ -1,4 +1,4 @@
-// 2612-DEV-980: a guest who ticks "Remember me on this phone" registers in one
+// 2612-DEV-980: a guest who ticks "Remember me on this device" registers in one
 // tap next time. Kept in this browser's local storage only, never sent anywhere.
 export const GUEST_KEY = 'tevd-guest'
 export const GUEST_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000
