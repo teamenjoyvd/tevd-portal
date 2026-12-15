@@ -308,7 +308,7 @@ const ONE_OFF_KEEP_MS = 86_400_000
 export async function importAllSeries(supabase: ServiceClient): Promise<{ series: number; problems: number }> {
   const { data, error } = await supabase
     .from('calendar_events')
-    .select('zoom_event_ref, series_key, end_time, event_type, in_person_capacity, online_capacity')
+    .select('zoom_event_ref, zoom_session_ref, series_key, end_time, event_type, in_person_capacity, online_capacity')
     .eq('source', 'zoom')
     .not('zoom_event_ref', 'is', null)
     .order('start_time', { ascending: false })
@@ -319,7 +319,10 @@ export async function importAllSeries(supabase: ServiceClient): Promise<{ series
   const now = Date.now()
   for (const row of data) {
     if (row.zoom_event_ref === null || series.has(row.zoom_event_ref)) continue
-    if (row.series_key === null && Date.parse(row.end_time) < now - ONE_OFF_KEEP_MS) continue
+    // A one-off's session is the webinar itself. It can carry a series, so its
+    // attendees count as returning; that never brings it back here.
+    const oneOff = row.series_key === null || row.zoom_session_ref === row.zoom_event_ref
+    if (oneOff && Date.parse(row.end_time) < now - ONE_OFF_KEEP_MS) continue
     series.set(row.zoom_event_ref, {
       eventRef: row.zoom_event_ref,
       seriesKey: row.series_key,

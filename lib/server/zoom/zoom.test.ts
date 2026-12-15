@@ -454,6 +454,25 @@ describe('importSeries with a one-off webinar', () => {
     tables.calendar_events[0].end_time = at(-2)
     expect(await importAllSeries(db)).toEqual({ series: 0, problems: 0 })
   })
+
+  it('stays out of the daily re-read once past, even when added to a series', async () => {
+    const tables: Record<string, Row[]> = { profiles: [{ id: 'p1', role: 'admin' }] }
+    const db = fakeDb(tables)
+    answer(() => json(200, oneOff()), () => json(200, oneOff()))
+    await importSeries(db, config)
+    Object.assign(tables.calendar_events[0], { series_key: 'monday', end_time: at(-2) })
+    expect(await importAllSeries(db)).toEqual({ series: 0, problems: 0 })
+    expect(tables.member_notifications ?? []).toHaveLength(0)
+  })
+
+  it('a recurring series is still re-read after its last session', async () => {
+    const tables: Record<string, Row[]> = { profiles: [{ id: 'p1', role: 'admin' }] }
+    const db = fakeDb(tables)
+    answer(() => json(200, webinar()), () => json(200, webinar()))
+    await importSeries(db, { ...config, seriesKey: 'monday' })
+    for (const row of tables.calendar_events) row.end_time = at(-2)
+    expect(await importAllSeries(db)).toMatchObject({ series: 1 })
+  })
 })
 
 describe('listUpcomingWebinars', () => {
