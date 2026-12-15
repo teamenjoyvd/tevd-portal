@@ -3,8 +3,10 @@ import QRCode from 'qrcode'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { sendTransactionalEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
-import { TicketPassEmail, type TicketPlace } from '@/lib/email/templates/TicketPassEmail'
-import { formatDate } from '@/lib/format'
+import { TicketPassEmail, type TicketJoinPage, type TicketPlace } from '@/lib/email/templates/TicketPassEmail'
+import { formatDate, formatDateTime } from '@/lib/format'
+import { getBaseUrl } from '@/lib/utils/base-url'
+import { sessionForPass } from './next-session'
 import type { TicketPass } from './passes'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
@@ -34,9 +36,9 @@ async function claim(supabase: ServiceClient, passId: string): Promise<TicketPas
 }
 
 /** Returns true when this call sent the email. */
-export async function sendPassEmail(supabase: ServiceClient, passId: string): Promise<boolean> {
+export async function sendPassEmail(supabase: ServiceClient, passId: string, boughtFor: string | null = null): Promise<boolean> {
   const pass = await claim(supabase, passId)
-  if (pass === null || !(await sendPassCopy(supabase, pass))) return false
+  if (pass === null || !(await sendPassCopy(supabase, pass, { eventId: boughtFor }))) return false
 
   const { error } = await supabase
     .from('ticket_passes')
@@ -60,8 +62,24 @@ async function placeInOrder(supabase: ServiceClient, pass: TicketPass): Promise<
   return { n: pass.order_seq, of: data.quantity, forward }
 }
 
-/** Sends the pass to its own address again. The caller limits it. */
-export async function sendPassCopy(supabase: ServiceClient, pass: TicketPass, admissionId?: string): Promise<boolean> {
+/** 2612-DEV-1055: where the code is entered. A failed lookup leaves the link out; the ticket still goes. */
+async function joinPage(supabase: ServiceClient, pass: TicketPass, eventId: string | null): Promise<TicketJoinPage | null> {
+  try {
+    const session = await sessionForPass(supabase, pass, eventId)
+    if (session === null) return null
+    return { url: `${await getBaseUrl()}/events/${session.id}/join`, when: formatDateTime(session.start_time) }
+  } catch (err) {
+    console.error('[tickets] no join page for the ticket email', pass.id, err instanceof Error ? err.name : 'error')
+    return null
+  }
+}
+
+/** Sends the pass to its own address again. The caller limits it. `eventId`: the session the email should link to. */
+export async function sendPassCopy(
+  supabase: ServiceClient,
+  pass: TicketPass,
+  { admissionId, eventId = null }: { admissionId?: string; eventId?: string | null } = {},
+): Promise<boolean> {
   const place = await placeInOrder(supabase, pass)
   const qr = await QRCode.toBuffer(pass.qr_token, { width: 320, margin: 2 })
   const html = await renderEmailTemplate(
@@ -72,6 +90,7 @@ export async function sendPassCopy(supabase: ServiceClient, pass: TicketPass, ad
       expiresLabel: formatDate(pass.expires_at),
       qrSrc: `cid:${QR_CONTENT_ID}`,
       place,
+      join: await joinPage(supabase, pass, eventId),
     }),
   )
   const result = await sendTransactionalEmail({

@@ -132,6 +132,16 @@ test('a full refund ends the place and frees it in Zoom; an open page is refused
   await expect(page.getByText('Your place')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Join the meeting' })).toBeVisible()
 
+  // 2612-DEV-1055: no link was emailed to someone who typed their code, so the page does not claim one.
+  const mine = page.getByTestId('my-place')
+  await expect(mine).toContainText('Email for this place:')
+  await expect(mine).not.toContainText('We sent your link')
+  await mine.getByRole('button', { name: 'Email me my link' }).click()
+  await run.emailsTo(run.email('refundedheld'))
+  await page.reload()
+  await expect(mine).toContainText('We sent your link to')
+  await expect(mine.getByRole('button', { name: 'Send it again' })).toBeVisible()
+
   const stale = await context.newPage()
   await stale.goto(`/events/${eventId}/join?lang=en`)
   await expect(stale.getByText('Your place')).toBeVisible()
@@ -188,5 +198,39 @@ test('a full refund ends the place and frees it in Zoom; an open page is refused
   await page.getByRole('button', { name: 'Continue (entries: 1)' }).click()
   await expect(page.getByRole('button', { name: 'Join the meeting' })).toBeVisible({ timeout: 30_000 })
   expect(await registrants()).toEqual([email])
+  await context.close()
+})
+
+// 2612-DEV-1055: a ticket covers a series for weeks, so an old link must not be a dead end.
+test("a ticket's email links to its join page, and an evening that is over leads on to the next session", async ({ browser, baseURL }) => {
+  const series = `e2e-${run.id}-series`
+  const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString()
+  const over = await run.event({ series_key: series, start_time: hours(-5), end_time: hours(-3) })
+  const next = await run.event({ series_key: series, start_time: hours(24 * 7), end_time: hours(24 * 7 + 2) })
+  await run.product(over.id, 'single')
+  const { orderId, sessionId, eventId } = await pendingOrder('linked', { start_time: hours(24 * 3), end_time: hours(24 * 3 + 2) })
+  const code = randomBytes(4).toString('hex').toUpperCase()
+  const { error } = await run.sb.rpc('fulfill_ticket_order_v2', {
+    p_order_id: orderId, p_session_id: sessionId, p_codes: [{ unlock_code: code, qr_token: randomBytes(16).toString('hex') }],
+  })
+  expect(error).toBeNull()
+
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': run.ip() } })
+  const page = await context.newPage()
+  for (const [lang, text] of [['en', 'Go to the next session:'], ['bg', 'Към следващата сесия:']]) {
+    await context.addCookies([{ name: 'tevd_lang', value: lang, url: baseURL! }])
+    await page.goto(`/events/${over.id}/join`)
+    await expect(page.getByRole('link', { name: text })).toHaveAttribute('href', `/events/${next.id}/join`)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  }
+
+  await context.addCookies([{ name: 'tevd_lang', value: 'en', url: baseURL! }])
+  await page.goto(`/events/${eventId}/join`)
+  await page.getByRole('textbox', { name: 'Lost your code?' }).fill(run.email('linked'))
+  await page.getByRole('button', { name: 'Send my ticket' }).click()
+  const [email] = await run.emailsTo(run.email('linked'))
+  expect(email.html).toContain(`/events/${eventId}/join"`)
+  expect(email.html).toContain(code)
+  expect(email.html).not.toMatch(/zoom/i)
   await context.close()
 })

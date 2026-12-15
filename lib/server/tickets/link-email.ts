@@ -35,7 +35,7 @@ export async function sendJoinLinkEmail(row: Recipient): Promise<boolean> {
     const supabase = createServiceClient()
     const { data: pass, error } = await supabase.from('ticket_passes').select('*').eq('id', row.pass_id).maybeSingle()
     if (error) throw error
-    return pass !== null && pass.status !== 'void' && (await sendPassCopy(supabase, pass, row.id))
+    return pass !== null && pass.status !== 'void' && (await sendPassCopy(supabase, pass, { admissionId: row.id, eventId: row.event_id }))
   }
   const url = `${await getBaseUrl()}${joinPagePath(row.event_id, row.id)}`
   const result = await sendTransactionalEmail({

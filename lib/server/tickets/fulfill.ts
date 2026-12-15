@@ -7,7 +7,8 @@ import { creditOrderShare, notifyArrived } from './sharer'
 type Deps = {
   supabase: ReturnType<typeof createServiceClient>
   stripe: Pick<Stripe, 'checkout'>
-  sendEmail: (passId: string) => Promise<unknown>
+  /** `eventId`: the session it was bought for, which the email links to. */
+  sendEmail: (passId: string, eventId: string | null) => Promise<unknown>
 }
 
 type FulfilData = {
@@ -63,7 +64,7 @@ export async function fulfillOrder({ supabase, stripe, sendEmail }: Deps, sessio
   // the pass from the buyer.
   for (const pass of data.passes) {
     try {
-      await sendEmail(pass.id)
+      await sendEmail(pass.id, session.metadata?.event_id ?? null)
     } catch (err) {
       console.error('[tickets] pass email failed', pass.id, err instanceof Error ? err.name : 'error')
     }

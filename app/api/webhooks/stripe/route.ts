@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
   const supabase = createServiceClient()
   try {
-    await handleStripeEvent({ supabase, stripe, zoom: createZoomPort(supabase), sendEmail: (id) => sendPassEmail(supabase, id) }, event)
+    await handleStripeEvent({ supabase, stripe, zoom: createZoomPort(supabase), sendEmail: (id, eventId) => sendPassEmail(supabase, id, eventId) }, event)
   } catch (err) {
     console.error('[stripe webhook]', event.type, event.id, err instanceof Error ? err.name : 'error')
     return Response.json({ error: 'Retry' }, { status: 500 })

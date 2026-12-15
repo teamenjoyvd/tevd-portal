@@ -10,7 +10,7 @@ type Deps = {
   supabase: ReturnType<typeof createServiceClient>
   stripe: Stripe
   zoom: ZoomPort
-  sendEmail: (passId: string) => Promise<unknown>
+  sendEmail: (passId: string, eventId: string | null) => Promise<unknown>
 }
 
 const idOf = (value: string | { id: string }) => (typeof value === 'string' ? value : value.id)
