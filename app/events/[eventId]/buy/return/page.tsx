@@ -11,7 +11,9 @@ import { getSale, isDoorOpen } from '@/lib/server/tickets/sales'
 import { formatDate } from '@/lib/format'
 import { t, type Lang } from '@/lib/i18n'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
+import { holdsPlaceOf } from '@/lib/server/tickets/held'
 import { BuyShell } from '../components/BuyShell'
+import { JoinWithTicket } from '../../join/components/CodeJoinForm'
 
 // The session id in this URL shows the pass: keep it out of other sites' logs.
 export const metadata: Metadata = { referrer: 'no-referrer', robots: { index: false } }
@@ -62,9 +64,11 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
   }
 
   const { pass } = result
-  const sale = result.eventId === null ? null : await getSale(createServiceClient(), result.eventId)
+  const supabase = createServiceClient()
+  const sale = result.eventId === null ? null : await getSale(supabase, result.eventId)
   const canJoin = sale !== null && !result.doorAdmitted && pass.status === 'active'
     && sale.event.tickets_cancelled_at === null && !sale.event.cancelled_at && !sale.onlineOver && isDoorOpen(sale.event)
+  const held = canJoin && (await holdsPlaceOf(supabase, sale.event.id, pass.id))
   const qr = await QRCode.toDataURL(pass.qr_token, { width: 480, margin: 2 })
 
   return (
@@ -78,11 +82,7 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
           <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.return.doorFailed', lang)}</p>
         )}
         {canJoin && (
-          <Link href={`/events/${result.eventId}/join`}
-            className="block w-full text-center px-6 py-3 rounded-xl text-sm font-semibold text-on-accent"
-            style={{ backgroundColor: 'var(--brand-crimson)' }}>
-            {t('tickets.return.join', lang)}
-          </Link>
+          <JoinWithTicket eventId={sale.event.id} lang={lang} code={pass.unlock_code} held={held} />
         )}
         <p className="font-mono text-2xl font-semibold tracking-widest text-center" style={{ color: 'var(--text-primary)' }}>{pass.unlock_code}</p>
         <Image src={qr} alt={t('tickets.return.qrAlt', lang)} width={240} height={240} unoptimized className="mx-auto" />

@@ -41,7 +41,9 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
   const places = [...(linked === null ? [] : [linked]), ...held, ...own].filter(
     (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
   )
-  const buyFirst = flow.selling && places.length === 0 && seats.length === 0
+  // 2612-DEV-1051: a refunded ticket's place is named, with nothing to press, and buying comes first again.
+  const live = [...places, ...seats].filter((p) => !p.voided)
+  const buyFirst = flow.selling && live.length === 0
   // 2607-DEV-593: offered on a held place that came through a share link, from the start to the end.
   const interestOpen = !event.cancelled && interestWindowOpen(event)
   const blocked = event.cancelled ? t('tickets.err.cancelled', lang) : opens === 'over' ? t('tickets.code.over', lang) : null
@@ -53,13 +55,19 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
       ) : (
         <div className="space-y-6">
           {switched && <p className="text-sm" role="status" style={text}>{t('tickets.place.switchedInPerson', lang)}</p>}
-          {seats.map((p) => (
+          {[...places, ...seats].filter((p) => p.voided).map((p) => (
+            <div key={p.id} data-testid="void-place" className="space-y-1">
+              <p className="text-sm font-semibold break-words" style={text}>{p.name}</p>
+              <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.err.void', lang)}</p>
+            </div>
+          ))}
+          {seats.filter((p) => !p.voided).map((p) => (
             <InPersonPlace key={p.id} admissionId={p.id} eventId={event.id} name={p.name} lang={lang} canSwitch={canSwitch} />
           ))}
           {admissionId !== undefined && linked === null && !switched && (
             <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.join.invalidLink', lang)}</p>
           )}
-          {places.map((p) => {
+          {places.filter((p) => !p.voided).map((p) => {
             const mine = journey.get(p.id)
             return (
               <div key={p.id} className="space-y-3">
@@ -92,7 +100,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
                 <p className="text-sm" style={text}>
                   {t('tickets.code.opens', lang).replace('{{time}}', formatDateTime(windowOpens(event.start_time)))}
                 </p>
-              ) : linked !== null ? (
+              ) : linked !== null && !linked.voided ? (
                 <details>
                   <summary className="text-sm cursor-pointer" style={text}>{t('tickets.join.otherPerson', lang)}</summary>
                   <div className="mt-4"><CodeJoinForm eventId={event.id} lang={lang} heldIds={heldIds} /></div>

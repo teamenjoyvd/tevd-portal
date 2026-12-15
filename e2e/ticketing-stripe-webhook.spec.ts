@@ -41,8 +41,8 @@ const refund = (orderId: string, amountRefunded: number, refunded: boolean) =>
   })
 
 /** A €5 order for one person, as checkout leaves it before payment. */
-async function pendingOrder(who: string): Promise<{ orderId: string; sessionId: string }> {
-  const event = await run.event()
+async function pendingOrder(who: string, fields: Record<string, unknown> = {}) {
+  const event = await run.event(fields)
   const productId = await run.product(event.id, 'single')
   const sessionId = `cs_e2e_${run.id}_${who}`
   const { data, error } = await run.sb
@@ -51,7 +51,7 @@ async function pendingOrder(who: string): Promise<{ orderId: string; sessionId: 
     .select('id')
     .single()
   if (error) throw error
-  return { orderId: data.id, sessionId }
+  return { orderId: data.id as string, sessionId, eventId: event.id, session: event.session }
 }
 
 async function order(orderId: string) {
@@ -108,4 +108,58 @@ test('a partial refund is recorded and keeps the pass; a full refund voids it; a
 test('a refund for a charge that is not a ticket is acknowledged and ignored', async ({ request }) => {
   const res = await deliver(request, refund('00000000-0000-4000-8000-000000000000', 500, true))
   expect(res.status()).toBe(200)
+})
+
+// 2612-DEV-1051: the refund reaches the phone that already holds the place.
+test('after a full refund the join page offers no actions, and a page left open is refused too', async ({ browser, baseURL, request }) => {
+  test.setTimeout(240_000)
+  const { orderId, sessionId, eventId, session } = await pendingOrder('refundedheld', {
+    start_time: new Date(Date.now() + 60 * 60_000).toISOString(),
+    in_person_capacity: 10,
+  })
+  const code = randomBytes(4).toString('hex').toUpperCase()
+  const { error } = await run.sb.rpc('fulfill_ticket_order_v2', {
+    p_order_id: orderId, p_session_id: sessionId, p_codes: [{ unlock_code: code, qr_token: randomBytes(16).toString('hex') }],
+  })
+  expect(error).toBeNull()
+
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': run.ip() } })
+  const page = await context.newPage()
+  await page.goto(`/events/${eventId}/join?lang=en`)
+  await page.getByRole('textbox', { name: 'Ticket code' }).fill(code)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Continue (entries: 1)' }).click()
+  await expect(page.getByText('Your place')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('button', { name: 'Join the meeting' })).toBeVisible()
+
+  const stale = await context.newPage()
+  await stale.goto(`/events/${eventId}/join?lang=en`)
+  await expect(stale.getByText('Your place')).toBeVisible()
+
+  expect((await deliver(request, refund(orderId, 500, true))).status()).toBe(200)
+
+  await page.reload()
+  await expect(page.getByTestId('void-place')).toContainText('Paula Paid')
+  await expect(page.getByTestId('void-place')).toContainText('This ticket is no longer valid.')
+  await expect(page.getByRole('button', { name: 'Join the meeting' })).toHaveCount(0)
+  await expect(page.getByText('Your place')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Buy a ticket' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+  // The page opened before the refund still has its buttons: the server refuses them.
+  const registrants = async () => (await run.state()).registrants.filter((r) => r.session === session).map((r) => r.email)
+  const before = await registrants()
+  expect(before).toEqual([run.email('refundedheld')])
+  await stale.getByRole('button', { name: 'Fix my email' }).click()
+  await stale.getByRole('textbox', { name: 'Your correct email' }).fill(run.email('sneaky'))
+  await stale.getByRole('button', { name: 'Use this email' }).click()
+  const refused = stale.getByTestId('my-place').getByRole('alert')
+  await expect(refused).toHaveCount(1)
+  await stale.getByTestId('switch-to-in_person').click()
+  await stale.getByRole('alertdialog').getByRole('button').last().click()
+  await expect(refused).toHaveCount(2, { timeout: 20_000 })
+  const { data: row } = await run.sb.from('ticket_admissions').select('mode, attendee_email').eq('event_id', eventId).single()
+  expect(row).toEqual({ mode: 'online', attendee_email: run.email('refundedheld') })
+  expect(await registrants()).toEqual(before)
+  await context.close()
 })

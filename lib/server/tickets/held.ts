@@ -4,17 +4,24 @@ import type { createServiceClient } from '@/lib/supabase/service'
 import { holdsDevice } from './device'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
-export type JoinablePlace = { id: string; name: string }
+/** `voided`: the ticket was refunded or withdrawn, so the place can no longer be used (2612-DEV-1051). */
+export type JoinablePlace = { id: string; name: string; voided: boolean }
 
 const PREFIX = 'tkt_'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const deviceCookieName = (admissionId: string) => `${PREFIX}${admissionId}`
 
+const toPlace = (r: { id: string; attendee_name: string; ticket_passes: { status: string } }): JoinablePlace => ({
+  id: r.id,
+  name: r.attendee_name,
+  voided: r.ticket_passes.status === 'void',
+})
+
 async function joinable(supabase: ServiceClient, eventId: string, ids: string[]) {
   const { data, error } = await supabase
     .from('ticket_admissions')
-    .select('id, attendee_name, device_token_hash')
+    .select('id, attendee_name, device_token_hash, ticket_passes!inner(status)')
     .in('id', ids)
     .eq('event_id', eventId)
     .eq('mode', 'online')
@@ -34,13 +41,26 @@ export async function heldAdmissions(supabase: ServiceClient, eventId: string): 
   if (tokens.size === 0) return []
   return (await joinable(supabase, eventId, [...tokens.keys()]))
     .filter((r) => holdsDevice(r.device_token_hash, tokens.get(r.id)))
-    .map((r) => ({ id: r.id, name: r.attendee_name }))
+    .map(toPlace)
+}
+
+/** Whether this device holds an online place taken with this ticket. */
+export async function holdsPlaceOf(supabase: ServiceClient, eventId: string, passId: string): Promise<boolean> {
+  const ids = (await heldAdmissions(supabase, eventId)).map((p) => p.id)
+  if (ids.length === 0) return false
+  const { count, error } = await supabase
+    .from('ticket_admissions')
+    .select('id', { count: 'exact', head: true })
+    .in('id', ids)
+    .eq('pass_id', passId)
+  if (error) throw error
+  return (count ?? 0) > 0
 }
 
 export async function findJoinable(supabase: ServiceClient, eventId: string, admissionId: string): Promise<JoinablePlace | null> {
   if (!UUID.test(admissionId)) return null
   const row = (await joinable(supabase, eventId, [admissionId]))[0]
-  return row === undefined ? null : { id: row.id, name: row.attendee_name }
+  return row === undefined ? null : toPlace(row)
 }
 
 /**
@@ -56,14 +76,14 @@ export async function memberPlaces(supabase: ServiceClient, eventId: string): Pr
   if (profile === null) return []
   const { data, error: placeError } = await supabase
     .from('ticket_admissions')
-    .select('id, attendee_name, ticket_passes!inner(holder_profile_id)')
+    .select('id, attendee_name, ticket_passes!inner(holder_profile_id, status)')
     .eq('event_id', eventId)
     .eq('ticket_passes.holder_profile_id', profile.id)
     .eq('mode', 'online')
     .in('status', ['pending_zoom', 'active'])
     .order('created_at')
   if (placeError) throw placeError
-  return data.map((r) => ({ id: r.id, name: r.attendee_name }))
+  return data.map(toPlace)
 }
 
 /**
@@ -78,7 +98,7 @@ export async function memberInPersonPlaces(supabase: ServiceClient, eventId: str
   if (profile === null) return []
   const { data, error: placeError } = await supabase
     .from('ticket_admissions')
-    .select('id, attendee_name, ticket_passes!inner(holder_profile_id)')
+    .select('id, attendee_name, ticket_passes!inner(holder_profile_id, status)')
     .eq('event_id', eventId)
     .eq('ticket_passes.holder_profile_id', profile.id)
     .eq('mode', 'in_person')
@@ -87,5 +107,5 @@ export async function memberInPersonPlaces(supabase: ServiceClient, eventId: str
     .in('status', ['pending_zoom', 'active'])
     .order('created_at')
   if (placeError) throw placeError
-  return data.map((r) => ({ id: r.id, name: r.attendee_name }))
+  return data.map(toPlace)
 }
