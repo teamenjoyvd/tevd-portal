@@ -1,5 +1,5 @@
 import type Stripe from 'stripe'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockSend = vi.fn()
 vi.mock('@/lib/email/send', () => ({ sendTransactionalEmail: (p: unknown) => mockSend(p) }))
@@ -18,17 +18,19 @@ const { assertKeyMatchesEnvironment, getPublishableKey, isStripeConfigured } = a
 type Client = Parameters<typeof sendPassEmail>[0]
 type Row = Record<string, unknown>
 
-/** In-memory tables; `fulfill_ticket_order_v2` behaves like the SQL function (tested in supabase/tests). */
 const at = (r: Row, path: string) => path.split('.').reduce<unknown>((v, k) => (v as Row | undefined)?.[k], r)
 
+/** In-memory tables; `fulfill_ticket_order_v2` behaves like the SQL function (tested in supabase/tests). */
 function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) {
   const from = (name: string) => {
     const rows = (tables[name] ??= [])
     const filters: ((r: Row) => boolean)[] = []
     let patch: Row | null = null
+    let by: string | null = null
     const run = () => {
       const hit = rows.filter((r) => filters.every((f) => f(r)))
       if (patch !== null) for (const r of hit) Object.assign(r, patch)
+      if (by !== null) hit.sort((a, b) => String(a[by!]).localeCompare(String(b[by!])))
       return hit.map((r) => ({ ...r }))
     }
     const query = {
@@ -38,6 +40,8 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
       in: (c: string, list: unknown[]) => (filters.push((r) => list.includes(r[c])), query),
       gt: (c: string, v: string) => (filters.push((r) => String(at(r, c)) > v), query),
       lt: (c: string, v: number) => (filters.push((r) => Number(r[c] ?? 0) < v), query),
+      order: (c: string) => ((by = c), query),
+      limit: () => query,
       update: (p: Row) => ((patch = p), query),
       insert: async (r: Row | Row[]) => (rows.push(...[r].flat()), { error: null }),
       upsert: async (r: Row) => {
@@ -62,7 +66,7 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
         tables.ticket_passes.push({
           id: `pass${i + 1}`, order_id: order.id, order_seq: i + 1, status: 'active', holder_name: person.name, holder_email: person.email,
           unlock_code: i === 0 ? 'ABCD2345' : `WXYZ234${i}`, qr_token: i === 0 ? 'tok' : `tok${i}`, entries_total: 1, expires_at: '2027-01-01T00:00:00Z',
-          email_sent_at: null, email_claimed_at: null, email_attempts: 0,
+          email_sent_at: null, email_claimed_at: null, email_attempts: 0, product_id: 'p1',
         }),
       )
     }
@@ -81,7 +85,7 @@ const stripe = {
 } as unknown as Stripe
 const zoomCancel = vi.fn()
 const zoom = { register: vi.fn(), cancel: zoomCancel }
-const deps = () => ({ supabase, stripe, zoom, sendEmail: (id: string) => sendPassEmail(supabase, id) })
+const deps = () => ({ supabase, stripe, zoom, sendEmail: (id: string, eventId: string | null) => sendPassEmail(supabase, id, eventId) })
 const event = (type: string, object: Row, id = 'evt1') => ({ id, type, data: { object } }) as unknown as Stripe.Event
 
 beforeEach(() => {
@@ -156,6 +160,71 @@ describe('sendPassEmail', () => {
     await fulfillOrder(deps(), 'cs_1')
     const { html } = mockSend.mock.calls[0][0]
     for (const text of ['ABCD2345', 'non-refundable', 'не подлежи на възстановяване', 'cid:ticket-qr']) expect(html).toContain(text)
+  })
+})
+
+// 2612-DEV-1055
+describe('the join page a ticket email links to', () => {
+  const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
+  const evening = (id: string, start: number, over: Row = {}): Row => ({
+    id, series_key: 'tuesday', start_time: days(start), end_time: days(start + 0.1), cancelled_at: null, tickets_cancelled_at: null, ...over,
+  })
+  const product = (over: Row = {}): Row => ({ id: 'p1', kind: 'single', event_id: null, series_key: 'tuesday', ...over })
+  const links = () => [...new Set([...String(mockSend.mock.calls.at(-1)![0].html).matchAll(/\/events\/([^/"]+)\/join([^"]*)"/g)].map((m) => `${m[1]}${m[2]}`))]
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://portal.example')
+    tables.ticket_products = [product()]
+    tables.calendar_events = [evening('e2', 8), evening('e1', 1), evening('e0', -6)]
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('the evening it was bought for, not merely the next one', async () => {
+    session.metadata = { event_id: 'e2' }
+    await fulfillOrder(deps(), 'cs_1')
+    expect(links()).toEqual(['e2'])
+    const { html } = mockSend.mock.calls[0][0]
+    for (const text of ['https://portal.example/events/e2/join', 'Open the join page', 'Към страницата за включване']) expect(html).toContain(text)
+    expect(html).not.toMatch(/zoom/i)
+    expect(html).not.toMatch(/href="[^"]*ABCD2345/)
+  })
+
+  it.each([
+    ['is over', 'e0', {}],
+    ['is cancelled', 'e2', { cancelled_at: '2026-12-01T00:00:00Z' }],
+    ['has its tickets cancelled', 'e2', { tickets_cancelled_at: '2026-12-01T00:00:00Z' }],
+    ['is gone', 'nope', {}],
+  ])('the next session when that evening %s', async (_label, id, over) => {
+    Object.assign(tables.calendar_events.find((e) => e.id === id) ?? {}, over)
+    session.metadata = { event_id: id }
+    await fulfillOrder(deps(), 'cs_1')
+    expect(links()).toEqual(['e1'])
+  })
+
+  it('the next session for a pass with no known evening: a retry, a resend, an admin pass', async () => {
+    await fulfillOrder({ ...deps(), sendEmail: async () => undefined }, 'cs_1')
+    await sendPassEmail(supabase, 'pass1')
+    expect(links()).toEqual(['e1'])
+  })
+
+  it("a one-off event's own page", async () => {
+    tables.ticket_products = [product({ event_id: 'e2', series_key: null })]
+    await fulfillOrder({ ...deps(), sendEmail: async () => undefined }, 'cs_1')
+    await sendPassEmail(supabase, 'pass1')
+    expect(links()).toEqual(['e2'])
+  })
+
+  it.each([
+    ['nothing is ahead', () => { tables.calendar_events = [evening('e0', -6)] }],
+    ['the next session is after the ticket expires', () => { tables.calendar_events = [evening('e9', 900)] }],
+    ['it is a free place', () => { tables.ticket_products = [product({ kind: 'free_registration' })] }],
+    ['the lookup fails', () => { Object.defineProperty(tables, 'ticket_products', { get: () => { throw new Error('down') } }) }],
+  ])('no link, but still an email, when %s', async (_label, arrange) => {
+    arrange()
+    session.metadata = {}
+    await fulfillOrder(deps(), 'cs_1')
+    expect(mockSend).toHaveBeenCalledTimes(1)
+    expect(links()).toEqual([])
+    expect(mockSend.mock.calls[0][0].html).toContain('ABCD2345')
   })
 })
 

@@ -22,6 +22,8 @@ type Props = {
   exit: Exit | null
   /** Already masked on the server. */
   email: string | null
+  /** 2612-DEV-1055: a link was emailed. Someone who joined with their ticket's code on this device got none. */
+  emailed: boolean
   /** Correcting the address is only offered before the event starts. */
   canFixEmail: boolean
   /** 2612-DEV-958: the event also has a room, and it has not started. */
@@ -38,7 +40,7 @@ const text = { color: 'var(--text-primary)', minHeight: 44 }
  * the three things they can do about it without asking an organiser.
  * Shown only to the device that holds the place.
  */
-export function MyPlace({ admissionId, eventId, lang, stage, exit, email, canFixEmail, canSwitch }: Props) {
+export function MyPlace({ admissionId, eventId, lang, stage, exit, email, emailed, canFixEmail, canSwitch }: Props) {
   const t = (key: TranslationKey) => translate(key, lang)
   const router = useRouter()
   const [fixing, setFixing] = useState(false)
@@ -71,7 +73,7 @@ export function MyPlace({ admissionId, eventId, lang, stage, exit, email, canFix
 
       {email !== null && (
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          {t('tickets.place.sentTo').replace('{{email}}', email)}
+          {t(emailed ? 'tickets.place.sentTo' : 'tickets.place.address').replace('{{email}}', email)}
         </p>
       )}
 
@@ -82,7 +84,7 @@ export function MyPlace({ admissionId, eventId, lang, stage, exit, email, canFix
 
       <div className="flex flex-wrap gap-x-4">
         <button type="button" disabled={busy} onClick={() => resend.mutate()} className={linkButton} style={text}>
-          {t('tickets.place.resend')}
+          {t(emailed ? 'tickets.place.resend' : 'tickets.place.sendLink')}
         </button>
         {canFixEmail && !fixing && (
           <button type="button" disabled={busy} onClick={() => setFixing(true)} className={linkButton} style={text}>

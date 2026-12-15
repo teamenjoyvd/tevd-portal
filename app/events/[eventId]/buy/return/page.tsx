@@ -8,7 +8,7 @@ import { fulfillOrder, type FulfilResult } from '@/lib/server/tickets/fulfill'
 import type { TicketPass } from '@/lib/server/tickets/passes'
 import { sendPassEmail } from '@/lib/server/tickets/pass-email'
 import { getSale, isDoorOpen } from '@/lib/server/tickets/sales'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { t, type Lang } from '@/lib/i18n'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
 import { holdsPlaceOf } from '@/lib/server/tickets/held'
@@ -26,7 +26,7 @@ async function load(sessionId: string | undefined): Promise<FulfilResult | { sta
   }
   const supabase = createServiceClient()
   try {
-    return await fulfillOrder({ supabase, stripe: getStripe(), sendEmail: (id) => sendPassEmail(supabase, id) }, sessionId)
+    return await fulfillOrder({ supabase, stripe: getStripe(), sendEmail: (id, eventId) => sendPassEmail(supabase, id, eventId) }, sessionId)
   } catch (err) {
     console.error('[buy/return]', err instanceof Error ? err.name : 'error')
     return { status: 'error' }
@@ -68,6 +68,9 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
   const sale = result.eventId === null ? null : await getSale(supabase, result.eventId)
   const canJoin = sale !== null && !result.doorAdmitted && pass.status === 'active'
     && sale.event.tickets_cancelled_at === null && !sale.event.cancelled_at && !sale.onlineOver && isDoorOpen(sale.event)
+  // Another day: say so, instead of showing a code with nothing to do with it.
+  const joinLater = sale !== null && !result.doorAdmitted && pass.status === 'active'
+    && sale.event.tickets_cancelled_at === null && !sale.event.cancelled_at && !sale.onlineOver && !isDoorOpen(sale.event)
   const held = canJoin && (await holdsPlaceOf(supabase, sale.event.id, pass.id))
   const qr = await QRCode.toDataURL(pass.qr_token, { width: 480, margin: 2 })
 
@@ -83,6 +86,11 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
         )}
         {canJoin && (
           <JoinWithTicket eventId={sale.event.id} lang={lang} code={pass.unlock_code} held={held} />
+        )}
+        {joinLater && (
+          <p className="text-sm" style={{ color: 'var(--text-primary)' }}>
+            {t('tickets.return.joinLater', lang).replace('{{when}}', formatDateTime(sale.event.start_time))}
+          </p>
         )}
         <p className="font-mono text-2xl font-semibold tracking-widest text-center" style={{ color: 'var(--text-primary)' }}>{pass.unlock_code}</p>
         <Image src={qr} alt={t('tickets.return.qrAlt', lang)} width={240} height={240} unoptimized className="mx-auto" />

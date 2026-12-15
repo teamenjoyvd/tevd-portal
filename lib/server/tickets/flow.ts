@@ -25,6 +25,7 @@ export type TicketFlow = {
     id: string; title: string; start_time: string; end_time: string; cancelled: boolean
     /** 2612-DEV-926: how a free registration can attend, preferred first; never empty. */
     modes: AttendMode[]
+    seriesKey: string | null
   }
   /** Decided by the products, never by the weekday. */
   kind: 'free' | 'code' | 'closed'
@@ -58,6 +59,7 @@ export async function getTicketFlow(supabase: ServiceClient, eventId: string): P
       // 2611-DEV-824: a cancelled event counts like a cancelled ticket session.
       cancelled: event.tickets_cancelled_at !== null || Boolean(event.cancelled_at),
       modes: attendModes(event),
+      seriesKey: event.series_key,
     },
     kind: products.some((p) => p.kind === 'free_registration' && p.active) ? 'free'
       // 2612-DEV-926: open for registration with no product yet; the first
