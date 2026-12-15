@@ -1,12 +1,15 @@
 import type Stripe from 'stripe'
 import type { createServiceClient } from '@/lib/supabase/service'
+import { AdminActionError, revokeAdmission } from './admin'
 import { alertAdmins } from './alerts'
 import { fulfillOrder } from './fulfill'
+import type { ZoomPort } from './zoom-port'
 import { formatCurrency } from '@/lib/format'
 
 type Deps = {
   supabase: ReturnType<typeof createServiceClient>
   stripe: Stripe
+  zoom: ZoomPort
   sendEmail: (passId: string) => Promise<unknown>
 }
 
@@ -87,8 +90,13 @@ async function recordRefund(supabase: Deps['supabase'], orderId: string, amountR
   if (error) throw error
 }
 
-/** Voids every pass of the order (2611-DEV-862: a bulk order has several). */
-async function voidOrder({ supabase }: Deps, orderId: string, reason: 'refunded' | 'disputed'): Promise<void> {
+/**
+ * Voids every pass of the order (2611-DEV-862: a bulk order has several) and
+ * ends their places (2612-DEV-1053). A redelivery after a partial failure finds
+ * the passes void already and still ends the places that are left.
+ */
+async function voidOrder(deps: Deps, orderId: string, reason: 'refunded' | 'disputed'): Promise<void> {
+  const { supabase } = deps
   const { data: passes, error } = await supabase.from('ticket_passes').select('id, status').eq('order_id', orderId)
   if (error) throw error
   if (passes.length === 0) {
@@ -100,20 +108,58 @@ async function voidOrder({ supabase }: Deps, orderId: string, reason: 'refunded'
     throw new Error('Pass not issued yet')
   }
   const live = passes.filter((p) => p.status !== 'void')
-  if (live.length === 0) return
-  const { error: voidError } = await supabase
-    .from('ticket_passes')
-    .update({ status: 'void', void_reason: reason })
-    .in('id', live.map((p) => p.id))
-  if (voidError) throw voidError
-  const { error: auditError } = await supabase
-    .from('ticket_audit')
-    .insert(live.map((p) => ({ action: 'stripe_void', pass_id: p.id, after: { reason } })))
-  if (auditError) console.error('[tickets] audit failed', orderId)
+  if (live.length > 0) {
+    const { error: voidError } = await supabase
+      .from('ticket_passes')
+      .update({ status: 'void', void_reason: reason })
+      .in('id', live.map((p) => p.id))
+    if (voidError) throw voidError
+    const { error: auditError } = await supabase
+      .from('ticket_audit')
+      .insert(live.map((p) => ({ action: 'stripe_void', pass_id: p.id, after: { reason } })))
+    if (auditError) console.error('[tickets] audit failed', orderId)
+  }
+
+  const places = await endPlaces(deps, passes.map((p) => p.id))
+  if (live.length === 0 && places.ended === 0 && places.notInZoom === 0) return
   await alertAdmins(
     supabase,
-    live.length === 1
-      ? `A ticket payment was ${reason}. Its pass is void. Anyone already let in online must be removed in Zoom by hand.`
-      : `A ticket payment was ${reason}. Its ${live.length} passes are void. Anyone already let in online must be removed in Zoom by hand.`,
+    [
+      `A ticket payment was ${reason}.`,
+      passes.length === 1 ? 'Its pass is void.' : `Its ${passes.length} passes are void.`,
+      ...(places.ended > 0 ? [`Places ended: ${places.ended}.`] : []),
+      ...(places.notInZoom > 0 ? [`Still registered in Zoom: ${places.notInZoom}. Retry under Admin, Tickets.`] : []),
+      ...(places.attended > 0 ? [`Already in the meeting or the room: ${places.attended}. Remove them by hand.`] : []),
+    ].join(' '),
   )
+}
+
+/**
+ * Ends the places of these passes on events that are not over: the seat and the
+ * email are free again and Zoom forgets the registrant. Someone who already
+ * attended keeps the place, which attendance and reports read. When Zoom
+ * refuses, the place is ended all the same and stays in the admin's "still
+ * registered in Zoom" list.
+ */
+async function endPlaces({ supabase, zoom }: Deps, passIds: string[]) {
+  const { data: rows, error } = await supabase
+    .from('ticket_admissions')
+    .select('id, attended_online_at, checked_in_at, calendar_events!inner(end_time)')
+    .in('pass_id', passIds)
+    .in('status', ['pending_zoom', 'active', 'waitlisted'])
+    .gt('calendar_events.end_time', new Date().toISOString())
+  if (error) throw error
+  const open = rows.filter((r) => r.attended_online_at === null && r.checked_in_at === null)
+  const out = { ended: 0, notInZoom: 0, attended: rows.length - open.length }
+  for (const row of open) {
+    try {
+      const { zoomCancelled } = await revokeAdmission({ supabase, zoom, adminId: null }, row.id)
+      out.ended++
+      if (!zoomCancelled) out.notInZoom++
+    } catch (err) {
+      // Ended meanwhile, by the attendee or an admin. Anything else: Stripe redelivers.
+      if (!(err instanceof AdminActionError)) throw err
+    }
+  }
+  return out
 }

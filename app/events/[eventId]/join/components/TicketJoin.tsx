@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { onlineWindow, windowOpens, type TicketFlow } from '@/lib/server/tickets/flow'
-import { findJoinable, heldAdmissions, memberInPersonPlaces, memberPlaces } from '@/lib/server/tickets/held'
+import { findJoinable, heldAdmissions, memberInPersonPlaces, memberPlaces, refundedPlaces } from '@/lib/server/tickets/held'
 import { formatDateTime } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { shareQuery } from '@/lib/server/tickets/share'
@@ -26,11 +26,12 @@ const buyButtonStyle = { backgroundColor: 'var(--brand-crimson)', minHeight: 44 
 export async function TicketJoin({ supabase, flow, admissionId, lang, share, switched = false }: Props) {
   const { event } = flow
   const opens = onlineWindow(event)
-  const [held, linked, own, seats] = await Promise.all([
+  const [held, linked, own, seats, refunded] = await Promise.all([
     heldAdmissions(supabase, event.id),
     admissionId === undefined ? null : findJoinable(supabase, event.id, admissionId),
     memberPlaces(supabase, event.id),
     memberInPersonPlaces(supabase, event.id),
+    refundedPlaces(supabase, event.id, admissionId),
   ])
   // 2612-DEV-958: moving between online and in person, before the start, when the event offers both.
   const canSwitch = mayStillSwitch(event)
@@ -55,7 +56,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
       ) : (
         <div className="space-y-6">
           {switched && <p className="text-sm" role="status" style={text}>{t('tickets.place.switchedInPerson', lang)}</p>}
-          {[...places, ...seats].filter((p) => p.voided).map((p) => (
+          {[...places, ...seats, ...refunded].filter((p) => p.voided).map((p) => (
             <div key={p.id} data-testid="void-place" className="space-y-1">
               <p className="text-sm font-semibold break-words" style={text}>{p.name}</p>
               <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.err.void', lang)}</p>
@@ -64,7 +65,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
           {seats.filter((p) => !p.voided).map((p) => (
             <InPersonPlace key={p.id} admissionId={p.id} eventId={event.id} name={p.name} lang={lang} canSwitch={canSwitch} />
           ))}
-          {admissionId !== undefined && linked === null && !switched && (
+          {admissionId !== undefined && linked === null && !switched && refunded.every((p) => p.id !== admissionId.toLowerCase()) && (
             <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.join.invalidLink', lang)}</p>
           )}
           {places.filter((p) => !p.voided).map((p) => {

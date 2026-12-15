@@ -285,7 +285,7 @@ sequenceDiagram
 ### Ticket Purchase (ADR-019)
 1. `/events/[id]/buy` → `POST /api/tickets/checkout`: `pending` order, then a Checkout Session whose id is stored on it.
 2. Paid: the Stripe webhook and `/events/[id]/buy/return` both call `fulfillOrder` → `fulfill_ticket_order` issues the pass once. A door order also uses one entry. On the event's day the return page's Join online goes on with that ticket in place, with no code to type (2612-DEV-1051).
-3. Full refund or dispute → pass `void`. A place taken with it stays on the holder's join page as "no longer valid", with no actions, and the server refuses every self-service change to it (2612-DEV-1051). Session expired, or 25 hours unpaid → order `expired`; a late payment still fulfils.
+3. Full refund or dispute → pass `void`. The places taken with it on events that are not over are revoked and cancelled in Zoom, so the seat and the email are free again (2612-DEV-1053). Someone who already attended keeps the place and admins are told to remove them by hand; a Zoom refusal leaves the place revoked and in the admin's "still registered in Zoom" list. The holder's join page shows the ticket as "no longer valid", with no actions, and the server refuses every self-service change (2612-DEV-1051). Session expired, or 25 hours unpaid → order `expired`; a late payment still fulfils.
 
 ### Online Attendance of a Ticketed Event (ADR-017)
 `getTicketFlow` picks the flow from the event's products. Pages and actions: `app/events/[eventId]/{register,join}`, `lib/actions/tickets.ts`.

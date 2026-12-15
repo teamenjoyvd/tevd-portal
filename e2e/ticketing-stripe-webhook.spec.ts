@@ -111,7 +111,7 @@ test('a refund for a charge that is not a ticket is acknowledged and ignored', a
 })
 
 // 2612-DEV-1051: the refund reaches the phone that already holds the place.
-test('after a full refund the join page offers no actions, and a page left open is refused too', async ({ browser, baseURL, request }) => {
+test('a full refund ends the place and frees it in Zoom; an open page is refused; the same person can buy again and join', async ({ browser, baseURL, request }) => {
   test.setTimeout(240_000)
   const { orderId, sessionId, eventId, session } = await pendingOrder('refundedheld', {
     start_time: new Date(Date.now() + 60 * 60_000).toISOString(),
@@ -146,10 +146,18 @@ test('after a full refund the join page offers no actions, and a page left open 
   await expect(page.getByRole('link', { name: 'Buy a ticket' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
-  // The page opened before the refund still has its buttons: the server refuses them.
+  // 2612-DEV-1053: the place is ended and Zoom has forgotten the registrant.
   const registrants = async () => (await run.state()).registrants.filter((r) => r.session === session).map((r) => r.email)
-  const before = await registrants()
-  expect(before).toEqual([run.email('refundedheld')])
+  expect(await registrants()).toEqual([])
+  const places = async () => {
+    const { data, error: placesError } = await run.sb.from('ticket_admissions').select('mode, status, attendee_email').eq('event_id', eventId).order('created_at')
+    if (placesError) throw placesError
+    return data
+  }
+  const email = run.email('refundedheld')
+  expect(await places()).toEqual([{ mode: 'online', status: 'revoked', attendee_email: email }])
+
+  // The page opened before the refund still has its buttons: the server refuses them.
   await stale.getByRole('button', { name: 'Fix my email' }).click()
   await stale.getByRole('textbox', { name: 'Your correct email' }).fill(run.email('sneaky'))
   await stale.getByRole('button', { name: 'Use this email' }).click()
@@ -158,8 +166,27 @@ test('after a full refund the join page offers no actions, and a page left open 
   await stale.getByTestId('switch-to-in_person').click()
   await stale.getByRole('alertdialog').getByRole('button').last().click()
   await expect(refused).toHaveCount(2, { timeout: 20_000 })
-  const { data: row } = await run.sb.from('ticket_admissions').select('mode, attendee_email').eq('event_id', eventId).single()
-  expect(row).toEqual({ mode: 'online', attendee_email: run.email('refundedheld') })
-  expect(await registrants()).toEqual(before)
+  expect(await places()).toEqual([{ mode: 'online', status: 'revoked', attendee_email: email }])
+  expect(await registrants()).toEqual([])
+
+  // Bought again for the same evening, with the same email.
+  const again = `cs_e2e_${run.id}_again`
+  const { data: first } = await run.sb.from('ticket_orders').select('product_id').eq('id', orderId).single()
+  const { data: second, error: secondError } = await run.sb
+    .from('ticket_orders')
+    .insert({ product_id: first!.product_id, buyer_name: 'Paula Paid', buyer_email: email, total_cents: 500, quantity: 1, stripe_checkout_session_id: again })
+    .select('id')
+    .single()
+  expect(secondError).toBeNull()
+  const newCode = randomBytes(4).toString('hex').toUpperCase()
+  const { error: againError } = await run.sb.rpc('fulfill_ticket_order_v2', {
+    p_order_id: second!.id, p_session_id: again, p_codes: [{ unlock_code: newCode, qr_token: randomBytes(16).toString('hex') }],
+  })
+  expect(againError).toBeNull()
+  await page.getByRole('textbox', { name: 'Ticket code' }).fill(newCode)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Continue (entries: 1)' }).click()
+  await expect(page.getByRole('button', { name: 'Join the meeting' })).toBeVisible({ timeout: 30_000 })
+  expect(await registrants()).toEqual([email])
   await context.close()
 })
