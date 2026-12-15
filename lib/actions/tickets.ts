@@ -515,7 +515,9 @@ type MineResult = { ok: true; emailed?: boolean } | Fail
 async function heldPlace(supabase: ReturnType<typeof createServiceClient>, admissionId: string) {
   const { data, error } = await supabase
     .from('ticket_admissions')
-    .select('*, calendar_events!inner(start_time, end_time, cancelled_at, tickets_cancelled_at)')
+    .select('*, calendar_events!inner(start_time, end_time, cancelled_at, tickets_cancelled_at), ticket_passes!inner(status)')
+    // 2612-DEV-1051: a refunded ticket's place can't be resent, corrected, moved or cancelled.
+    .neq('ticket_passes.status', 'void')
     .eq('id', admissionId)
     .eq('mode', 'online')
     .in('status', ['pending_zoom', 'active'])
@@ -634,6 +636,7 @@ async function ownInPersonPlace(supabase: ReturnType<typeof createServiceClient>
     .select('*, ticket_passes!inner(holder_profile_id)')
     .eq('id', admissionId)
     .eq('ticket_passes.holder_profile_id', profile.id)
+    .neq('ticket_passes.status', 'void')
     .eq('mode', 'in_person')
     .in('status', ['pending_zoom', 'active'])
     .maybeSingle()

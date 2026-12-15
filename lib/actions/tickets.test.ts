@@ -392,7 +392,7 @@ describe('device', () => {
     expect(h.jar.size).toBe(0)
     expect(h.tables.ticket_admissions[0].device_token_hash).toBe(claimed)
     for (const [k, v] of first) h.jar.set(k, v)
-    expect(await heldAdmissions(createServiceClient(), EV)).toEqual([{ id: A1, name: 'Ann' }])
+    expect(await heldAdmissions(createServiceClient(), EV)).toEqual([{ id: A1, name: 'Ann', voided: false }])
   })
 
   it('refuses an expired code and one for another place', async () => {
@@ -426,7 +426,7 @@ describe('device', () => {
     expect(await held()).toEqual([])
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: false, code: 'other_device' })
     h.jar.set(`tkt_${A1}`, 'real')
-    expect(await held()).toEqual([{ id: A1, name: 'Ann' }])
+    expect(await held()).toEqual([{ id: A1, name: 'Ann', voided: false }])
   })
 
   it.each([
@@ -592,6 +592,21 @@ describe('my place (2611-DEV-903)', () => {
     expect(await actions.cancelMyPlace({ admissionId: A1 })).toEqual({ ok: false, code: 'not_found' })
     expect(h.send).not.toHaveBeenCalled()
     expect(h.tables.ticket_admissions[0].status).toBe('active')
+  })
+
+  it('a refunded ticket changes nothing, and its place is marked void (2612-DEV-1051)', async () => {
+    h.tables.ticket_admissions[0].ticket_passes = { status: 'void' }
+    h.zoom.register.mockClear()
+    for (const result of [
+      await actions.resendMyLink({ admissionId: A1 }),
+      await actions.fixMyEmail({ admissionId: A1, email: NEW }),
+      await actions.switchMyMode({ admissionId: A1, to: 'in_person' }),
+      await actions.cancelMyPlace({ admissionId: A1 }),
+    ]) expect(result).toEqual({ ok: false, code: 'not_found' })
+    expect(h.send).not.toHaveBeenCalled()
+    expect(h.zoom.register).not.toHaveBeenCalled()
+    expect(h.tables.ticket_admissions[0]).toMatchObject({ status: 'active', mode: 'online' })
+    expect(await heldAdmissions(createServiceClient(), EV)).toEqual([{ id: A1, name: 'Ann', voided: true }])
   })
 
   it('resends the link to the address on the place, within the email limit', async () => {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useMutation } from '@tanstack/react-query'
 import {
   checkCode, confirmDeviceCodeByPosition, redeemCode, requestDeviceCodeByPosition, resendPasses, type CodeResult,
@@ -10,8 +11,9 @@ import {
   BUTTON_CLASS, BUTTON_STYLE, INPUT_CLASS, INPUT_STYLE, Message, OneTimeCodeForm, TicketJoinCard, errorText,
 } from '../../components/TicketJoinCard'
 
+type Lang = 'en' | 'bg'
 /** `heldIds`: places the page already shows; claiming one refreshes the page. */
-type Props = { eventId: string; lang: 'en' | 'bg'; heldIds: string[] }
+type Props = { eventId: string; lang: Lang; heldIds: string[] }
 type Guest = { key: number; name: string; email: string }
 type Pass = Extract<CodeResult, { ok: true }>
 
@@ -36,6 +38,37 @@ export function CodeJoinForm({ eventId, lang, heldIds }: Props) {
         {check.isPending ? t('tickets.join.working') : t('tickets.code.next')}
       </button>
     </form>
+  )
+}
+
+/**
+ * 2612-DEV-1051: the page after payment already knows the code, so its one
+ * button goes straight on to who is joining. `held`: this device already has a
+ * place from this ticket, which the join page shows. Read once: claiming a
+ * place refreshes the page, and the steps must not vanish under the buyer.
+ */
+export function JoinWithTicket({ eventId, lang, code, held }: { eventId: string; lang: Lang; code: string; held: boolean }) {
+  const t = (key: TranslationKey) => translate(key, lang)
+  const [alreadyIn] = useState(held)
+  const check = useMutation({ mutationFn: () => checkCode({ eventId, code }) })
+
+  if (alreadyIn) {
+    return (
+      <Link href={`/events/${eventId}/join`} className={`block text-center ${BUTTON_CLASS}`} style={BUTTON_STYLE}>
+        {t('tickets.return.join')}
+      </Link>
+    )
+  }
+  if (check.data?.ok) return <PassStep eventId={eventId} lang={lang} heldIds={[]} code={code} pass={check.data} />
+
+  const failure = check.isError ? 'failed' : check.data !== undefined && !check.data.ok ? check.data.code : null
+  return (
+    <div className="space-y-3">
+      <button type="button" disabled={check.isPending} onClick={() => check.mutate()} className={BUTTON_CLASS} style={BUTTON_STYLE}>
+        {check.isPending ? t('tickets.join.working') : t('tickets.return.join')}
+      </button>
+      {failure !== null && <Message alert text={errorText(failure, lang)} />}
+    </div>
   )
 }
 
