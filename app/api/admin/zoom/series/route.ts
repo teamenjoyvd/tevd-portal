@@ -100,6 +100,8 @@ export async function POST(req: Request) {
     return Response.json(result)
   } catch (err) {
     if (err instanceof ZoomError) {
+      // 2612-DEV-1044: Zoom's status and code, so a refused link can be read from the log.
+      console.error('[POST /api/admin/zoom/series] Zoom refused', err.name, err.zoomCode ?? 'no code')
       const code = err.status === 403 ? 'not_allowed' : err.status === 404 ? 'not_found' : 'zoom_error'
       return Response.json({ error: 'Zoom refused the request', code }, { status: 502 })
     }
