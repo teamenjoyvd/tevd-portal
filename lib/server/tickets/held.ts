@@ -31,17 +31,42 @@ async function joinable(supabase: ServiceClient, eventId: string, ids: string[])
   return data
 }
 
-/** Places whose cookie on this device matches the stored hash. Any other cookie is ignored. */
-export async function heldAdmissions(supabase: ServiceClient, eventId: string): Promise<JoinablePlace[]> {
-  const tokens = new Map(
+/** The places this device has a cookie for, checked or not. */
+async function deviceTokens(): Promise<Map<string, string>> {
+  return new Map(
     (await cookies()).getAll()
       .filter((c) => c.name.startsWith(PREFIX) && UUID.test(c.name.slice(PREFIX.length)))
       .map((c) => [c.name.slice(PREFIX.length).toLowerCase(), c.value]),
   )
+}
+
+/** Places whose cookie on this device matches the stored hash. Any other cookie is ignored. */
+export async function heldAdmissions(supabase: ServiceClient, eventId: string): Promise<JoinablePlace[]> {
+  const tokens = await deviceTokens()
   if (tokens.size === 0) return []
   return (await joinable(supabase, eventId, [...tokens.keys()]))
     .filter((r) => holdsDevice(r.device_token_hash, tokens.get(r.id)))
     .map(toPlace)
+}
+
+/**
+ * 2612-DEV-1053: a refund ends the place and clears its device, so the page finds
+ * it by the cookie's or the link's id alone. It shows a name and nothing to
+ * press, the same as opening the emailed link.
+ */
+export async function refundedPlaces(supabase: ServiceClient, eventId: string, linkedId: string | undefined): Promise<JoinablePlace[]> {
+  const ids = [...(await deviceTokens()).keys(), ...(linkedId !== undefined && UUID.test(linkedId) ? [linkedId.toLowerCase()] : [])]
+  if (ids.length === 0) return []
+  const { data, error } = await supabase
+    .from('ticket_admissions')
+    .select('id, attendee_name, ticket_passes!inner(status)')
+    .in('id', ids)
+    .eq('event_id', eventId)
+    .eq('status', 'revoked')
+    .eq('ticket_passes.status', 'void')
+    .order('created_at')
+  if (error) throw error
+  return data.map(toPlace)
 }
 
 /** Whether this device holds an online place taken with this ticket. */

@@ -19,6 +19,8 @@ type Client = Parameters<typeof sendPassEmail>[0]
 type Row = Record<string, unknown>
 
 /** In-memory tables; `fulfill_ticket_order_v2` behaves like the SQL function (tested in supabase/tests). */
+const at = (r: Row, path: string) => path.split('.').reduce<unknown>((v, k) => (v as Row | undefined)?.[k], r)
+
 function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) {
   const from = (name: string) => {
     const rows = (tables[name] ??= [])
@@ -34,6 +36,7 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), query),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), query),
       in: (c: string, list: unknown[]) => (filters.push((r) => list.includes(r[c])), query),
+      gt: (c: string, v: string) => (filters.push((r) => String(at(r, c)) > v), query),
       lt: (c: string, v: number) => (filters.push((r) => Number(r[c] ?? 0) < v), query),
       update: (p: Row) => ((patch = p), query),
       insert: async (r: Row | Row[]) => (rows.push(...[r].flat()), { error: null }),
@@ -76,7 +79,9 @@ const stripe = {
   checkout: { sessions: { retrieve: async () => session } },
   charges: { retrieve: async () => ({ metadata: { order_id: 'o1' } }) },
 } as unknown as Stripe
-const deps = () => ({ supabase, stripe, sendEmail: (id: string) => sendPassEmail(supabase, id) })
+const zoomCancel = vi.fn()
+const zoom = { register: vi.fn(), cancel: zoomCancel }
+const deps = () => ({ supabase, stripe, zoom, sendEmail: (id: string) => sendPassEmail(supabase, id) })
 const event = (type: string, object: Row, id = 'evt1') => ({ id, type, data: { object } }) as unknown as Stripe.Event
 
 beforeEach(() => {
@@ -87,7 +92,9 @@ beforeEach(() => {
     profiles: [{ id: 'admin1', role: 'admin' }],
     member_notifications: [],
     ticket_audit: [],
+    ticket_admissions: [],
   }
+  zoomCancel.mockReset().mockResolvedValue(undefined)
   session = { id: 'cs_1', client_reference_id: 'o1', payment_status: 'paid', amount_total: 500, currency: 'eur', metadata: { event_id: 'e1' } }
   supabase = fakeDb(tables)
   mockSend.mockReset().mockResolvedValue({ sent: true })
@@ -223,6 +230,70 @@ describe('handleStripeEvent', () => {
     expect(sent.map((m) => m.subject.slice(-5))).toEqual(['(1/3)', '(2/3)', '(3/3)'])
     expect(sent.map((m) => m.html.includes('Forward this email'))).toEqual([false, true, false])
     expect(sent[0].html).toContain('Ticket 1 of 3.')
+  })
+
+  // 2612-DEV-1053
+  describe('a refund ends the places', () => {
+    const hour = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString()
+    const place = (id: string, over: Row = {}): Row => ({
+      id, pass_id: 'pass1', event_id: 'e1', mode: 'online', status: 'active', zoom_ref: `z-${id}`, zoom_join_link: 'https://zoom.example/j',
+      device_token_hash: 'hash', attended_online_at: null, checked_in_at: null, calendar_events: { end_time: hour(2) }, ...over,
+    })
+    const refund = (id = 'evt-r', refunded = true) =>
+      event('charge.refunded', { refunded, amount_refunded: 500, metadata: { order_id: 'o1' } }, id)
+    const status = () => Object.fromEntries(tables.ticket_admissions.map((r) => [r.id, r.status]))
+    const alerts = () => tables.member_notifications.map((n) => n.message)
+    beforeEach(async () => fulfillOrder(deps(), 'cs_1'))
+
+    it('revokes what is ahead, cancels it in Zoom, and leaves attended and past places alone', async () => {
+      tables.ticket_admissions = [
+        place('online'),
+        place('room', { mode: 'in_person', zoom_ref: null }),
+        place('met', { attended_online_at: hour(-1) }),
+        place('over', { calendar_events: { end_time: hour(-1) } }),
+        place('other', { pass_id: 'someone-else' }),
+      ]
+      await handleStripeEvent(deps(), refund())
+      expect(status()).toEqual({ online: 'revoked', room: 'revoked', met: 'active', over: 'active', other: 'active' })
+      expect(tables.ticket_admissions[0]).toMatchObject({ zoom_ref: null, zoom_join_link: null, device_token_hash: null, cancelled_by: null })
+      expect(zoomCancel).toHaveBeenCalledExactlyOnceWith({ eventId: 'e1', ref: 'z-online' })
+      expect(tables.ticket_audit.filter((a) => a.action === 'revoke_admission')).toHaveLength(2)
+      expect(alerts()).toEqual([
+        'A ticket payment was refunded. Its pass is void. Places ended: 2. Already in the meeting or the room: 1. Remove them by hand.',
+      ])
+    })
+
+    it('a dispute does the same', async () => {
+      tables.ticket_admissions = [place('online')]
+      await handleStripeEvent(deps(), event('charge.dispute.created', { charge: 'ch_1' }))
+      expect(status()).toEqual({ online: 'revoked' })
+    })
+
+    it('when Zoom refuses, the place is ended, stays listed as in Zoom, and the event is done', async () => {
+      tables.ticket_admissions = [place('online')]
+      zoomCancel.mockRejectedValue(new Error('down'))
+      await handleStripeEvent(deps(), refund())
+      expect(tables.ticket_admissions[0]).toMatchObject({ status: 'revoked', zoom_ref: 'z-online', zoom_join_link: null })
+      expect(alerts()[0]).toContain('Still registered in Zoom: 1.')
+      expect(tables.stripe_events).toHaveLength(1)
+    })
+
+    it('a redelivery finishes what an interrupted one left, and a second event repeats nothing', async () => {
+      tables.ticket_passes[0].status = 'void'
+      tables.ticket_admissions = [place('online')]
+      await handleStripeEvent(deps(), refund())
+      expect(status()).toEqual({ online: 'revoked' })
+      await handleStripeEvent(deps(), refund('evt-again'))
+      expect(zoomCancel).toHaveBeenCalledTimes(1)
+      expect(alerts()).toHaveLength(1)
+    })
+
+    it('a partial refund ends nothing', async () => {
+      tables.ticket_admissions = [place('online')]
+      await handleStripeEvent(deps(), refund('evt-p', false))
+      expect(status()).toEqual({ online: 'active' })
+      expect(zoomCancel).not.toHaveBeenCalled()
+    })
   })
 
   it('keeps the pass on a partial refund', async () => {
