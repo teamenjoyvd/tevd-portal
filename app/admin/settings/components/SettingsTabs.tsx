@@ -5,6 +5,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 
 const TABS = [
   { value: 'email', label: 'Email' },
+  { value: 'preview', label: 'Email preview' },
   { value: 'notifications', label: 'Notifications' },
   { value: 'reminders', label: 'Reminders' },
   { value: 'system', label: 'System' },
@@ -25,12 +26,13 @@ export function SettingsTabs({ tab, children }: SettingsTabsProps) {
     const params = new URLSearchParams(searchParams.toString())
     params.set('tab', value)
     params.delete('page')
+    params.delete('email')
     router.replace(`/admin/settings?${params.toString()}`, { scroll: false })
   }
 
   return (
     <Tabs value={tab} onValueChange={handleTabChange}>
-      {/* Scroll rail — 4 triggers overflow 390px and "System" is otherwise
+      {/* Scroll rail — the triggers overflow 390px and "System" is otherwise
           unreachable. Fixed here rather than in components/ui/tabs.tsx, which
           has non-admin consumers. */}
       <div className="overflow-x-auto pb-1 mb-6" style={{ scrollbarWidth: 'none' }}>

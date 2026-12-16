@@ -4,6 +4,13 @@ export const adminContent = {
   'admin.settings.pageDesc': { en: 'Manage global configurations and monitor automated systems', bg: 'Управлявайте глобалните конфигурации и наблюдавайте автоматизираните системи' },
 
   // -- Settings: Email Log --
+  'admin.settings.emailPreview.title': { en: 'Email preview', bg: 'Преглед на имейлите' },
+  'admin.settings.emailPreview.desc': { en: 'The new design, with made-up data. Nobody has received these: the portal still sends the old design.', bg: 'Новият дизайн с измислени данни. Никой не е получавал тези имейли: порталът все още изпраща стария дизайн.' },
+  'admin.settings.emailPreview.missing': { en: 'The portal doesn’t send this email today.', bg: 'Днес порталът не изпраща този имейл.' },
+  'admin.settings.emailPreview.choose': { en: 'Choose an email', bg: 'Изберете имейл' },
+  'admin.settings.emailPreview.prev': { en: 'Previous', bg: 'Предишен' },
+  'admin.settings.emailPreview.next': { en: 'Next', bg: 'Следващ' },
+  'admin.settings.emailPreview.subject': { en: 'Subject', bg: 'Тема' },
   'admin.settings.emailLog.title': { en: 'Email Log', bg: 'Журнал на имейлите' },
   'admin.settings.emailLog.desc': { en: 'Every outbound email attempt is recorded here. Use Retry on failed rows.', bg: 'Всеки опит за изпращане на имейл се записва тук. Използвайте Повторен опит за неуспешни редове.' },
   'admin.settings.emailLog.col.template': { en: 'Template', bg: 'Шаблон' },

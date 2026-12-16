@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { withRecipient } from '@/lib/reminders'
 import { EmailConfig } from './components/EmailSettingsPanel'
 import { EmailTab } from './components/EmailTab'
+import { EmailPreviewTab } from './components/EmailPreviewTab'
 import { NotificationsTab } from './components/NotificationsTab'
 import { RemindersTab, RemindersTabProps } from './components/RemindersTab'
 import { SystemTab } from './components/SystemTab'
@@ -13,13 +14,13 @@ import { SettingsTabs } from './components/SettingsTabs'
 
 const PAGE_SIZE = 50
 const REMINDERS_LIMIT = 500
-const VALID_TABS = ['email', 'notifications', 'reminders', 'system'] as const
+const VALID_TABS = ['email', 'preview', 'notifications', 'reminders', 'system'] as const
 type TabValue = typeof VALID_TABS[number]
 
 export default async function AdminSettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; page?: string }>
+  searchParams: Promise<{ tab?: string; page?: string; email?: string }>
 }) {
   const { userId } = await auth()
   if (!userId) redirect('/sign-in')
@@ -32,7 +33,7 @@ export default async function AdminSettingsPage({
     .single()
   if (profile?.role !== 'admin') redirect('/')
 
-  const { tab: rawTab, page: pageParam } = await searchParams
+  const { tab: rawTab, page: pageParam, email } = await searchParams
   const tab: TabValue = VALID_TABS.includes(rawTab as TabValue) ? (rawTab as TabValue) : 'email'
   const page = Math.max(1, parseInt(pageParam || '1', 10) || 1)
 
@@ -108,6 +109,7 @@ export default async function AdminSettingsPage({
       <Suspense>
         <SettingsTabs tab={tab}>
           {tab === 'email' && <EmailTab config={emailConfig} />}
+          {tab === 'preview' && <EmailPreviewTab selected={email} />}
           {tab === 'notifications' && <NotificationsTab rows={notificationsData.rows} page={page} count={notificationsData.count} />}
           {tab === 'reminders' && <RemindersTab {...remindersData} />}
           {tab === 'system' && <SystemTab showCancelled={await showCancelledEvents(sb)} />}

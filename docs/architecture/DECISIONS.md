@@ -1146,3 +1146,26 @@ Monday's Business Preview is for new people: it is lead generation. Tickets are 
 - The cookie and the log start only at registration, announced under the form; the privacy notice gets a line; `anonymisePerson` covers leads; an admin can purge the log.
 - Admins can reassign an owner and merge two leads.
 - Zoom's `allow_multiple_devices: false` keeps a place to one device at a time.
+
+---
+
+## ADR-025 — One Look for Every Email, and Wording Kept Apart From It
+
+**Date:** 2026-12-16
+**Status:** Accepted; the design and the Admin preview are built (2612-DEV-1060), the emails move over group by group
+
+### Context
+Twenty emails were written one at a time. Each template carries its own colours, layout and wording: red is used for labels and decoration, some emails are English only, some print both languages one after the other, and nobody could see an email without triggering it.
+
+### Decision
+1. **An email is data.** `lib/email/messages/` has one function per email, taking a language and the facts and returning an `EmailMessage`: subject, heading, event, facts, text, one action, footer. No markup.
+2. **One view draws them all.** `EmailMessageView` is the only place with colours and layout. A new email is a new function, never a new template.
+3. **One language per email**: the one the person used on the site, Bulgarian when it is unknown. `inLang(lang)(bg, en)` takes both texts at once, so neither can be left out. Event and trip titles, addresses, role labels and an admin's reason exist once and appear as typed.
+4. **Red is for bad news only**: cancelled, declined, not approved, the reason for it, a document with 30 days or less, a problem an admin must fix. Never a button, a link or a heading. `messages.test.ts` checks every email.
+5. **A button only when there is something to do**; otherwise a plain link. One of the two, never both.
+6. **Every version is in `samples.ts`**, which feeds both the tests and Admin > Settings > Email preview.
+
+### Consequences
+- Nothing that is sent has changed yet. Each group moves in its own issue, which deletes its old templates. Until then both systems exist.
+- Moving a group needs each person's language, which is stored only on share links today. That comes first.
+- Reminder and document emails are sent by an edge function with its own HTML (`supabase/functions/_shared/email-templates.ts`). Moving them has to settle how Deno gets the same output.
