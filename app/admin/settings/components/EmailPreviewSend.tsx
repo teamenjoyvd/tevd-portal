@@ -83,7 +83,7 @@ export function EmailPreviewSend({ id, ids, own }: { id: string; ids: string[]; 
 
   const allLabel = (lang: Lang) => {
     const key = lang === 'bg' ? 'admin.settings.emailPreview.allBg' : 'admin.settings.emailPreview.allEn'
-    return done[lang] > 0 ? `${t(key, 'en')} (${t('admin.settings.emailPreview.from', 'en')} ${done[lang] + 1})` : t(key, 'en')
+    return !busy && done[lang] > 0 ? `${t(key, 'en')} (${t('admin.settings.emailPreview.from', 'en')} ${done[lang] + 1})` : t(key, 'en')
   }
 
   return (
