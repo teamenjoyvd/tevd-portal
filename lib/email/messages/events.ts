@@ -1,3 +1,4 @@
+import { sofiaDateKey } from '@/lib/calendar-dates'
 import { formatDayMonth, formatTime } from '@/lib/format'
 import { footers, inLang, type EmailMessage, type EventCard, type Lang } from './types'
 
@@ -7,15 +8,36 @@ type Changed = { event: EventCard; url: string }
 
 const on = (event: EventCard) => `${event.title}, ${formatDayMonth(event.start)}`
 
-export function timeChanged(lang: Lang, { event, url }: Changed): EmailMessage {
+/** `url`: their own join page, null for someone coming in person. `newLink`: the meeting link changed too. */
+export function timeChanged(lang: Lang, { event, url, newLink = false }: { event: EventCard & { wasStart: string }; url: string | null; newLink?: boolean }): EmailMessage {
   const t = inLang(lang)
   const time = formatTime(event.start)
+  const moved = sofiaDateKey(event.start) !== sofiaDateKey(event.wasStart)
+  const when = t(`${formatDayMonth(event.start)} в ${time}`, `${formatDayMonth(event.start)} at ${time}`)
+  const kept = t('Мястото ви е запазено и не е нужно да правите нищо.', 'You still have your place, and there’s nothing you need to do.')
+  const rejoin = newLink && url !== null
   return {
-    subject: `${t(`Нов начален час, ${time}`, `New start time, ${time}`)}: ${event.title}`,
-    heading: t(`Нов начален час: ${time}`, `We now start at ${time}`),
+    subject: `${moved ? t(`Нова дата, ${when}`, `New date, ${when}`) : t(`Нов начален час, ${time}`, `New start time, ${time}`)}: ${event.title}`,
+    heading: moved ? t(`Нова дата: ${when}`, `New date: ${when}`) : t(`Нов начален час: ${time}`, `We now start at ${time}`),
     event,
-    text: t('Мястото ви е запазено и не е нужно да правите нищо.', 'You still have your place, and there’s nothing you need to do.'),
-    link: { label: t('Вижте събитието', 'See the event'), url },
+    text: rejoin
+      ? t('Мястото ви е запазено. Има и нов линк за включване, затова използвайте бутона по-долу.', 'You still have your place. The link to join has changed too, so use the button below.')
+      : kept,
+    button: rejoin ? { label: t('Включете се онлайн', 'Join online'), url } : undefined,
+    link: !rejoin && url !== null ? { label: t('Вижте събитието', 'See the event'), url } : undefined,
+    footer: footers.registered(t),
+  }
+}
+
+/** Only the end moved. */
+export function endChanged(lang: Lang, { event, end }: { event: EventCard; end: string }): EmailMessage {
+  const t = inLang(lang)
+  const time = formatTime(end)
+  return {
+    subject: `${t(`Нов краен час, ${time}`, `New end time, ${time}`)}: ${on(event)}`,
+    heading: t(`Събитието ще приключи в ${time}`, `The event now ends at ${time}`),
+    event,
+    text: t('Началният час е същият и мястото ви е запазено.', 'The start time is the same and you still have your place.'),
     footer: footers.registered(t),
   }
 }
@@ -26,7 +48,7 @@ export function joinLinkChanged(lang: Lang, { event, url }: Changed): EmailMessa
     subject: `${t('Нов линк за включване', 'New link to join')}: ${event.title}`,
     heading: t('Имате нов линк за включване', 'The link to join has changed'),
     event,
-    text: t('Старият линк вече не работи. Използвайте бутона по-долу.', 'The old link no longer works. Use the button below.'),
+    text: t('Ако сте запазили стария линк, той вече не работи. Използвайте бутона по-долу.', 'If you saved the old link, it no longer works. Use the button below.'),
     button: { label: t('Включете се онлайн', 'Join online'), url },
     footer: footers.registered(t),
   }

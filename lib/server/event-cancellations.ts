@@ -1,13 +1,10 @@
-import * as React from 'react'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { sendTransactionalEmail, type SendEmailPayload, type TransactionalEmailResult } from '@/lib/email/send'
-import { renderEmailTemplate } from '@/lib/email/templates/render'
-import { GuestEventCancelledEmail } from '@/lib/email/templates/GuestEventCancelledEmail'
-import {
-  CANCEL_NOTICE_SUBJECT,
-  EventCancelledNoticeEmail,
-  type CancelNoticeVariant,
-} from '@/lib/email/templates/EventCancelledNoticeEmail'
+import { renderEmailMessage } from '@/lib/email/messages/EmailMessageView'
+import { eventCancelled, type CancelledFor } from '@/lib/email/messages/events'
+import type { Lang } from '@/lib/email/messages/types'
+import { DEFAULT_EMAIL_LANG, emailLanguages } from '@/lib/server/email-language'
+import { getBaseUrl } from '@/lib/utils/base-url'
 import { formatDateTime } from '@/lib/format'
 import { isTicketedEvent } from '@/lib/server/meeting-url-visibility'
 import { cancelSession } from '@/lib/server/tickets/admin'
@@ -47,8 +44,7 @@ type Notice = {
   email: string | null
   /** The member to notify in-app, if any. */
   profileId: string | null
-  name: string
-  variant: CancelNoticeVariant | 'attendee'
+  who: CancelledFor['kind']
 }
 
 export type CancellationResult = { finalised: number; pending: number; failed: string[] }
@@ -120,6 +116,8 @@ async function finaliseOne(deps: CancellationDeps, event: DueEvent): Promise<boo
   }
 
   const notices = await recipients(supabase, event)
+  const languages = await emailLanguages(supabase, notices.flatMap((n) => (n.email === null ? [] : [n.email])))
+  const baseUrl = await getBaseUrl()
   const { data: done, error } = await supabase
     .from('event_cancel_notices')
     .select('recipient, attempts, sent_at')
@@ -136,7 +134,8 @@ async function finaliseOne(deps: CancellationDeps, event: DueEvent): Promise<boo
       owed = true
       continue
     }
-    const failure = await deliver(deps, event, notice)
+    const lang = languages.get((notice.email ?? '').trim().toLowerCase()) ?? DEFAULT_EMAIL_LANG
+    const failure = await deliver(deps, event, notice, { lang, baseUrl })
     const { error: writeError } = await supabase.from('event_cancel_notices').upsert({
       event_id: event.id,
       recipient: notice.key,
@@ -168,7 +167,7 @@ async function finaliseOne(deps: CancellationDeps, event: DueEvent): Promise<boo
 }
 
 /** The in-app row, then the email. Null on success, else what failed. */
-async function deliver(deps: CancellationDeps, event: DueEvent, notice: Notice): Promise<string | null> {
+async function deliver(deps: CancellationDeps, event: DueEvent, notice: Notice, { lang, baseUrl }: { lang: Lang; baseUrl: string }): Promise<string | null> {
   if (notice.profileId !== null) {
     const { error } = await deps.supabase.from('member_notifications').insert({
       profile_id: notice.profileId,
@@ -181,26 +180,16 @@ async function deliver(deps: CancellationDeps, event: DueEvent, notice: Notice):
   }
   if (notice.email === null) return null
 
-  const attendee = notice.variant === 'attendee'
-  const html = attendee
-    ? await renderEmailTemplate(
-        React.createElement(GuestEventCancelledEmail, { guestName: notice.name, eventTitle: event.title }),
-      )
-    : await renderEmailTemplate(
-        React.createElement(EventCancelledNoticeEmail, {
-          name: notice.name,
-          eventTitle: event.title,
-          eventDateLabel: formatDateTime(event.start_time),
-          variant: notice.variant as CancelNoticeVariant,
-        }),
-      )
-  // Every notice is in both languages, Bulgarian first (2612-DEV-956).
-  const subject = CANCEL_NOTICE_SUBJECT(event.title)
+  const message = eventCancelled(lang, {
+    event: { title: event.title, start: event.start_time },
+    url: `${baseUrl}/calendar`,
+    who: { kind: notice.who },
+  })
   const sent = await (deps.send ?? sendTransactionalEmail)({
     to: notice.email,
-    subject,
-    html,
-    template: attendee ? 'guest_event_cancelled' : 'event_cancelled_notice',
+    subject: message.subject,
+    html: await renderEmailMessage(message, lang, baseUrl),
+    template: notice.who === 'place' ? 'guest_event_cancelled' : 'event_cancelled_notice',
     meta: { eventId: event.id, kind: notice.kind },
   })
   return sent.sent ? null : `email: ${sent.error}`
@@ -226,7 +215,7 @@ async function recipients(supabase: ServiceClient, event: DueEvent): Promise<Not
 
   const { data: roles, error: rolesError } = await supabase
     .from('event_role_requests')
-    .select('profile_id, profiles!event_role_requests_profile_id_fkey(first_name, contact_email)')
+    .select('profile_id, profiles!event_role_requests_profile_id_fkey(contact_email)')
     .eq('event_id', event.id)
     .is('cancelled_at', null)
     .in('status', ['pending', 'approved'])
@@ -237,8 +226,7 @@ async function recipients(supabase: ServiceClient, event: DueEvent): Promise<Not
       kind: 'role',
       email: memberEmail(r.profiles?.contact_email),
       profileId: r.profile_id,
-      name: r.profiles?.first_name ?? '',
-      variant: 'role',
+      who: 'role',
     })
   }
 
@@ -263,7 +251,7 @@ async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<
 
   const { data: passes, error: passError } = await supabase
     .from('ticket_passes')
-    .select('id, holder_email, holder_name, holder_profile_id, product_id, expires_at')
+    .select('id, holder_email, holder_profile_id, product_id, expires_at')
     .in('product_id', covering.map((p) => p.id))
     .eq('status', 'active')
     .lt('created_at', event.end_time)
@@ -295,22 +283,21 @@ async function ticketHolders(supabase: ServiceClient, event: DueEvent): Promise<
     if (product.kind === 'free_registration') {
       if (!placed.has(pass.id)) continue
       places.push(pass.holder_profile_id !== null
-        ? { key: `profile:${pass.holder_profile_id}`, kind: 'member', email: pass.holder_email || null, profileId: pass.holder_profile_id, name: pass.holder_name, variant: 'attendee' }
-        : { key: emailKey(pass.holder_email), kind: 'guest', email: pass.holder_email, profileId: null, name: pass.holder_name, variant: 'attendee' })
+        ? { key: `profile:${pass.holder_profile_id}`, kind: 'member', email: pass.holder_email || null, profileId: pass.holder_profile_id, who: 'place' }
+        : { key: emailKey(pass.holder_email), kind: 'guest', email: pass.holder_email, profileId: null, who: 'place' })
       continue
     }
     const series = product.series_key !== null && product.series_key === event.series_key && product.validity_days !== null
     if (series && Date.parse(pass.expires_at) <= Date.parse(event.start_time)) continue
     const key = emailKey(pass.holder_email)
     // Someone holding both kinds hears that the team will contact them.
-    if (out.get(key)?.variant === 'ticket_contact') continue
+    if (out.get(key)?.who === 'single') continue
     out.set(key, {
       key,
       kind: 'ticket',
       email: pass.holder_email,
       profileId: null,
-      name: pass.holder_name,
-      variant: series ? 'ticket_extended' : 'ticket_contact',
+      who: series ? 'several' : 'single',
     })
   }
   return { tickets: [...out.values()], places }

@@ -84,6 +84,8 @@ function event(over: Row = {}): Row {
   }
 }
 
+vi.mock('@/lib/utils/base-url', () => ({ getBaseUrl: async () => 'https://portal.example' }))
+
 let sent: SendEmailPayload[]
 let failFor: Set<string>
 const send = vi.fn(async (p: SendEmailPayload) => {
@@ -130,7 +132,7 @@ describe('finaliseCancellations', () => {
     expect(await run()).toEqual({ finalised: 1, pending: 0, failed: [] })
     expect(sent.map((p) => p.to).sort()).toEqual(['guest@example.com', 'mia@example.com', 'rob@example.com'])
     expect(sent.find((p) => p.to === 'rob@example.com')?.template).toBe('event_cancelled_notice')
-    expect(sent.find((p) => p.to === 'guest@example.com')?.subject).toBe('Отменено / Cancelled: Monday Training')
+    expect(sent.find((p) => p.to === 'guest@example.com')?.subject).toMatch(/^Отменено събитие: Monday Training, \d\d\.\d\d$/)
     expect(db.member_notifications.map((n) => n.profile_id).sort()).toEqual(['m1', 'r1'])
     expect(db.member_notifications.every((n) => n.type === 'event_cancelled')).toBe(true)
     expect(db.notification_queue.map((q) => q.id).sort()).toEqual(['q2', 'q3'])

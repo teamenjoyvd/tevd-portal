@@ -1152,7 +1152,7 @@ Monday's Business Preview is for new people: it is lead generation. Tickets are 
 ## ADR-025 — One Look for Every Email, and Wording Kept Apart From It
 
 **Date:** 2026-12-16
-**Status:** Accepted; the design and the Admin preview are built (2612-DEV-1060), the emails move over group by group
+**Status:** Accepted; the design and the Admin preview are built (2612-DEV-1060), the emails move over group by group: tickets, joining and event changes are live (2612-DEV-1063)
 
 ### Context
 Twenty emails were written one at a time. Each template carries its own colours, layout and wording: red is used for labels and decoration, some emails are English only, some print both languages one after the other, and nobody could see an email without triggering it.
@@ -1166,6 +1166,7 @@ Twenty emails were written one at a time. Each template carries its own colours,
 6. **Every version is in `samples.ts`**, which feeds both the tests and Admin > Settings > Email preview.
 
 ### Consequences
-- Nothing that is sent has changed yet. Each group moves in its own issue, which deletes its old templates. Until then both systems exist.
+- Each group moves in its own issue. Until the last one has moved, both systems exist. A replaced template in `lib/email/templates/` has no caller left and is deleted once the owner agrees.
+- **The facts decide the wording, not the template.** A ticket email shows the code and button only when the event can be joined online, the QR code only when it has a room, "non-refundable" only when somebody paid, and "valid through" only when the ticket outlives the event. `lib/server/email-event.ts` is the one place that turns an event row into what an email says about it; it never passes on a meeting link, also not one typed into the location.
 - The language is kept per email address in `email_languages` (2612-DEV-1062), because guests, buyers and members are all reached by address. It is written by the person's own request (registering, buying, using the site signed in), never by an admin. English that nobody chose, which every new browser starts with, only fills a gap and never replaces a stored language. No row means Bulgarian. `lib/server/email-language.ts` is the only reader and writer.
 - Reminder and document emails are sent by an edge function with its own HTML (`supabase/functions/_shared/email-templates.ts`). Moving them has to settle how Deno gets the same output.

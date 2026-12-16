@@ -112,7 +112,7 @@ async function runAfter() {
   for (const f of h.after.splice(0)) await f()
 }
 const sentText = () => JSON.stringify(h.send.mock.calls)
-const oneTimeCode = () => /letter-spacing:4px[^>]*>(\d{6})</.exec(h.send.mock.calls.at(-1)![0].html as string)![1]
+const oneTimeCode = () => /letter-spacing:5px[^>]*>(\d{6})</.exec(h.send.mock.calls.at(-1)![0].html as string)![1]
 
 beforeEach(() => {
   h.jar.clear()

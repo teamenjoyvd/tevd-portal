@@ -59,7 +59,9 @@ export const footers = {
 }
 
 export const places = {
-  online: (t: Pick) => t('Онлайн, в Zoom', 'Online, on Zoom'),
+  zoom: (t: Pick) => t('Онлайн, в Zoom', 'Online, on Zoom'),
+  online: (t: Pick) => t('Онлайн', 'Online'),
+  inPerson: (t: Pick) => t('На място', 'In person'),
   either: (t: Pick) => t('Онлайн или на място', 'Online or in person'),
   next: (t: Pick) => t('Най-близкото събитие', 'The next event'),
 }
