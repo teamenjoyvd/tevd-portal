@@ -60,6 +60,8 @@ export type SendEmailPayload = {
   recipientProfileId?: string
   /** The ticket admission this email is for. Lets Resend's delivery events reach the person (ADR-022). */
   admissionId?: string
+  /** The queue row this email was claimed from: Retry in the email log puts that row back. */
+  queueId?: string
   /** Base64 content. With a contentId the HTML can show it as `cid:<contentId>`. */
   attachments?: { filename: string; content: string; contentId?: string }[]
 }
@@ -135,6 +137,7 @@ async function _dispatch(
       resend_id: resendId,
       error:     errorMsg,
       admission_id:    payload.admissionId ?? null,
+      queue_id:        payload.queueId ?? null,
       created_at: new Date().toISOString(),
     })
   } catch {

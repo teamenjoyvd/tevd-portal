@@ -5,7 +5,7 @@ export const adminContent = {
 
   // -- Settings: Email Log --
   'admin.settings.emailPreview.title': { en: 'Email preview', bg: 'Преглед на имейлите' },
-  'admin.settings.emailPreview.desc': { en: 'The new design, with made-up data. Tickets, joining and event changes are sent like this. Reminders and all the other emails still go out in the old design.', bg: 'Новият дизайн с измислени данни. Имейлите за билети, включване и промени в събития вече се изпращат така. Напомнянията и всички останали имейли все още са със стария дизайн.' },
+  'admin.settings.emailPreview.desc': { en: 'The new design, with made-up data. Tickets, joining, reminders and event changes are sent like this. All the other emails still go out in the old design.', bg: 'Новият дизайн с измислени данни. Имейлите за билети, включване, напомняния и промени в събития вече се изпращат така. Всички останали имейли все още са със стария дизайн.' },
   'admin.settings.emailPreview.missing': { en: 'The portal doesn’t send this email today.', bg: 'Днес порталът не изпраща този имейл.' },
   'admin.settings.emailPreview.choose': { en: 'Choose an email', bg: 'Изберете имейл' },
   'admin.settings.emailPreview.prev': { en: 'Previous', bg: 'Предишен' },

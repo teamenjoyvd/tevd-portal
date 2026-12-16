@@ -3218,6 +3218,38 @@ export type Database = {
           p_worker_id: string
         }
         Returns: {
+          admission_id: string | null
+          attempts: number
+          channel: Database["public"]["Enums"]["notification_channel"]
+          claimed_at: string | null
+          claimed_by: string | null
+          created_at: string
+          event_id: string | null
+          id: string
+          last_error: string | null
+          max_attempts: number
+          payload: Json
+          profile_id: string | null
+          send_at: string
+          sent_at: string | null
+          status: string
+          type: Database["public"]["Enums"]["notification_queue_type"]
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "notification_queue"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      claim_due_reminders: {
+        Args: {
+          p_limit?: number
+          p_worker_id: string
+        }
+        Returns: {
+          admission_id: string | null
           attempts: number
           channel: Database["public"]["Enums"]["notification_channel"]
           claimed_at: string | null

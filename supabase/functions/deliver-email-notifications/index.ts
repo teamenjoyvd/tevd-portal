@@ -1,14 +1,13 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
-import { buildReminderEmail, buildHtmlEmail, REMINDER_SUBJECT } from '../_shared/email-templates.ts'
-import { isTicketedEvent } from '../_shared/ticketed-event.ts'
-import { appBaseUrl, joinPageUrl } from '../_shared/app-url.ts'
+import { buildHtmlEmail } from '../_shared/email-templates.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
-const APP_BASE_URL = appBaseUrl(Deno.env.get('APP_BASE_URL'), SUPABASE_URL)
 
+// Event reminders are sent by the portal job event-reminders (2612-DEV-1064);
+// claim_due_notifications never hands one to this function.
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('SYNC_SECRET')
   if (!secret || req.headers.get('x-sync-secret') !== secret) {
@@ -20,18 +19,6 @@ Deno.serve(async (req: Request) => {
   }
 
   const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
-  // isTicketedEvent takes only the query it runs. Passing the whole client made
-  // deno check compare it to that narrow shape and fail with TS2589
-  // (2612-DEV-1012); the shared file stays jsr-free for its Node parity test.
-  const ticketLookup = {
-    from: (table: string) => ({
-      select: (columns: string) => ({
-        eq: (column: string, value: string) => ({
-          limit: (n: number) => sb.from(table).select(columns).eq(column, value).limit(n),
-        }),
-      }),
-    }),
-  }
   const workerId = 'email-worker-' + crypto.randomUUID()
 
   // Claim pending/failed email notifications from the queue (up to 10)
@@ -91,57 +78,7 @@ Deno.serve(async (req: Request) => {
     try {
       let html = ''
 
-      if (item.type === 'event_reminder_1h' || item.type === 'event_reminder_15m') {
-        const eventId = item.event_id
-        if (!eventId) throw new Error('Missing event_id')
-
-        const { data: event, error: eventErr } = await sb
-          .from('calendar_events')
-          .select('id, source, series_key, allow_guest_registration, title, start_time, meeting_url, cancelled_at')
-          .eq('id', eventId)
-          .single()
-
-        if (eventErr || !event) throw new Error(eventErr ? eventErr.message : 'Event not found')
-
-        // A cancelled event sends no reminder (2611-DEV-825). Marked sent, like
-        // the cancelled-registration skip below, so it is not retried.
-        if (event.cancelled_at) {
-          await sb
-            .from('notification_queue')
-            .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null })
-            .eq('id', item.id)
-          continue
-        }
-
-        const name = item.payload.name || 'Guest'
-
-        // 2611-DEV-907: a ticket admission. Skip a place that ended (the
-        // trigger clears its queue, this covers a row already claimed) and an
-        // address whose last email to this person bounced: a reminder to it
-        // would bounce too.
-        let joinUrl: string | null = null
-        if (item.admission_id) {
-          const [{ data: admission }, { data: lastMail }] = await Promise.all([
-            sb.from('ticket_admissions').select('status, mode').eq('id', item.admission_id).maybeSingle(),
-            sb.from('notification_delivery_log').select('bounced_at').eq('admission_id', item.admission_id)
-              .order('created_at', { ascending: false }).limit(1).maybeSingle(),
-          ])
-          if (admission === null || admission.status === 'revoked' || lastMail?.bounced_at) {
-            await sb
-              .from('notification_queue')
-              .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: admission?.status === 'revoked' || admission === null ? null : 'skipped: address bounced' })
-              .eq('id', item.id)
-            continue
-          }
-          // 2612-DEV-1030: an online place gets the portal's Join button.
-          if (admission.mode === 'online' && APP_BASE_URL !== null) joinUrl = joinPageUrl(APP_BASE_URL, eventId, item.admission_id)
-        }
-
-        const minutesBefore = item.type === 'event_reminder_1h' ? 60 : 15
-        // A ticketed event has no shared link (2608-DEV-760).
-        const meetingUrl = joinUrl ?? (event.meeting_url && !(await isTicketedEvent(ticketLookup, event)) ? event.meeting_url : null)
-        html = buildReminderEmail(name, event.title, minutesBefore, event.start_time, meetingUrl)
-      } else if (item.type === 'doc_expiry') {
+      if (item.type === 'doc_expiry') {
         const profileId = item.profile_id
         if (!profileId) throw new Error('Missing profile_id')
 
@@ -163,9 +100,7 @@ Deno.serve(async (req: Request) => {
         throw new Error(`Unsupported notification type: ${item.type}`)
       }
 
-      const subject = item.type === 'doc_expiry'
-        ? 'Action Required: Your Travel Document expires soon'
-        : REMINDER_SUBJECT
+      const subject = 'Action Required: Your Travel Document expires soon'
 
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
