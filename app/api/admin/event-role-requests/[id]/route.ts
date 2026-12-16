@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server'
 import { revokeRoleAdmission } from '@/lib/server/tickets/role-admission'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
+import { formatDate } from '@/lib/format'
 import { resolveProfileEmailById } from '@/lib/server/profile-email'
 
 type RoleEmailPayload = {
@@ -12,6 +13,7 @@ type RoleEmailPayload = {
   status: 'approved' | 'denied' | 'cancelled'
   requestId: string
   profileId: string
+  placeEnded?: boolean
 }
 
 const EMAIL_SUBJECT: Record<RoleEmailPayload['status'], string> = {
@@ -35,6 +37,7 @@ async function sendRoleEmail(payload: RoleEmailPayload): Promise<void> {
       eventDate: payload.eventDate,
       roleLabel: payload.roleLabel,
       status: payload.status,
+      placeEnded: payload.placeEnded,
     })
   )
 
@@ -94,7 +97,7 @@ export async function PATCH(
         firstName: result.profile?.first_name ?? null,
         eventTitle: result.event?.title || 'Event',
         eventDate: result.event?.start_time
-          ? new Date(result.event.start_time).toLocaleDateString()
+          ? formatDate(result.event.start_time)
           : 'TBD',
         roleLabel: result.role_label,
         status: 'approved',
@@ -143,8 +146,9 @@ export async function PATCH(
   }
 
   // 2612-DEV-926: a revoked role takes its place with it.
+  let placeEnded = false
   if (status === 'cancelled') {
-    await revokeRoleAdmission(supabase, { eventId: data.event_id, profileId: data.profile_id, actorId: ctx.profile.id })
+    placeEnded = await revokeRoleAdmission(supabase, { eventId: data.event_id, profileId: data.profile_id, actorId: ctx.profile.id })
   }
 
   const profileData = data.profile as { first_name: string | null; contact_email: string | null }
@@ -155,10 +159,11 @@ export async function PATCH(
       firstName: profileData?.first_name ?? null,
       eventTitle: eventData?.title || 'Event',
       eventDate: eventData?.start_time
-        ? new Date(eventData.start_time).toLocaleDateString()
+        ? formatDate(eventData.start_time)
         : 'TBD',
       roleLabel: data.role_label,
       status: status === 'cancelled' ? 'cancelled' : 'denied',
+      placeEnded,
       requestId: data.id,
       profileId: data.profile_id,
     }).catch(console.error)

@@ -1,5 +1,6 @@
 import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { resendCopy } from '@/lib/email/send'
 import { requireAdmin } from '@/lib/supabase/guards'
 
 export async function GET(req: Request) {
@@ -35,5 +36,11 @@ export async function GET(req: Request) {
 
   if (error) return Response.json({ error: error.message }, { status: 500 })
 
-  return Response.json({ rows: data ?? [], total: count ?? 0, tracking_ok: tracking.error ? null : tracking.data !== false })
+  // The kept copy stays on the server; the page only needs to know Retry will work.
+  const rows = (data ?? []).map(({ payload, ...row }) => ({
+    ...row,
+    can_retry: row.status === 'failed' && (row.queue_id !== null || resendCopy(payload) !== null),
+  }))
+
+  return Response.json({ rows, total: count ?? 0, tracking_ok: tracking.error ? null : tracking.data !== false })
 }

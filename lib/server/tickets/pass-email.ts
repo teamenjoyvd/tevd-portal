@@ -86,6 +86,7 @@ export async function sendPassCopy(
     React.createElement(TicketPassEmail, {
       name: pass.holder_name,
       code: pass.unlock_code,
+      paid: pass.order_id !== null,
       entries: pass.entries_total,
       expiresLabel: formatDate(pass.expires_at),
       qrSrc: `cid:${QR_CONTENT_ID}`,

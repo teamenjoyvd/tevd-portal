@@ -89,5 +89,5 @@ export async function fulfillOrder({ supabase, stripe, sendEmail }: Deps, sessio
 async function notifyDoorArrival(supabase: Deps['supabase'], admissionId: string) {
   const { data, error } = await supabase.from('ticket_admissions').select('share_link_id, pass_id, attendee_name').eq('id', admissionId).maybeSingle()
   if (error) console.error('[tickets] door arrival notice', error.code ?? 'error')
-  else if (data !== null) await notifyArrived(supabase, [data])
+  else if (data !== null) await notifyArrived(supabase, [data], 'door')
 }
