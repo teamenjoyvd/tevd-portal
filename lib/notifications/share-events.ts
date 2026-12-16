@@ -9,7 +9,7 @@ import { getEmailConfig, isEmailAllowedFor, sendNotificationEmail, type SendEmai
 import { consumeEmailCap } from '@/lib/rate-limit'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { ShareGuestRegisteredEmail, registeredSubject } from '@/lib/email/templates/ShareGuestRegisteredEmail'
-import { ShareGuestAttendedEmail } from '@/lib/email/templates/ShareGuestAttendedEmail'
+import { ShareGuestAttendedEmail, attendedSubject, type ArrivedVia } from '@/lib/email/templates/ShareGuestAttendedEmail'
 import { ShareGuestCancelledEmail } from '@/lib/email/templates/ShareGuestCancelledEmail'
 import { ShareGuestInterestedEmail } from '@/lib/email/templates/ShareGuestInterestedEmail'
 
@@ -146,8 +146,8 @@ export function notifySharerOfRegistration(shareLinkId: string, guestName: strin
     .catch(err => { console.error('Failed to notify sharer of registration:', err) })
 }
 
-/** Fire-and-forget: notify sharer that a guest joined the meeting. */
-export function notifySharerOfAttendance(shareLinkId: string, guestName: string): void {
+/** Fire-and-forget: notify sharer that a guest is in the meeting, or came through the door. */
+export function notifySharerOfAttendance(shareLinkId: string, guestName: string, via: ArrivedVia): void {
   resolveShareLinkContext(shareLinkId, guestName)
     .then(async ctx => {
       if (!ctx) return
@@ -156,12 +156,11 @@ export function notifySharerOfAttendance(shareLinkId: string, guestName: string)
           sharerName: ctx.sharerName,
           guestName:  ctx.guestName,
           eventTitle: ctx.eventTitle,
+          via,
           lang:       ctx.lang,
         }),
       )
-      const subject = ctx.lang === 'bg'
-        ? `${ctx.guestName} се присъедини към ${ctx.eventTitle}`
-        : `${ctx.guestName} joined ${ctx.eventTitle}`
+      const subject = attendedSubject(ctx.lang, via, ctx.guestName, ctx.eventTitle)
       await sendShareNotification({
         to:       ctx.sharerEmail,
         recipientProfileId: ctx.sharerId,

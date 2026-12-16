@@ -68,6 +68,28 @@ export type TransactionalEmailResult =
   | { sent: true }
   | { sent: false; error: string }
 
+// -- Resending a failed email ---------------------------------------------------
+
+/**
+ * Templates an admin may resend from the email log. A failed one keeps its
+ * subject and HTML under `payload.resend` (2612-DEV-1058): `meta` holds only
+ * ids, so nothing could be rebuilt from it. Never add mail that carries a code,
+ * a ticket or a personal link; those have their own resend.
+ */
+const RESENDABLE: ReadonlySet<string> = new Set([
+  'payment_status', 'abo_verification_result', 'welcome_email', 'trip_registration_status',
+  'event_role_request_result', 'spouse_link_request',
+  'share_guest_registered', 'share_guest_attended', 'share_guest_cancelled', 'share_guest_interested',
+])
+
+export type ResendCopy = { subject: string; html: string }
+
+/** The copy kept with a failed log row, if there is one. */
+export function resendCopy(payload: unknown): ResendCopy | null {
+  const kept = (payload as { resend?: Partial<ResendCopy> } | null)?.resend
+  return typeof kept?.subject === 'string' && typeof kept.html === 'string' ? { subject: kept.subject, html: kept.html } : null
+}
+
 // -- Core dispatcher (private) ------------------------------------------------
 // Owns: Resend call, error capture, audit log write.
 // Never throws. Does not read email_config -- gates are the caller's concern.
@@ -99,13 +121,16 @@ async function _dispatch(
     errorMsg = err instanceof Error ? err.message : String(err)
   }
 
+  const keep = status === 'failed' && RESENDABLE.has(payload.template)
+  const logged = keep ? { ...payload.meta, resend: { subject: payload.subject, html: payload.html } } : (payload.meta ?? {})
+
   // -- Audit log -- never throws ----------------------------------------------
   try {
     await supabase.from('notification_delivery_log').insert({
       channel:   'email',
       template:  payload.template,
       recipient: payload.to,
-      payload:   (payload.meta ?? {}) as import('@/types/supabase').Json,
+      payload:   logged as import('@/types/supabase').Json,
       status,
       resend_id: resendId,
       error:     errorMsg,

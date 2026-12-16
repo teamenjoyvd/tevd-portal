@@ -36,8 +36,8 @@ describe('sharer notices (2611-DEV-893)', () => {
     await notifyArrived(db, [
       { share_link_id: null, pass_id: 'pass-paid', attendee_name: 'Ann' },
       { share_link_id: null, pass_id: 'pass-free', attendee_name: 'Dee' },
-    ])
-    expect(h.attended.mock.calls).toEqual([['link-order', 'Ann']])
+    ], 'door')
+    expect(h.attended.mock.calls).toEqual([['link-order', 'Ann', 'door']])
   })
 
   it('announces a paid registration through a link, without bumping click_count', async () => {

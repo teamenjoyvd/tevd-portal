@@ -24,6 +24,8 @@ export type EventRoleRequestEmailProps = {
   eventDate: string
   roleLabel: string
   status: RoleStatus
+  /** Cancelled only: the place that came with the role ended too (2612-DEV-1058). */
+  placeEnded?: boolean
 }
 
 export function EventRoleRequestEmail({
@@ -32,6 +34,7 @@ export function EventRoleRequestEmail({
   eventDate,
   roleLabel,
   status,
+  placeEnded = false,
 }: EventRoleRequestEmailProps) {
   const label = STATUS_LABEL[status]
   const color = STATUS_COLOR[status]
@@ -79,8 +82,10 @@ export function EventRoleRequestEmail({
         {status === 'cancelled' && (
           <Text style={{ margin: '0 0 16px', fontSize: 15, color: '#374151' }}>
             An administrator has cancelled your participation in this role, and the slot is open
-            again for other members. Your registration for the event itself is unaffected — you are
-            still expected to attend.
+            again for other members.{' '}
+            {placeEnded
+              ? 'The place that came with the role has ended too. If you would still like to attend, please register for the event.'
+              : 'If you registered for the event separately, you still have that place.'}
           </Text>
         )}
 

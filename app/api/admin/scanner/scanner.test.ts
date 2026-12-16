@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
   afters: [] as (() => unknown)[],
 }))
 vi.mock('next/server', () => ({ after: (f: () => unknown) => h.afters.push(f) }))
-vi.mock('@/lib/server/tickets/sharer', () => ({ notifyArrived: (_db: unknown, rows: unknown) => h.arrivals(rows) }))
+vi.mock('@/lib/server/tickets/sharer', () => ({ notifyArrived: (_db: unknown, rows: unknown, via: unknown) => h.arrivals(rows, via) }))
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: h.userId }) }))
 vi.mock('@/lib/server/zoom/port', () => ({ createZoomPort: () => ({}) }))
 vi.mock('@/lib/supabase/service', () => ({
@@ -181,7 +181,7 @@ describe('redeem', () => {
     })
     // Through the door tells the sharer (2611-DEV-893).
     for (const f of h.afters.splice(0)) await f()
-    expect(h.arrivals).toHaveBeenCalledWith([{ mode: 'in_person' }])
+    expect(h.arrivals).toHaveBeenCalledWith([{ mode: 'in_person' }], 'door')
   })
   it('reports the reason the database gives', async () => {
     h.rpc.mockResolvedValue({ data: null, error: { code: 'TK007' } })
