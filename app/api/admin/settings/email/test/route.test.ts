@@ -24,13 +24,13 @@ describe('POST /api/admin/settings/email/test (2612-DEV-1070)', () => {
   it('sends the email in the language asked, marked as a test, with its QR code', async () => {
     expect((await ask()).status).toBe(200)
     const mail = h.send.mock.calls[0][0]
-    expect(mail).toMatchObject({ to: 'ann@example.com', subject: '[Тест] Днес в 19:30: Среща DreamTeam', template: 'email_test' })
+    expect(mail).toMatchObject({ to: 'ann@example.com', subject: '[Тест 10/47] Днес в 19:30: Среща DreamTeam', template: 'email_test' })
     expect(mail.html).toContain('cid:ticket-qr')
     expect(mail.attachments).toHaveLength(1)
   })
   it('in English, and no attachment when the email has no QR code', async () => {
     await ask({ id: 'reminder-online', lang: 'en' })
-    expect(h.send.mock.calls[0][0]).toMatchObject({ subject: '[Test] Today at 19:30: Среща DreamTeam', attachments: undefined })
+    expect(h.send.mock.calls[0][0]).toMatchObject({ subject: '[Test 9/47] Today at 19:30: Среща DreamTeam', attachments: undefined })
   })
   it.each([
     ['nobody signed in', () => { h.userId = null }, {}, 401],
@@ -43,6 +43,10 @@ describe('POST /api/admin/settings/email/test (2612-DEV-1070)', () => {
     arrange()
     expect((await ask(over)).status).toBe(status)
     expect(h.send).not.toHaveBeenCalled()
+  })
+  it.each([[undefined, false], [59, false], [60, true]])('%s emails used today: stop is %s', async (usedToday, stop) => {
+    h.send.mockResolvedValue({ sent: true, usedToday })
+    expect(await (await ask()).json()).toEqual({ success: true, stop })
   })
   it('says so when the email did not leave', async () => {
     h.send.mockResolvedValue({ sent: false, error: 'down' })

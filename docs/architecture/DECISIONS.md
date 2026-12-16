@@ -1163,7 +1163,7 @@ Twenty emails were written one at a time. Each template carries its own colours,
 3. **One language per email**: the one the person used on the site, Bulgarian when it is unknown. `inLang(lang)(bg, en)` takes both texts at once, so neither can be left out. Event and trip titles, addresses, role labels and an admin's reason exist once and appear as typed.
 4. **Red is for bad news only**: cancelled, declined, not approved, the reason for it, a document with 30 days or less, a problem an admin must fix. Never a button, a link or a heading. `messages.test.ts` checks every email.
 5. **A button only when there is something to do**; otherwise a plain link. One of the two, never both.
-6. **Every version is in `samples.ts`**, which feeds both the tests and Admin > Settings > Email preview. From there an admin can send any of them to a real inbox, marked as a test (`email_test`, 2612-DEV-1070).
+6. **Every version is in `samples.ts`**, which feeds both the tests and Admin > Settings > Email preview. From there an admin can send any of them to a real inbox, marked as a test (`email_test`, 2612-DEV-1070), or the whole set in one click. A whole set stops at 60 of the 100 emails a day Resend's free plan allows, so real emails still go out (2612-DEV-1072). `e2e/admin-email-preview-auth.spec.ts` goes through every email in both languages at 390px and fails on cut-off text, weak contrast, text under 13px or an image without a description.
 
 ### Consequences
 - Each group moves in its own issue. Until the last one has moved, both systems exist. The issue that moves a group deletes the templates it replaces.

@@ -30,7 +30,7 @@ export async function EmailPreviewTab({ selected, ownEmail }: { selected?: strin
         <p className="text-sm text-text-secondary mt-1 max-w-prose">{t('admin.settings.emailPreview.desc', 'en')}</p>
       </div>
       <EmailPreviewPicker groups={groups} selected={sample.id} />
-      <EmailPreviewSend id={sample.id} own={ownEmail} />
+      <EmailPreviewSend id={sample.id} ids={all.map((s) => s.id)} own={ownEmail} />
       {missing && <p className="text-sm font-medium text-text-primary">{t('admin.settings.emailPreview.missing', 'en')}</p>}
       <div className="grid gap-6 md:grid-cols-2 items-start">
         {versions.map((v) => (
