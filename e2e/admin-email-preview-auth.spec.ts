@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { signInAndGoto } from './auth-helpers'
 
-/** 2612-DEV-1060: an admin sees every email in both languages. The page only reads; it sends nothing. */
+/** 2612-DEV-1060: an admin sees every email in both languages, and can send one as a test (2612-DEV-1070). */
 const ADMIN_EMAIL = process.env.E2E_CLERK_ADMIN_EMAIL ?? 'e2e-admin-tevd-portal@example.com'
 
 test.use({ viewport: { width: 390, height: 844 } })
@@ -34,5 +34,26 @@ test.describe('email preview @auth', () => {
     await page.getByRole('button', { name: 'Next', exact: true }).click()
     await expect(page).toHaveURL(/email=trip-approved/)
     await expect(page.getByTestId('subject-en')).toContainText('Your place is confirmed')
+  })
+
+  test('sends the email on screen to the address typed, and remembers it', async ({ page }) => {
+    // Answered here: this run must not depend on whether the server's email is faked.
+    const asked: unknown[] = []
+    await page.route('**/api/admin/settings/email/test', async (route) => {
+      asked.push(route.request().postDataJSON())
+      await route.fulfill({ json: { success: true } })
+    })
+    await signInAndGoto(page, ADMIN_EMAIL, '/admin/settings')
+    await page.goto('/admin/settings?tab=preview&email=reminder-online')
+    const to = page.getByLabel('Send a test to')
+    await to.fill('e2e-preview@example.com')
+    await page.getByRole('button', { name: 'Send in Bulgarian' }).click()
+    await expect(page.getByText('Test sent to e2e-preview@example.com')).toBeVisible()
+    expect(asked).toEqual([{ id: 'reminder-online', lang: 'bg', to: 'e2e-preview@example.com' }])
+
+    await page.reload()
+    await expect(to).toHaveValue('e2e-preview@example.com')
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
   })
 })
