@@ -1,6 +1,7 @@
 import { Body, Button, Container, Head, Heading, Html, Img, Link, Preview, Section, Text } from '@react-email/components'
 import * as React from 'react'
-import { calDay, formatMonthShort, formatTime, formatWeekdayLong } from '@/lib/format'
+import { calDay, formatDayMonth, formatMonthShort, formatTime, formatWeekdayLong } from '@/lib/format'
+import { sofiaDateKey } from '@/lib/calendar-dates'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import type { EmailMessage, EventCard, Lang } from './types'
 
@@ -38,7 +39,7 @@ function EventBlock({ event, lang }: { event: EventCard; lang: Lang }) {
             <Text style={{ ...line(16, 22), fontWeight: 700, textDecoration: struck }}>{event.title}</Text>
             <Text style={{ ...line(15, 21), textDecoration: struck }}>
               {`${day}, ${formatTime(event.start)}`}
-              {event.wasStart !== undefined && <> <s style={{ color: SOFT }}>{formatTime(event.wasStart)}</s></>}
+              {event.wasStart !== undefined && <> <s style={{ color: SOFT }}>{sofiaDateKey(event.wasStart) === sofiaDateKey(event.start) ? formatTime(event.wasStart) : `${formatDayMonth(event.wasStart)}, ${formatTime(event.wasStart)}`}</s></>}
             </Text>
             {event.place !== undefined && <Text style={line(15, 21, SOFT)}>{event.place}</Text>}
             {event.wasPlace !== undefined && <Text style={line(15, 21, SOFT)}><s>{event.wasPlace}</s></Text>}

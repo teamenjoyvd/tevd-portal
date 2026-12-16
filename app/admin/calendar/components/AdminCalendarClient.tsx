@@ -32,15 +32,13 @@ import { LinkZoomSeriesForm, type ZoomSeriesOptions } from './LinkZoomSeriesForm
 import { ZoomMatchBox } from './ZoomMatchBox'
 import { suggestWebinar } from './zoom-match'
 
-// Tracked fields (kept in sync with lib/notifications/guest-event-changes.ts
-// TRACKED_FIELDS) whose change should surface the "N registered guests will
-// be notified" confirm.
-function hasTrackedChange(ev: AdminCalendarEvent, f: EventFormState): boolean {
-  return (
-    toSofiaLocalInput(ev.start_time) !== f.start_time ||
-    toSofiaLocalInput(ev.end_time) !== f.end_time ||
-    (ev.meeting_url ?? '') !== f.meeting_url
-  )
+// How many registered guests an edit emails. Kept in step with diffEventFields
+// in lib/notifications/guest-event-changes.ts: a new link concerns only those
+// joining online, and a removed one nobody.
+function guestsToNotify(ev: AdminCalendarEvent, f: EventFormState): number {
+  const times = toSofiaLocalInput(ev.start_time) !== f.start_time || toSofiaLocalInput(ev.end_time) !== f.end_time
+  if (times) return ev.guest_registration_count ?? 0
+  return f.meeting_url !== '' && (ev.meeting_url ?? '') !== f.meeting_url ? ev.guest_online_count ?? 0 : 0
 }
 
 type TimeScope = 'upcoming' | 'past' | 'all'
@@ -209,7 +207,7 @@ export default function AdminCalendarClient() {
   }
 
   function handleSaveClick() {
-    if (editing && (editing.guest_registration_count ?? 0) > 0 && hasTrackedChange(editing, form)) {
+    if (editing && guestsToNotify(editing, form) > 0) {
       setEditConfirmOpen(true)
       return
     }
@@ -479,8 +477,8 @@ export default function AdminCalendarClient() {
             <AlertDialogTitle>{t('admin.calendar.confirm.editTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
               {t('admin.calendar.confirm.editDesc')}{' '}
-              {editing && (editing.guest_registration_count ?? 0) > 0 &&
-                t('admin.calendar.confirm.guestWarning').replace('{{count}}', String(editing.guest_registration_count))}
+              {editing && guestsToNotify(editing, form) > 0 &&
+                t('admin.calendar.confirm.guestWarning').replace('{{count}}', String(guestsToNotify(editing, form)))}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

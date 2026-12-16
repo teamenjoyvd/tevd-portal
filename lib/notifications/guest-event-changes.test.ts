@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockCreateServiceClient = vi.fn()
 const mockConsumeEmailCap = vi.fn()
-const sentEmails: { to: string; template: string }[] = []
+const sentEmails: { to: string; template: string; subject: string; html: string }[] = []
 
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => mockCreateServiceClient(),
@@ -18,17 +18,12 @@ vi.mock('@/lib/rate-limit', () => ({
   consumeEmailCap: (...args: unknown[]) => mockConsumeEmailCap(...args),
 }))
 vi.mock('@/lib/email/send', () => ({
-  sendTransactionalEmail: vi.fn((opts: { to: string; template: string }) => {
-    sentEmails.push({ to: opts.to, template: opts.template })
+  sendTransactionalEmail: vi.fn((opts: { to: string; template: string; subject: string; html: string }) => {
+    sentEmails.push({ to: opts.to, template: opts.template, subject: opts.subject, html: opts.html })
     return Promise.resolve({ sent: true })
   }),
 }))
-vi.mock('@/lib/email/templates/render', () => ({
-  renderEmailTemplate: () => Promise.resolve('<html></html>'),
-}))
-vi.mock('@/lib/email/templates/GuestEventUpdatedEmail', () => ({
-  GuestEventUpdatedEmail: () => null,
-}))
+vi.mock('@/lib/utils/base-url', () => ({ getBaseUrl: async () => 'https://portal.example' }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -39,39 +34,28 @@ beforeEach(() => {
 // -- diffEventFields ------------------------------------------------------------
 
 describe('diffEventFields', () => {
-  it('returns an empty array when nothing tracked changed', async () => {
-    const { diffEventFields } = await import('@/lib/notifications/guest-event-changes')
-    const row = { start_time: '2026-08-01T10:00:00Z', end_time: '2026-08-01T12:00:00Z', meeting_url: 'https://meet.example/x' }
-    expect(diffEventFields(row, { ...row })).toEqual([])
-  })
+  const row = { start_time: '2026-08-01T10:00:00Z', end_time: '2026-08-01T12:00:00Z', meeting_url: 'https://meet.example/x' }
+  const diff = async (prev: object, next: object) =>
+    (await import('@/lib/notifications/guest-event-changes')).diffEventFields({ ...row, ...prev }, { ...row, ...next })
 
-  it('reports a changed field with formatted old/new values', async () => {
-    const { diffEventFields } = await import('@/lib/notifications/guest-event-changes')
-    const prev = { start_time: '2026-08-01T10:00:00Z', end_time: '2026-08-01T12:00:00Z', meeting_url: 'https://meet.example/old' }
-    const next = { ...prev, meeting_url: 'https://meet.example/new' }
-    const diff = diffEventFields(prev, next)
-    expect(diff).toEqual([{ field: 'meeting_url', oldValue: 'https://meet.example/old', newValue: 'https://meet.example/new' }])
+  it('is null when nothing tracked changed, however the time is written', async () => {
+    expect(await diff({}, {})).toBeNull()
+    expect(await diff({}, { start_time: '2026-08-01T10:00:00+00:00' })).toBeNull()
+    expect(await diff({ meeting_url: null }, { meeting_url: '' })).toBeNull()
   })
-
-  it('reports multiple changed fields', async () => {
-    const { diffEventFields } = await import('@/lib/notifications/guest-event-changes')
-    const prev = { start_time: '2026-08-01T10:00:00Z', end_time: '2026-08-01T12:00:00Z', meeting_url: null }
-    const next = { start_time: '2026-08-02T10:00:00Z', end_time: '2026-08-02T12:00:00Z', meeting_url: null }
-    const diff = diffEventFields(prev, next)
-    expect(diff.map(d => d.field).sort()).toEqual(['end_time', 'start_time'])
+  it('keeps the old start, the new end and that the link is new, never the link', async () => {
+    expect(await diff({}, { start_time: '2026-08-02T10:00:00Z' })).toEqual({ wasStart: row.start_time, newEnd: null, newLink: false })
+    expect(await diff({}, { end_time: '2026-08-01T13:00:00Z' })).toEqual({ wasStart: null, newEnd: '2026-08-01T13:00:00Z', newLink: false })
+    expect(await diff({}, { meeting_url: 'https://meet.example/new' })).toEqual({ wasStart: null, newEnd: null, newLink: true })
   })
-
-  it('treats null and empty-string meeting_url as unchanged', async () => {
-    const { diffEventFields } = await import('@/lib/notifications/guest-event-changes')
-    const prev = { start_time: '2026-08-01T10:00:00Z', end_time: '2026-08-01T12:00:00Z', meeting_url: null }
-    const next = { ...prev, meeting_url: '' }
-    expect(diffEventFields(prev, next)).toEqual([])
+  it('a link that was only removed is nothing to tell people', async () => {
+    expect(await diff({}, { meeting_url: null })).toBeNull()
   })
 })
 
 // -- notifyGuestsOfEventUpdate --------------------------------------------------
 
-type Place = { event_id?: string; attendee_email: string | null; attendee_name: string; ticket_passes: { holder_email: string; holder_profile_id: string | null } }
+type Place = { id?: string; mode?: string; event_id?: string; attendee_email: string | null; attendee_name: string; ticket_passes: { holder_email: string; holder_profile_id: string | null } }
 const guest = (email: string, name: string, eventId?: string): Place =>
   ({ event_id: eventId, attendee_email: email, attendee_name: name, ticket_passes: { holder_email: email, holder_profile_id: null } })
 const member = (email: string, name: string, eventId?: string): Place =>
@@ -79,14 +63,17 @@ const member = (email: string, name: string, eventId?: string): Place =>
 
 // 2612-DEV-934: every registration is a ticket admission; guest_registrations
 // is frozen and never read, so the fake refuses it.
-function buildClient(opts: { title?: string; places?: Place[] }) {
-  const event = { title: opts.title ?? 'Trip Kickoff' }
+function buildClient(opts: { places?: Place[]; languages?: { email: string; lang: string }[] }) {
+  const event = {
+    id: 'event-1', title: 'Trip Kickoff', start_time: '2026-08-01T16:00:00Z', source: 'portal', zoom_event_ref: null,
+    meeting_url: 'https://meet.example/secret', location: 'ул. Примерна 1', in_person_capacity: null,
+  }
   // Rows without an event_id belong to event-1, the event the notifier is called for.
-  const places = (opts.places ?? [guest('jane@example.com', 'Jane Guest')]).map(p => ({ ...p, event_id: p.event_id ?? 'event-1' }))
+  const places = (opts.places ?? [guest('jane@example.com', 'Jane Guest')]).map((p, i) => ({ id: `a${i + 1}`, mode: 'online', ...p, event_id: p.event_id ?? 'event-1' }))
   return {
     from: (table: string) => {
       if (table === 'calendar_events') {
-        return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: event, error: null }) }) }) }
+        return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: event, error: null }) }) }) }
       }
       if (table === 'ticket_admissions') {
         return {
@@ -97,6 +84,7 @@ function buildClient(opts: { title?: string; places?: Place[] }) {
           }),
         }
       }
+      if (table === 'email_languages') return { select: () => ({ in: async () => ({ data: opts.languages ?? [], error: null }) }) }
       throw new Error(`unexpected table ${table}`)
     },
   }
@@ -128,10 +116,12 @@ describe('listEventRecipients (2612-DEV-928)', () => {
   })
 })
 
+const newStart = { wasStart: '2026-08-01T10:00:00Z', newEnd: null, newLink: false }
+
 describe('notifyGuestsOfEventUpdate', () => {
   it('does not touch the DB when the diff is empty', async () => {
     const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
-    notifyGuestsOfEventUpdate('event-1', [])
+    notifyGuestsOfEventUpdate('event-1', null)
     await new Promise(r => setTimeout(r, 0))
     expect(mockCreateServiceClient).not.toHaveBeenCalled()
   })
@@ -142,8 +132,8 @@ describe('notifyGuestsOfEventUpdate', () => {
     }))
     const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
 
-    notifyGuestsOfEventUpdate('event-1', [{ field: 'start_time', oldValue: 'old', newValue: 'new' }])
-    await new Promise(r => setTimeout(r, 10))
+    notifyGuestsOfEventUpdate('event-1', newStart)
+    await vi.waitFor(() => expect(sentEmails).toHaveLength(2))
 
     expect(sentEmails.map(e => e.to).sort()).toEqual(['a@example.com', 'b@example.com'])
     expect(sentEmails.every(e => e.template === 'guest_event_updated')).toBe(true)
@@ -160,7 +150,7 @@ describe('notifyGuestsOfEventUpdate', () => {
     }))
     const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
 
-    notifyGuestsOfEventUpdate('event-1', [{ field: 'start_time', oldValue: 'old', newValue: 'new' }])
+    notifyGuestsOfEventUpdate('event-1', newStart)
     await vi.waitFor(() => expect(sentEmails).toHaveLength(2))
 
     expect(sentEmails.map(e => e.to).sort()).toEqual(['Both@example.com', 'pat@example.com'])
@@ -171,9 +161,37 @@ describe('notifyGuestsOfEventUpdate', () => {
     mockConsumeEmailCap.mockResolvedValue(false)
     const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
 
-    notifyGuestsOfEventUpdate('event-1', [{ field: 'start_time', oldValue: 'old', newValue: 'new' }])
+    notifyGuestsOfEventUpdate('event-1', newStart)
     await new Promise(r => setTimeout(r, 10))
 
     expect(sentEmails).toHaveLength(0)
+  })
+
+  it('writes to each person in their language, with the old time and their own page (2612-DEV-1063)', async () => {
+    mockCreateServiceClient.mockReturnValue(buildClient({
+      places: [guest('a@example.com', 'A'), guest('b@example.com', 'B')],
+      languages: [{ email: 'b@example.com', lang: 'en' }],
+    }))
+    const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
+    notifyGuestsOfEventUpdate('event-1', newStart)
+    await vi.waitFor(() => expect(sentEmails).toHaveLength(2))
+
+    const [bg, en] = sentEmails
+    expect([bg.subject, en.subject]).toEqual(['Нов начален час, 19:00: Trip Kickoff', 'New start time, 19:00: Trip Kickoff'])
+    expect(bg.html).toContain('13:00</s>')
+    expect(en.html).toContain('https://portal.example/events/event-1/join?a=a2')
+    for (const { html } of sentEmails) expect(html).not.toContain('meet.example')
+  })
+
+  it('a new link goes only to those joining online', async () => {
+    mockCreateServiceClient.mockReturnValue(buildClient({
+      places: [{ ...guest('room@example.com', 'R'), mode: 'in_person' }, guest('online@example.com', 'O')],
+    }))
+    const { notifyGuestsOfEventUpdate } = await import('@/lib/notifications/guest-event-changes')
+    notifyGuestsOfEventUpdate('event-1', { wasStart: null, newEnd: null, newLink: true })
+    await vi.waitFor(() => expect(sentEmails).toHaveLength(1))
+    await new Promise(r => setTimeout(r, 20))
+    expect(sentEmails.map(e => e.to)).toEqual(['online@example.com'])
+    expect(sentEmails[0].html).not.toContain('meet.example')
   })
 })

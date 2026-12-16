@@ -1,11 +1,14 @@
-import * as React from 'react'
 import QRCode from 'qrcode'
 import type { createServiceClient } from '@/lib/supabase/service'
+import { renderEmailMessage } from '@/lib/email/messages/EmailMessageView'
+import { placeInPerson, placeOnline, ticketForOne, ticketForSeveral, ticketToForward, type Ticket } from '@/lib/email/messages/tickets'
+import { inLang, places, type EmailMessage, type Lang } from '@/lib/email/messages/types'
 import { sendTransactionalEmail } from '@/lib/email/send'
-import { renderEmailTemplate } from '@/lib/email/templates/render'
-import { TicketPassEmail, type TicketJoinPage, type TicketPlace } from '@/lib/email/templates/TicketPassEmail'
-import { formatDate, formatDateTime } from '@/lib/format'
+import { joinPagePath } from '@/lib/join-link'
+import { eventCard, loadEmailEvent, type EmailEvent } from '@/lib/server/email-event'
+import { DEFAULT_EMAIL_LANG, emailLanguages } from '@/lib/server/email-language'
 import { getBaseUrl } from '@/lib/utils/base-url'
+import type { AttendMode } from './flow'
 import { sessionForPass } from './next-session'
 import type { TicketPass } from './passes'
 
@@ -48,61 +51,113 @@ export async function sendPassEmail(supabase: ServiceClient, passId: string, bou
   return true
 }
 
-/**
- * 2611-DEV-871: where a pass sits in a bulk order. A ticket after the first that
- * is held by the buyer was left unnamed at checkout, which guarantees named
- * tickets a different email: the buyer forwards it.
- */
-async function placeInOrder(supabase: ServiceClient, pass: TicketPass): Promise<TicketPlace | null> {
+type Order = { of: number; buyerEmail: string }
+
+async function orderOf(supabase: ServiceClient, pass: TicketPass): Promise<Order | null> {
   if (pass.order_id === null) return null
   const { data, error } = await supabase.from('ticket_orders').select('quantity, buyer_email').eq('id', pass.order_id).maybeSingle()
   if (error) throw error
-  if (data === null || data.quantity <= 1) return null
-  const forward = pass.order_seq > 1 && data.buyer_email.toLowerCase() === pass.holder_email.toLowerCase()
-  return { n: pass.order_seq, of: data.quantity, forward }
+  return data === null ? null : { of: data.quantity, buyerEmail: data.buyer_email }
 }
 
-/** 2612-DEV-1055: where the code is entered. A failed lookup leaves the link out; the ticket still goes. */
-async function joinPage(supabase: ServiceClient, pass: TicketPass, eventId: string | null): Promise<TicketJoinPage | null> {
+/** The holder's language, else the buyer's: a friend they bought for has used the site in none. */
+async function passLanguage(supabase: ServiceClient, pass: TicketPass, order: Order | null): Promise<Lang> {
   try {
-    const session = await sessionForPass(supabase, pass, eventId)
-    if (session === null) return null
-    return { url: `${await getBaseUrl()}/events/${session.id}/join`, when: formatDateTime(session.start_time) }
+    const known = await emailLanguages(supabase, [pass.holder_email, order?.buyerEmail ?? ''])
+    const of = (email: string | undefined) => known.get((email ?? '').trim().toLowerCase())
+    return of(pass.holder_email) ?? of(order?.buyerEmail) ?? DEFAULT_EMAIL_LANG
   } catch (err) {
-    console.error('[tickets] no join page for the ticket email', pass.id, err instanceof Error ? err.name : 'error')
+    console.error('[tickets] no language for the ticket email', pass.id, err instanceof Error ? err.name : 'error')
+    return DEFAULT_EMAIL_LANG
+  }
+}
+
+/** `placeId`: the place it is sent for, when there is one. `outlives`: the ticket is good for later sessions too. */
+type Session = { event: EmailEvent; modes: AttendMode[]; free: boolean; outlives: boolean; placeId: string | null }
+
+/**
+ * The event the email is about: the place it is sent for, or the session the
+ * ticket opens next (2612-DEV-1055). A failed lookup leaves the event out; the
+ * ticket still goes.
+ */
+async function sessionOf(supabase: ServiceClient, pass: TicketPass, admissionId: string | undefined, eventId: string | null): Promise<Session | null> {
+  try {
+    const { data: product, error } = await supabase.from('ticket_products').select('kind, series_key').eq('id', pass.product_id).maybeSingle()
+    if (error) throw error
+    const free = product?.kind === 'free_registration'
+    const outlives = !free && (product?.series_key ?? null) !== null
+    if (admissionId !== undefined || free) {
+      const places = supabase.from('ticket_admissions').select('id, event_id, mode').is('cancelled_at', null)
+      const { data: place, error: placeError } = await (admissionId !== undefined ? places.eq('id', admissionId) : places.eq('pass_id', pass.id))
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()
+      if (placeError) throw placeError
+      const event = place === null ? null : await loadEmailEvent(supabase, place.event_id)
+      return place === null || event === null ? null : { event, modes: [place.mode as AttendMode], free, outlives, placeId: place.id }
+    }
+    const session = await sessionForPass(supabase, pass, eventId)
+    const event = session === null ? null : await loadEmailEvent(supabase, session.id)
+    return event === null ? null : { event, modes: event.modes, free, outlives, placeId: null }
+  } catch (err) {
+    console.error('[tickets] no event for the ticket email', pass.id, err instanceof Error ? err.name : 'error')
     return null
   }
 }
 
-/** Sends the pass to its own address again. The caller limits it. `eventId`: the session the email should link to. */
+function passMessage(lang: Lang, pass: TicketPass, order: Order | null, session: Session | null, baseUrl: string): EmailMessage {
+  const qrSrc = `cid:${QR_CONTENT_ID}`
+  // A free event takes no code: its place has a link of its own, or the QR code.
+  if (session !== null && session.free && session.placeId !== null) {
+    const event = eventCard(lang, session.event, session.modes)
+    return session.modes[0] === 'in_person'
+      ? placeInPerson(lang, { event, qrSrc })
+      : placeOnline(lang, { event, joinUrl: `${baseUrl}${joinPagePath(session.event.id, session.placeId)}`, reminder: false })
+  }
+  const several = pass.entries_total > 1
+  // A ticket for several events may meet one in a room later: it keeps both ways in.
+  const modes: AttendMode[] = session === null || several ? ['online', 'in_person'] : session.modes
+  const ticket: Ticket = {
+    event: session === null ? null : {
+      ...eventCard(lang, session.event, session.modes),
+      ...(several ? { place: places.next(inLang(lang)) } : {}),
+    },
+    online: modes.includes('online'),
+    inPerson: modes.includes('in_person'),
+    code: pass.unlock_code,
+    joinUrl: session === null ? null : `${baseUrl}/events/${session.event.id}/join`,
+    qrSrc,
+    paid: pass.order_id !== null,
+    expires: session === null || session.outlives ? pass.expires_at : undefined,
+  }
+  // 2611-DEV-871: a ticket after the first that the buyer holds was left unnamed
+  // at checkout, which guarantees named tickets a different email.
+  if (order !== null && order.of > 1 && pass.order_seq > 1 && order.buyerEmail.toLowerCase() === pass.holder_email.toLowerCase()) {
+    return ticketToForward(lang, { ...ticket, n: pass.order_seq, of: order.of })
+  }
+  return several ? ticketForSeveral(lang, { ...ticket, entries: pass.entries_total, expires: pass.expires_at }) : ticketForOne(lang, ticket)
+}
+
+/**
+ * Sends the pass to its own address again. The caller limits it. `eventId`: the
+ * session the email should link to; `admissionId`: the place it is sent for.
+ */
 export async function sendPassCopy(
   supabase: ServiceClient,
   pass: TicketPass,
   { admissionId, eventId = null }: { admissionId?: string; eventId?: string | null } = {},
 ): Promise<boolean> {
-  const place = await placeInOrder(supabase, pass)
-  const qr = await QRCode.toBuffer(pass.qr_token, { width: 320, margin: 2 })
-  const html = await renderEmailTemplate(
-    React.createElement(TicketPassEmail, {
-      name: pass.holder_name,
-      code: pass.unlock_code,
-      paid: pass.order_id !== null,
-      entries: pass.entries_total,
-      expiresLabel: formatDate(pass.expires_at),
-      qrSrc: `cid:${QR_CONTENT_ID}`,
-      place,
-      join: await joinPage(supabase, pass, eventId),
-    }),
-  )
+  const order = await orderOf(supabase, pass)
+  const lang = await passLanguage(supabase, pass, order)
+  const baseUrl = await getBaseUrl()
+  const message = passMessage(lang, pass, order, await sessionOf(supabase, pass, admissionId, eventId), baseUrl)
+  const qr = message.qrSrc === undefined ? null : await QRCode.toBuffer(pass.qr_token, { width: 320, margin: 2 })
   const result = await sendTransactionalEmail({
     to: pass.holder_email,
-    // Its own subject per ticket, so a mail client does not fold them into one thread.
-    subject: place === null ? 'Вашият билет / Your ticket' : `Вашият билет / Your ticket (${place.n}/${place.of})`,
-    html,
+    subject: message.subject,
+    html: await renderEmailMessage(message, lang, baseUrl),
     template: 'ticket_pass',
     meta: admissionId === undefined ? { pass_id: pass.id } : { pass_id: pass.id, admission_id: admissionId },
     admissionId,
-    attachments: [{ filename: 'ticket-qr.png', content: qr.toString('base64'), contentId: QR_CONTENT_ID }],
+    attachments: qr === null ? undefined : [{ filename: 'ticket-qr.png', content: qr.toString('base64'), contentId: QR_CONTENT_ID }],
   })
   return result.sent
 }

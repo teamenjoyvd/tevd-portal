@@ -299,6 +299,9 @@ export async function redeemCode(input: {
     )
     if (!result.ok) return fail(result.code)
 
+    // Guests they bring are named by them; only the holder is known to be here.
+    if (parsed.data.includeHolder) await rememberEmailLanguage(supabase, pass.holder_email, await siteLanguage())
+
     const isHolder = (r: TicketAdmission) => r.attendee_email?.toLowerCase() === pass.holder_email.toLowerCase()
     const holder = parsed.data.includeHolder ? result.admissions.find(isHolder) : undefined
     if (holder !== undefined) {

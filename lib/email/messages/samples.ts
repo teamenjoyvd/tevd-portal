@@ -1,5 +1,5 @@
 import { morningSummary, paymentToCheck } from './admin'
-import { addressChanged, eventBackOn, eventCancelled, joinLinkChanged, timeChanged } from './events'
+import { addressChanged, endChanged, eventBackOn, eventCancelled, joinLinkChanged, timeChanged } from './events'
 import { guestArrived, guestCancelled, guestInterested, guestRegistered } from './guests'
 import {
   aboApproved, aboNotApproved, documentExpires, paymentApproved, paymentDeclined, roleApproved, roleCancelled,
@@ -20,7 +20,7 @@ export type EmailSampleGroup = { name: string; missing?: boolean; samples: Email
 
 const START = '2026-12-22T17:30:00Z' // 19:30 in Sofia
 const card = (place?: string): EventCard => ({ title: 'Среща DreamTeam', start: START, place })
-const online = (lang: Lang) => card(places.online(inLang(lang)))
+const online = (lang: Lang) => card(places.zoom(inLang(lang)))
 const either = (lang: Lang) => card(places.either(inLang(lang)))
 const room = card('ул. Примерна 1, София')
 const ivan = (lang: Lang) => inLang(lang)('Иван Петров', 'Ivan Petrov')
@@ -28,7 +28,9 @@ const maria = (lang: Lang) => inLang(lang)('Мария', 'Maria')
 
 const trip = { trip: 'Пролетно пътуване', destination: 'Рим', starts: '2027-04-10T09:00:00Z', ends: '2027-04-14T09:00:00Z' }
 const guest = (lang: Lang, c: SampleContext, event: EventCard) => ({ guest: ivan(lang), event, guestsUrl: `${c.baseUrl}/profile` })
-const ticket = (lang: Lang, c: SampleContext) => ({ event: either(lang), code: 'K7PM-4XQD', joinUrl: c.baseUrl, qrSrc: c.qrSrc })
+const ticket = (lang: Lang, c: SampleContext) => ({
+  event: either(lang), online: true, inPerson: true, code: 'K7PM4XQD', joinUrl: c.baseUrl, qrSrc: c.qrSrc, paid: true,
+})
 const role = (lang: Lang, c: SampleContext) => ({ event: card(), role: inLang(lang)('Домакин', 'Host'), url: c.baseUrl })
 
 export const emailSampleGroups: EmailSampleGroup[] = [
@@ -36,10 +38,12 @@ export const emailSampleGroups: EmailSampleGroup[] = [
     name: 'Tickets and joining',
     samples: [
       { id: 'ticket-one', name: 'Ticket for one event', build: (l, c) => ticketForOne(l, ticket(l, c)) },
+      { id: 'ticket-online', name: 'Ticket, online only', build: (l, c) => ticketForOne(l, { ...ticket(l, c), event: online(l), inPerson: false }) },
+      { id: 'ticket-in-person', name: 'Ticket from the team, in person only', build: (l, c) => ticketForOne(l, { ...ticket(l, c), event: room, online: false, paid: false }) },
       { id: 'ticket-several', name: 'Ticket for several events', build: (l, c) => ticketForSeveral(l, { ...ticket(l, c), event: card(places.next(inLang(l))), entries: 5, expires: '2027-01-19T12:00:00Z' }) },
-      { id: 'ticket-forward', name: 'One of several tickets, to pass on', build: (l, c) => ticketToForward(l, { ...ticket(l, c), code: 'R4TN-8WKC', n: 2, of: 3 }) },
+      { id: 'ticket-forward', name: 'One of several tickets, to pass on', build: (l, c) => ticketToForward(l, { ...ticket(l, c), code: 'R4TN8WKC', n: 2, of: 3 }) },
       { id: 'place-in-person', name: 'Free place, in person', build: (l, c) => placeInPerson(l, { event: room, qrSrc: c.qrSrc }) },
-      { id: 'place-online', name: 'Place, online', build: (l, c) => placeOnline(l, { event: online(l), joinUrl: c.baseUrl }) },
+      { id: 'place-online', name: 'Place, online', build: (l, c) => placeOnline(l, { event: online(l), joinUrl: c.baseUrl, reminder: true }) },
       { id: 'one-time-code', name: 'One-time code', build: (l) => oneTimeCode(l, { code: '482913', minutes: 10 }) },
       { id: 'reminder-online', name: 'Reminder, online', build: (l, c) => reminderOnline(l, { event: online(l), joinUrl: c.baseUrl }) },
       { id: 'reminder-in-person', name: 'Reminder, in person', build: (l, c) => reminderInPerson(l, { event: room, qrSrc: c.qrSrc }) },
@@ -49,6 +53,8 @@ export const emailSampleGroups: EmailSampleGroup[] = [
     name: 'Event changes',
     samples: [
       { id: 'time-changed', name: 'New time', build: (l, c) => timeChanged(l, { event: { ...online(l), start: '2026-12-22T18:00:00Z', wasStart: START }, url: c.baseUrl }) },
+      { id: 'date-changed', name: 'New date', build: (l, c) => timeChanged(l, { event: { ...online(l), start: '2026-12-23T17:30:00Z', wasStart: START }, url: c.baseUrl }) },
+      { id: 'end-changed', name: 'New end time', build: (l) => endChanged(l, { event: online(l), end: '2026-12-22T19:30:00Z' }) },
       { id: 'join-link-changed', name: 'New meeting link', build: (l, c) => joinLinkChanged(l, { event: online(l), url: c.baseUrl }) },
       { id: 'cancelled-place', name: 'Cancelled, free place', build: (l, c) => eventCancelled(l, { event: card(), url: c.baseUrl, who: { kind: 'place' } }) },
       { id: 'cancelled-several', name: 'Cancelled, ticket for several events', build: (l, c) => eventCancelled(l, { event: card(), url: c.baseUrl, who: { kind: 'several' } }) },

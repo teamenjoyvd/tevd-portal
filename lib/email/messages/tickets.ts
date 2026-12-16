@@ -3,20 +3,40 @@ import { footers, inLang, type EmailMessage, type EventCard, type Lang } from '.
 
 // Tickets, places and joining. For guests and ticket holders.
 
-type Ticket = { event: EventCard; code: string; joinUrl: string; qrSrc: string }
 type Place = { event: EventCard }
 
-const on = (event: EventCard) => `${event.title}, ${formatDayMonth(event.start)}`
+/** `event` is null when nothing is left to join. The code and QR code still are the ticket. */
+export type Ticket = {
+  event: EventCard | null
+  online: boolean
+  inPerson: boolean
+  code: string
+  joinUrl: string | null
+  qrSrc: string
+  /** Only a ticket somebody bought is non-refundable (2612-DEV-1058). */
+  paid: boolean
+  /** Shown when the ticket outlives this event. */
+  expires?: string
+}
 
-function ticketBody(lang: Lang, { event, code, joinUrl, qrSrc }: Ticket) {
+const on = (event: EventCard) => `${event.title}, ${formatDayMonth(event.start)}`
+const about = (what: string, event: EventCard | null) => (event === null ? what : `${what}: ${on(event)}`)
+
+function ticketBody(lang: Lang, { event, online, inPerson, code, joinUrl, qrSrc, paid, expires }: Ticket) {
   const t = inLang(lang)
+  const use = online && inPerson
+    ? t('За онлайн участие въведете кода в деня на събитието. Ако идвате на място, покажете QR кода на входа.', 'To join online, enter the code on the day of the event. If you’re coming in person, show the QR code at the door.')
+    : online
+      ? t('Въведете кода в деня на събитието, за да се включите.', 'Enter the code on the day of the event to join.')
+      : t('Покажете QR кода на входа.', 'Show the QR code at the door.')
+  const until = expires === undefined ? '' : formatDate(expires)
   return {
-    event,
-    code: { label: t('Код за онлайн участие', 'Code to join online'), value: code },
-    button: { label: t('Включете се онлайн', 'Join online'), url: joinUrl },
-    note: t('За онлайн участие въведете кода. Ако идвате на място, покажете QR кода на входа.', 'To join online, enter the code. If you’re coming in person, show the QR code at the door.'),
-    qrSrc,
-    smallPrint: t('Билетът не подлежи на възстановяване.', 'This ticket is non-refundable.'),
+    event: event ?? undefined,
+    code: { label: online ? t('Код за онлайн участие', 'Code to join online') : t('Код на билета', 'Ticket code'), value: code },
+    button: online && joinUrl !== null ? { label: t('Включете се онлайн', 'Join online'), url: joinUrl } : undefined,
+    note: until === '' ? use : `${use} ${t(`Билетът е валиден до ${until}.`, `The ticket is valid through ${until}.`)}`,
+    qrSrc: inPerson ? qrSrc : undefined,
+    smallPrint: paid ? t('Билетът не подлежи на възстановяване.', 'This ticket is non-refundable.') : undefined,
     footer: footers.ticket(t),
   }
 }
@@ -25,20 +45,17 @@ export function ticketForOne(lang: Lang, ticket: Ticket): EmailMessage {
   const t = inLang(lang)
   return {
     ...ticketBody(lang, ticket),
-    subject: `${t('Вашият билет', 'Your ticket')}: ${on(ticket.event)}`,
+    subject: about(t('Вашият билет', 'Your ticket'), ticket.event),
     heading: t('Ето вашия билет', 'Here’s your ticket'),
   }
 }
 
 export function ticketForSeveral(lang: Lang, ticket: Ticket & { entries: number; expires: string }): EmailMessage {
   const t = inLang(lang)
-  const body = ticketBody(lang, ticket)
-  const until = formatDate(ticket.expires)
   return {
-    ...body,
+    ...ticketBody(lang, ticket),
     subject: t(`Вашият билет за ${ticket.entries} събития`, `Your ticket for ${ticket.entries} events`),
     heading: t(`Ето вашия билет за ${ticket.entries} събития`, `Here’s your ticket for ${ticket.entries} events`),
-    note: `${body.note} ${t(`Билетът е валиден до ${until}.`, `The ticket is valid through ${until}.`)}`,
   }
 }
 
@@ -48,9 +65,11 @@ export function ticketToForward(lang: Lang, ticket: Ticket & { n: number; of: nu
   const which = t(`Билет ${ticket.n} от ${ticket.of}`, `Ticket ${ticket.n} of ${ticket.of}`)
   return {
     ...ticketBody(lang, ticket),
-    subject: `${which}: ${on(ticket.event)}`,
+    subject: about(which, ticket.event),
     heading: which,
-    lead: t('Препратете този имейл на човека, за когото е билетът. Той ще се включи със собственото си име.', 'Forward this email to the person the ticket is for. They’ll join under their own name.'),
+    lead: ticket.online
+      ? t('Препратете този имейл на човека, за когото е билетът. Той ще се включи със собственото си име.', 'Forward this email to the person the ticket is for. They’ll join under their own name.')
+      : t('Препратете този имейл на човека, за когото е билетът.', 'Forward this email to the person the ticket is for.'),
   }
 }
 
@@ -66,14 +85,15 @@ export function placeInPerson(lang: Lang, { event, qrSrc }: Place & { qrSrc: str
   }
 }
 
-export function placeOnline(lang: Lang, { event, joinUrl }: Place & { joinUrl: string }): EmailMessage {
+export function placeOnline(lang: Lang, { event, joinUrl, reminder }: Place & { joinUrl: string; reminder: boolean }): EmailMessage {
   const t = inLang(lang)
+  const personal = t('Линкът е личен, затова не го препращайте.', 'This link is personal, so please don’t forward it.')
   return {
     subject: `${t('Запазихме ви място', 'Your place is booked')}: ${on(event)}`,
     heading: t('Запазихме ви място', 'Your place is booked'),
     event,
     button: { label: t('Включете се онлайн', 'Join online'), url: joinUrl },
-    note: t('Линкът е личен, затова не го препращайте. Ще ви напомним преди началото.', 'This link is personal, so please don’t forward it. We’ll remind you before it starts.'),
+    note: reminder ? `${personal} ${t('Ще ви напомним преди началото.', 'We’ll remind you before it starts.')}` : personal,
     footer: footers.registered(t),
   }
 }

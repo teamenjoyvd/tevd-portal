@@ -27,6 +27,8 @@ export type CalendarEventDetail = CalendarEventRow
 /** Admin list row: full row plus the computed active-guest count attached by /api/admin/calendar. */
 export type AdminCalendarEvent = CalendarEventRow & {
   guest_registration_count?: number
+  /** Of those, the ones joining online: a new meeting link is mailed to them only. */
+  guest_online_count?: number
   /** 2612-DEV-990: the lowest paid ticket price in cents; null when the event sells none. */
   ticket_price_cents?: number | null
 }

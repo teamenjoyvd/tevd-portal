@@ -231,6 +231,7 @@ test("a ticket's email links to its join page, and an evening that is over leads
   const [email] = await run.emailsTo(run.email('linked'))
   expect(email.html).toContain(`/events/${eventId}/join"`)
   expect(email.html).toContain(code)
-  expect(email.html).not.toMatch(/zoom/i)
+  // The event may say it is on Zoom; nothing links there.
+  expect(email.html).not.toMatch(/(href|src)="[^"]*zoom/i)
   await context.close()
 })

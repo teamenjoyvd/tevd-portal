@@ -49,9 +49,14 @@ export async function GET(req: Request): Promise<Response> {
   // guests holding a live ticket admission, with an address. Members
   // are not mailed there (2608-DEV-707), so they are not counted.
   const countByEventId = new Map<string, number>()
+  // Only these are mailed when nothing but the meeting link changed (2612-DEV-1063).
+  const onlineByEventId = new Map<string, number>()
   try {
     const recipients = await listEventRecipients(supabase, (data ?? []).map(ev => ev.id))
-    for (const [eventId, list] of recipients) countByEventId.set(eventId, list.length)
+    for (const [eventId, list] of recipients) {
+      countByEventId.set(eventId, list.length)
+      onlineByEventId.set(eventId, list.filter(r => r.mode === 'online').length)
+    }
   } catch (err) {
     console.error('Failed to count event recipients, defaulting to 0:', err)
   }
@@ -73,6 +78,7 @@ export async function GET(req: Request): Promise<Response> {
   const withCounts = (data ?? []).map(ev => ({
     ...ev,
     guest_registration_count: countByEventId.get(ev.id) ?? 0,
+    guest_online_count: onlineByEventId.get(ev.id) ?? 0,
     ticket_price_cents: priceByEventId.get(ev.id) ?? null,
   }))
 

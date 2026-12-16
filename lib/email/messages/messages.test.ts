@@ -11,9 +11,9 @@ const each = samples.flatMap((s) => (['bg', 'en'] as const).map((lang) => [s.id,
 const isBad = (m: EmailMessage) => m.status?.tone === 'bad' || !!m.facts?.some((f) => f.bad) || !!m.items?.some((i) => i.bad)
 
 describe('every email (2612-DEV-1060)', () => {
-  it('36 sent today and 7 missing, each listed once', () => {
-    expect(emailSampleGroups.map((g) => [g.missing ?? false, g.samples.length])).toEqual([[false, 8], [false, 6], [false, 6], [false, 14], [false, 2], [true, 7]])
-    expect(new Set(samples.map((s) => s.id)).size).toBe(43)
+  it('40 sent today and 7 missing, each listed once', () => {
+    expect(emailSampleGroups.map((g) => [g.missing ?? false, g.samples.length])).toEqual([[false, 10], [false, 8], [false, 6], [false, 14], [false, 2], [true, 7]])
+    expect(new Set(samples.map((s) => s.id)).size).toBe(47)
   })
 
   it.each(each)('%s in %s: complete, and red only for bad news', async (_id, lang, m) => {

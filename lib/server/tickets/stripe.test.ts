@@ -76,6 +76,8 @@ function fakeDb(tables: Record<string, Row[]>, fail: { upsert?: boolean } = {}) 
   return { from, rpc } as unknown as Client
 }
 
+vi.mock('@/lib/utils/base-url', () => ({ getBaseUrl: async () => 'https://portal.example' }))
+
 let tables: Record<string, Row[]>
 let session: Row
 let supabase: Client
@@ -156,10 +158,23 @@ describe('sendPassEmail', () => {
     expect(JSON.stringify(mockSend.mock.calls[0][0].meta)).not.toContain('ABCD2345')
   })
 
-  it('carries both languages, the code and non-refundable', async () => {
+  it('carries the code, the QR code and non-refundable, in the one language the holder reads (2612-DEV-1063)', async () => {
     await fulfillOrder(deps(), 'cs_1')
-    const { html } = mockSend.mock.calls[0][0]
-    for (const text of ['ABCD2345', 'non-refundable', 'не подлежи на възстановяване', 'cid:ticket-qr']) expect(html).toContain(text)
+    const { html, attachments } = mockSend.mock.calls[0][0]
+    for (const text of ['ABCD2345', 'не подлежи на възстановяване', 'cid:ticket-qr']) expect(html).toContain(text)
+    expect(html).not.toContain('non-refundable')
+    expect(attachments).toHaveLength(1)
+  })
+
+  it.each([
+    ['the holder', [{ email: 'ann@example.com', lang: 'en' }], 'ann@example.com'],
+    ['the buyer, for a friend who has used no language here', [{ email: 'ann@example.com', lang: 'en' }], 'bob@example.com'],
+  ])('writes in the language of %s', async (_label, rows, holder) => {
+    tables.email_languages = rows
+    await fulfillOrder({ ...deps(), sendEmail: async () => undefined }, 'cs_1')
+    tables.ticket_passes[0].holder_email = holder
+    await sendPassEmail(supabase, 'pass1')
+    expect(mockSend.mock.calls[0][0].html).toContain('This ticket is non-refundable.')
   })
 
   it('never calls a ticket nobody bought non-refundable (2612-DEV-1058)', async () => {
@@ -181,20 +196,17 @@ describe('the join page a ticket email links to', () => {
   const product = (over: Row = {}): Row => ({ id: 'p1', kind: 'single', event_id: null, series_key: 'tuesday', ...over })
   const links = () => [...new Set([...String(mockSend.mock.calls.at(-1)![0].html).matchAll(/\/events\/([^/"]+)\/join([^"]*)"/g)].map((m) => `${m[1]}${m[2]}`))]
   beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://portal.example')
     tables.ticket_products = [product()]
     tables.calendar_events = [evening('e2', 8), evening('e1', 1), evening('e0', -6)]
   })
-  afterEach(() => vi.unstubAllEnvs())
 
   it('the evening it was bought for, not merely the next one', async () => {
     session.metadata = { event_id: 'e2' }
     await fulfillOrder(deps(), 'cs_1')
     expect(links()).toEqual(['e2'])
     const { html } = mockSend.mock.calls[0][0]
-    for (const text of ['https://portal.example/events/e2/join', 'Open the join page', 'Към страницата за включване']) expect(html).toContain(text)
-    expect(html).not.toMatch(/zoom/i)
-    expect(html).not.toMatch(/href="[^"]*ABCD2345/)
+    for (const text of ['https://portal.example/events/e2/join', 'Включете се онлайн']) expect(html).toContain(text)
+    expect(html).not.toMatch(/(href|src)="[^"]*(zoom|ABCD2345)/i)
   })
 
   it.each([
@@ -305,9 +317,9 @@ describe('handleStripeEvent', () => {
     await fulfillOrder(deps(), 'cs_1')
     const sent = mockSend.mock.calls.map(([arg]) => arg as { to: string; subject: string; html: string })
     expect(sent.map((m) => m.to)).toEqual(['ann@example.com', 'ann@example.com', 'cy@example.com'])
-    expect(sent.map((m) => m.subject.slice(-5))).toEqual(['(1/3)', '(2/3)', '(3/3)'])
-    expect(sent.map((m) => m.html.includes('Forward this email'))).toEqual([false, true, false])
-    expect(sent[0].html).toContain('Ticket 1 of 3.')
+    // Its own subject, so a mail client does not fold the two into one thread.
+    expect(sent.map((m) => m.subject)).toEqual(['Вашият билет', 'Билет 2 от 3', 'Вашият билет'])
+    expect(sent.map((m) => m.html.includes('Препратете този имейл'))).toEqual([false, true, false])
   })
 
   // 2612-DEV-1053
