@@ -61,6 +61,22 @@ export function formatWeekdayShort(iso: string, lang: 'en' | 'bg'): string {
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`
 }
 
+/** Вторник / Tuesday — full weekday, capitalised, Sofia time (2612-DEV-1060) */
+export function formatWeekdayLong(iso: string, lang: 'en' | 'bg'): string {
+  const weekday = new Date(iso).toLocaleDateString(lang === 'bg' ? 'bg-BG' : 'en-GB', { weekday: 'long', timeZone: TZ })
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`
+}
+
+const MONTHS_BG = ['яну', 'фев', 'мар', 'апр', 'май', 'юни', 'юли', 'авг', 'сеп', 'окт', 'ное', 'дек']
+
+/** дек / Dec — short month for a date tile, Sofia time. bg-BG's own short month is a number (2612-DEV-1060) */
+export function formatMonthShort(iso: string, lang: 'en' | 'bg'): string {
+  const date = new Date(iso)
+  return lang === 'bg'
+    ? MONTHS_BG[Number(date.toLocaleDateString('en-GB', { month: 'numeric', timeZone: TZ })) - 1]
+    : date.toLocaleDateString('en-GB', { month: 'short', timeZone: TZ })
+}
+
 /** 01.12 */
 export function formatDayMonth(iso: string): string {
   return new Date(iso).toLocaleDateString('bg-BG', { day: '2-digit', month: '2-digit', timeZone: TZ }).replace(/\.$/, '')

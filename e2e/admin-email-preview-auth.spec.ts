@@ -1,0 +1,38 @@
+import { test, expect } from '@playwright/test'
+import { signInAndGoto } from './auth-helpers'
+
+/** 2612-DEV-1060: an admin sees every email in both languages. The page only reads; it sends nothing. */
+const ADMIN_EMAIL = process.env.E2E_CLERK_ADMIN_EMAIL ?? 'e2e-admin-tevd-portal@example.com'
+
+test.use({ viewport: { width: 390, height: 844 } })
+
+test.describe('email preview @auth', () => {
+  test('shows an email in both languages, whole, and steps to the next', async ({ page }) => {
+    // signInAndGoto compares the bare path, so the tab is opened after it.
+    await signInAndGoto(page, ADMIN_EMAIL, '/admin/settings')
+    await page.goto('/admin/settings?tab=preview&email=payment-declined')
+
+    const frame = (language: string) => page.getByRole('region', { name: language }).locator('iframe')
+    await expect(page.getByTestId('subject-bg')).toContainText('Плащането ви не е одобрено')
+    await expect(page.getByTestId('subject-en')).toContainText('Your payment was declined')
+    await expect(frame('Български').contentFrame().getByRole('heading')).toHaveText('Плащането ви не е одобрено')
+    await expect(frame('English').contentFrame().getByRole('heading')).toHaveText('Your payment was declined')
+
+    // The frame is as tall as the email: nothing is cut off, nothing scrolls inside.
+    for (const language of ['Български', 'English']) {
+      const size = await frame(language).evaluate((el: HTMLIFrameElement) => {
+        const body = el.contentDocument?.body
+        return { frame: el.clientHeight, email: body?.offsetHeight ?? 0, width: el.clientWidth, emailWidth: el.contentDocument?.documentElement.scrollWidth ?? 0 }
+      })
+      expect(size.email).toBeGreaterThan(200)
+      expect(Math.abs(size.frame - size.email)).toBeLessThanOrEqual(2)
+      expect(size.emailWidth).toBeLessThanOrEqual(size.width)
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(page).toHaveURL(/email=trip-approved/)
+    await expect(page.getByTestId('subject-en')).toContainText('Your place is confirmed')
+  })
+})

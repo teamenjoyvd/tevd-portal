@@ -8,6 +8,8 @@ import {
   formatDateTime,
   formatCurrency,
   calMonth,
+  formatMonthShort,
+  formatWeekdayLong,
   calDay,
   formatDateMediumEn,
   formatDateLongEn,
@@ -197,5 +199,19 @@ describe('excerptFromJSONContent', () => {
       content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
     }
     expect(excerptFromJSONContent(doc)).toBe(text)
+  })
+})
+
+describe('date tile and weekday (2612-DEV-1060)', () => {
+  it('names the month in both languages, in Sofia time', () => {
+    expect(formatMonthShort('2026-12-22T17:30:00Z', 'bg')).toBe('дек')
+    expect(formatMonthShort('2026-12-22T17:30:00Z', 'en')).toBe('Dec')
+    // 23:30 UTC on 31.12 is already January in Sofia.
+    expect(formatMonthShort('2026-12-31T23:30:00Z', 'bg')).toBe('яну')
+  })
+
+  it('names the weekday in full', () => {
+    expect(formatWeekdayLong('2026-12-22T17:30:00Z', 'bg')).toBe('Вторник')
+    expect(formatWeekdayLong('2026-12-22T17:30:00Z', 'en')).toBe('Tuesday')
   })
 })
