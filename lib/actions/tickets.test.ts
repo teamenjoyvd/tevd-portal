@@ -40,7 +40,8 @@ function fakeDb() {
       delete: () => { mode = 'delete'; return q },
       insert: async (row: Row) => { h.tables[table].push(row); return { error: null } },
       upsert: async (row: Row) => {
-        h.tables[table] = [...h.tables[table].filter((r) => r.admission_id !== row.admission_id), row]
+        const key = table === 'email_languages' ? 'email' : 'admission_id'
+        h.tables[table] = [...h.tables[table].filter((r) => r[key] !== row[key]), row]
         return { error: null }
       },
       eq: (k: string, v: unknown) => keep((r) => get(r, k) === v),
@@ -187,6 +188,13 @@ describe('free registration', () => {
     // Delivery events reach this person through the log row (2611-DEV-887).
     expect(h.send.mock.calls[0][0]).toMatchObject({ template: 'ticket_link', admissionId: A1 })
     expect(await actions.joinAdmission({ admissionId: A1 })).toEqual({ ok: true, url: LINK })
+  })
+
+  it('remembers the language the person registered in (2612-DEV-1062)', async () => {
+    answer(true, h.tables.ticket_admissions[0])
+    h.jar.set('tevd_lang', 'en')
+    await actions.registerFree({ ...input, email: 'Ann@Example.com' })
+    expect(h.tables.email_languages).toEqual([expect.objectContaining({ email: 'ann@example.com', lang: 'en' })])
   })
 
   it('shows nothing to someone who typed an address that already holds a paid place', async () => {

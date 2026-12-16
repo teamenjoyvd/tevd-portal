@@ -2,6 +2,7 @@ import { auth, currentUser } from '@clerk/nextjs/server'
 import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
 import { consumeCheckoutSlot } from '@/lib/rate-limit'
+import { rememberEmailLanguage, siteLanguage } from '@/lib/server/email-language'
 import { getStripe, isStripeConfigured } from '@/lib/server/stripe/client'
 import { verifiedEmails } from '@/lib/server/tickets/passes'
 import { getSale, isDoorOpen, isRoomFull } from '@/lib/server/tickets/sales'
@@ -76,6 +77,7 @@ export async function POST(req: Request) {
       if (await isRoomFull(supabase, sale.event)) return fail(409, 'full')
     }
 
+    await rememberEmailLanguage(supabase, input.email, await siteLanguage())
     const baseUrl = await getBaseUrl()
     const { data: order, error } = await supabase
       .from('ticket_orders')

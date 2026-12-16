@@ -1,5 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAuth, withProfile } from '@/lib/supabase/with-profile'
+import { rememberEmailLanguage, siteLanguage } from '@/lib/server/email-language'
 import { resolveUpline } from '@/lib/server/upline'
 import type { Tables } from '@/types/supabase'
 
@@ -205,5 +206,7 @@ export async function PATCH(req: Request): Promise<Response> {
     .single()
 
   if (error) return Response.json({ error: error.message }, { status: 500 })
+  // Their emails now go to this address, which has no language yet (2612-DEV-1062).
+  if (patch.contact_email !== undefined) await rememberEmailLanguage(supabase, data.contact_email, await siteLanguage())
   return Response.json(data)
 }

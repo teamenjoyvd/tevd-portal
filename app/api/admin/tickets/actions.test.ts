@@ -429,6 +429,12 @@ describe('session and person', () => {
     expect(h.tables.notification_delivery_log[0]).toMatchObject({ recipient: 'anonymised', payload: {}, admission_id: null })
     expect(h.tables.notification_delivery_log[1]).toMatchObject({ recipient: 'ann_x@example.com', admission_id: 'a2' })
   })
+  it('forgets the language of the address, and nobody else\'s (2612-DEV-1062)', async () => {
+    h.rpc.mockResolvedValue({ data: [], error: null })
+    h.tables.email_languages = [{ email: 'ann@example.com', lang: 'en' }, { email: 'bo@example.com', lang: 'en' }]
+    await anonymise.POST(request({ email: 'Ann@Example.com' }))
+    expect(h.tables.email_languages.map((r) => r.email)).toEqual(['bo@example.com'])
+  })
   it('deletes the person\'s unmatched Zoom rows, and nobody else\'s (2612-DEV-936)', async () => {
     h.rpc.mockResolvedValue({ data: [], error: null })
     h.tables.zoom_unmatched_participants = [

@@ -441,6 +441,24 @@ export type Database = {
           },
         ]
       }
+      email_languages: {
+        Row: {
+          email: string
+          lang: string
+          updated_at: string
+        }
+        Insert: {
+          email: string
+          lang: string
+          updated_at?: string
+        }
+        Update: {
+          email?: string
+          lang?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       event_cancel_notices: {
         Row: {
           attempts: number

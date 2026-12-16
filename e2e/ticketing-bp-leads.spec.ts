@@ -51,14 +51,15 @@ test.afterAll(async () => {
   if (made.length > 0) await run.sb.from('member_bp_links').delete().in('profile_id', made)
 })
 
-async function register(browser: Browser, baseURL: string | undefined, query: string, email: string) {
+async function register(browser: Browser, baseURL: string | undefined, query: string, email: string, lang?: 'bg' | 'en') {
   const context = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': run.ip() }, viewport: { width: 390, height: 844 } })
+  if (lang !== undefined) await context.addCookies([{ name: 'tevd_lang', value: lang, url: baseURL! }])
   const page = await context.newPage()
   await page.goto(`/bp?series=${key}&lang=en${query}`)
   await page.locator('#ticket-name').fill('Lena Lead')
   await page.locator('#ticket-email').fill(email)
   await page.locator('form button[type=submit]').click()
-  await expect(page.getByText(/You are registered|We sent/).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/You are registered|We sent|Регистрирани сте|Изпратихме/).first()).toBeVisible({ timeout: 30_000 })
   await context.close()
 }
 
@@ -142,4 +143,17 @@ test('a refused registration is logged with its reason', async ({ browser, baseU
     return (data ?? []).map((r) => r.error_code)
   }, { timeout: 15_000 }).toContain('rate_limited')
   await context.close()
+})
+
+test('the language the person registered in is remembered for their emails', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const email = run.email('bp-lang')
+  const lang = async () => (await run.sb.from('email_languages').select('lang').eq('email', email).maybeSingle()).data?.lang
+  await register(browser, baseURL, '', email, 'bg')
+  expect(await lang()).toBe('bg')
+  // A new browser starts in English without anyone choosing it: their emails stay Bulgarian.
+  await register(browser, baseURL, '', email)
+  expect(await lang()).toBe('bg')
+  await register(browser, baseURL, '', email, 'en')
+  expect(await lang()).toBe('en')
 })
