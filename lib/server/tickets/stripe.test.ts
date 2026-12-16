@@ -161,6 +161,15 @@ describe('sendPassEmail', () => {
     const { html } = mockSend.mock.calls[0][0]
     for (const text of ['ABCD2345', 'non-refundable', 'не подлежи на възстановяване', 'cid:ticket-qr']) expect(html).toContain(text)
   })
+
+  it('never calls a ticket nobody bought non-refundable (2612-DEV-1058)', async () => {
+    await fulfillOrder({ ...deps(), sendEmail: async () => undefined }, 'cs_1')
+    tables.ticket_passes[0].order_id = null
+    await sendPassEmail(supabase, 'pass1')
+    const { html } = mockSend.mock.calls[0][0]
+    expect(html).toContain('ABCD2345')
+    expect(html).not.toMatch(/non-refundable|не подлежи на възстановяване/)
+  })
 })
 
 // 2612-DEV-1055

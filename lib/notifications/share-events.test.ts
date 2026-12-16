@@ -53,6 +53,7 @@ vi.mock('@/lib/email/templates/ShareGuestRegisteredEmail', () => ({
 }))
 vi.mock('@/lib/email/templates/ShareGuestAttendedEmail', () => ({
   ShareGuestAttendedEmail: () => null,
+  attendedSubject: () => 'Guest arrived',
 }))
 vi.mock('@/lib/email/templates/ShareGuestCancelledEmail', () => ({
   ShareGuestCancelledEmail: () => null,
@@ -151,7 +152,8 @@ describe.each(helpers)('%s', (helperName, template) => {
     mockCreateServiceClient.mockReturnValue(buildClient({ data: validRow }))
     const mod = await import('@/lib/notifications/share-events')
 
-    mod[helperName]('link-1', 'Jane Guest')
+    if (helperName === 'notifySharerOfAttendance') mod[helperName]('link-1', 'Jane Guest', 'online')
+    else mod[helperName]('link-1', 'Jane Guest')
     await flush()
 
     expect(sentEmails).toEqual([{ to: 'sharer@example.com', template }])
@@ -192,7 +194,7 @@ describe('resolver guards', () => {
     }))
     const { notifySharerOfAttendance } = await import('@/lib/notifications/share-events')
 
-    notifySharerOfAttendance('link-1', 'Jane Guest')
+    notifySharerOfAttendance('link-1', 'Jane Guest', 'door')
     await flush()
 
     expect(sentEmails).toHaveLength(0)
@@ -366,7 +368,7 @@ describe('sharer preferences', () => {
     mockCreateServiceClient.mockReturnValue(buildClient({ data: validRow }))
     const { notifySharerOfAttendance } = await import('@/lib/notifications/share-events')
 
-    notifySharerOfAttendance('link-1', 'Jane Guest')
+    notifySharerOfAttendance('link-1', 'Jane Guest', 'door')
     await flush()
 
     expect(mockIsEmailAllowedFor).toHaveBeenCalledWith('profile-ivan', 'share_guest_attended')

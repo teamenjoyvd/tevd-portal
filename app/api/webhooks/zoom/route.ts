@@ -130,7 +130,7 @@ export async function POST(req: Request) {
     if (first.error || back.error) return Response.json({ error: 'Retry' }, { status: 500 })
     // Only the first join stamps a row, so the sharer hears once (ADR-022).
     const arrived = first.data ?? []
-    if (arrived.length > 0) after(() => notifyArrived(supabase, arrived))
+    if (arrived.length > 0) after(() => notifyArrived(supabase, arrived, 'online'))
   } else {
     const { error } = await supabase
       .from('ticket_admissions')

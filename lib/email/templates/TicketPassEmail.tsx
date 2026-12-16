@@ -6,7 +6,8 @@ import { EmailShell, bodyPadding, labelStyle } from './_shell'
 export type TicketPlace = { n: number; of: number; forward: boolean }
 /** Where the code is entered, and the session it opens for. Never a Zoom link. */
 export type TicketJoinPage = { url: string; when: string }
-type Props = { name: string; code: string; entries: number; expiresLabel: string; qrSrc: string; place?: TicketPlace | null; join?: TicketJoinPage | null }
+/** `paid`: only a ticket somebody bought is non-refundable; a free place or a code from the team is not (2612-DEV-1058). */
+type Props = { name: string; code: string; paid: boolean; entries: number; expiresLabel: string; qrSrc: string; place?: TicketPlace | null; join?: TicketJoinPage | null }
 
 // Both languages in one email: an order does not record the buyer's language.
 const COPY = {
@@ -34,7 +35,7 @@ const COPY = {
   },
 } as const
 
-export function TicketPassEmail({ name, code, entries, expiresLabel, qrSrc, place = null, join = null }: Props) {
+export function TicketPassEmail({ name, code, paid, entries, expiresLabel, qrSrc, place = null, join = null }: Props) {
   return (
     <EmailShell preview="Вашият билет / Your ticket" title="Вашият билет / Your ticket" lang="bg">
       <Section style={bodyPadding}>
@@ -64,7 +65,7 @@ export function TicketPassEmail({ name, code, entries, expiresLabel, qrSrc, plac
               <Text style={{ ...labelStyle, margin: '0 0 4px' }}>
                 {c.entries}: {entries} · {c.expires}: {expiresLabel}
               </Text>
-              <Text style={{ fontSize: 13, color: '#374151', margin: '0' }}>{c.refund}</Text>
+              {paid && <Text style={{ fontSize: 13, color: '#374151', margin: '0' }}>{c.refund}</Text>}
             </React.Fragment>
           )
         })}

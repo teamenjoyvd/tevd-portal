@@ -4,6 +4,7 @@ import { sendNotificationEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { WelcomeEmail } from '@/lib/email/templates/WelcomeEmail'
 import { resolveProfileEmail } from '@/lib/server/profile-email'
+import { getBaseUrl } from '@/lib/utils/base-url'
 
 // POST /api/profile/spouse-link/approve
 // POST /api/profile/spouse-link/deny
@@ -215,7 +216,7 @@ export async function POST(
   void (async () => {
     const to = await resolveProfileEmail(requester)
     if (to === null) return
-    const html = await renderEmailTemplate(WelcomeEmail({ firstName: requester.first_name || 'Member' }))
+    const html = await renderEmailTemplate(WelcomeEmail({ firstName: requester.first_name || 'Member', baseUrl: await getBaseUrl() }))
     await sendNotificationEmail({
       to,
       subject: 'Welcome to Team Enjoy VD!',

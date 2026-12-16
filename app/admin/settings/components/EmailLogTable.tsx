@@ -17,7 +17,8 @@ type EmailLogRow = {
   resend_id: string | null
   created_at: string
   sent_at: string | null
-  payload: Record<string, unknown>
+  /** A queued email, or one whose content was kept (2612-DEV-1058). */
+  can_retry: boolean
   delivered_at: string | null
   bounced_at: string | null
 }
@@ -214,7 +215,7 @@ export function EmailLogTable() {
                 </span>
                 <DeliveryCell row={row} />
                 <div className="flex justify-end">
-                  {row.status === 'failed' && (
+                  {row.can_retry && (
                     <button
                       disabled={retryingId === row.id}
                       onClick={() => retryMutation.mutate(row.id)}

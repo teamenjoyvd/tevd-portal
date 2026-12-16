@@ -16,7 +16,7 @@ const afters: (() => unknown)[] = []
 vi.mock('next/server', () => ({ after: (f: () => unknown) => afters.push(f) }))
 const changes = vi.fn()
 vi.mock('@/lib/server/zoom/webinar-events', () => ({ onWebinarChange: (_db: unknown, id: string, change: string) => changes(id, change) }))
-vi.mock('@/lib/server/tickets/sharer', () => ({ notifyArrived: (_db: unknown, rows: unknown) => arrivals(rows) }))
+vi.mock('@/lib/server/tickets/sharer', () => ({ notifyArrived: (_db: unknown, rows: unknown, via: unknown) => arrivals(rows, via) }))
 
 // A small in-memory PostgREST: the filters the presence code uses, over two tables.
 type AnyRow = Record<string, unknown>
@@ -123,7 +123,7 @@ describe('POST /api/webhooks/zoom', () => {
     await send(joined('2026-11-24T18:11:00Z'))
     for (const f of afters.splice(0)) await f()
     expect(arrivals).toHaveBeenCalledTimes(1)
-    expect(arrivals).toHaveBeenCalledWith([{ share_link_id: 'link-1', pass_id: 'pass-1', attendee_name: 'Ann' }])
+    expect(arrivals).toHaveBeenCalledWith([{ share_link_id: 'link-1', pass_id: 'pass-1', attendee_name: 'Ann' }], 'online')
   })
 
   it('records leaving, and coming back clears it', async () => {

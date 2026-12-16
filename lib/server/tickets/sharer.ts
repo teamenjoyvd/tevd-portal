@@ -1,3 +1,4 @@
+import type { ArrivedVia } from '@/lib/email/templates/ShareGuestAttendedEmail'
 import type { createServiceClient } from '@/lib/supabase/service'
 import { notifySharerOfAttendance, notifySharerOfRegistration } from '@/lib/notifications/share-events'
 
@@ -21,11 +22,11 @@ export async function admissionShareLink(supabase: Supabase, a: Pick<Arrival, 's
 }
 
 /** Each admission that has just arrived tells its sharer once. Never throws. */
-export async function notifyArrived(supabase: Supabase, arrivals: Arrival[]): Promise<void> {
+export async function notifyArrived(supabase: Supabase, arrivals: Arrival[], via: ArrivedVia): Promise<void> {
   for (const a of arrivals) {
     try {
       const link = await admissionShareLink(supabase, a)
-      if (link !== null) notifySharerOfAttendance(link, a.attendee_name)
+      if (link !== null) notifySharerOfAttendance(link, a.attendee_name, via)
     } catch (err) {
       console.error('[tickets] sharer arrival notice', err instanceof Error ? err.name : 'error')
     }

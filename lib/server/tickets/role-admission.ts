@@ -9,11 +9,13 @@ type ServiceClient = ReturnType<typeof createServiceClient>
  * admits the holder with admitted_via 'role'). Giving the role up, or an admin
  * revoking it, ends that place too. A place the holder registered for
  * themselves is left alone. Never throws: the role change has already happened.
+ * Returns whether a place ended, so the email can say so (2612-DEV-1058).
  */
 export async function revokeRoleAdmission(
   supabase: ServiceClient,
   params: { eventId: string; profileId: string; actorId: string | null },
-): Promise<void> {
+): Promise<boolean> {
+  let ended = false
   try {
     const { data, error } = await supabase
       .from('ticket_admissions')
@@ -25,8 +27,10 @@ export async function revokeRoleAdmission(
     if (error) throw error
     for (const row of data) {
       await revokeAdmission({ supabase, zoom: createZoomPort(supabase), adminId: params.actorId }, row.id)
+      ended = true
     }
   } catch (err) {
     console.error('[roles] role place not revoked', params.eventId, err instanceof Error ? err.name : 'error')
   }
+  return ended
 }

@@ -5,9 +5,11 @@ import { EmailShell, bodyPadding } from './_shell'
 
 export type WelcomeEmailProps = {
   firstName: string
+  /** The portal's own address, from getBaseUrl(). */
+  baseUrl: string
 }
 
-export function WelcomeEmail({ firstName }: WelcomeEmailProps) {
+export function WelcomeEmail({ firstName, baseUrl }: WelcomeEmailProps) {
   return (
     <EmailShell
       preview="Welcome to Team Enjoy VD!"
@@ -31,7 +33,7 @@ export function WelcomeEmail({ firstName }: WelcomeEmailProps) {
         
         <Section style={{ textAlign: 'center', marginTop: 32, marginBottom: 32 }}>
           <Button
-            href="https://tevd.app/profile"
+            href={`${baseUrl}/profile`}
             style={{
               backgroundColor: '#1E40AF',
               color: '#ffffff',

@@ -4,6 +4,7 @@ import { sendTransactionalEmail } from '@/lib/email/send'
 import { renderEmailTemplate } from '@/lib/email/templates/render'
 import { AboVerificationEmail } from '@/lib/email/templates/AboVerificationEmail'
 import { WelcomeEmail } from '@/lib/email/templates/WelcomeEmail'
+import { getBaseUrl } from '@/lib/utils/base-url'
 import type { Json } from '@/types/supabase'
 import { resolveProfileEmail } from '@/lib/server/profile-email'
 
@@ -247,7 +248,7 @@ export async function verifyAndApproveAbo(
 
       // Welcome email — always a guest-to-member promotion on this path
       const welcomeHtml = await renderEmailTemplate(
-        WelcomeEmail({ firstName: profile.first_name || 'Member' })
+        WelcomeEmail({ firstName: profile.first_name || 'Member', baseUrl: await getBaseUrl() })
       )
       await sendTransactionalEmail({
         to,

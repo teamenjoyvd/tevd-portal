@@ -1,34 +1,8 @@
-import * as React from 'react'
 import { auth } from '@clerk/nextjs/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAdmin } from '@/lib/supabase/guards'
-import { sendNotificationEmail } from '@/lib/email/send'
-import { renderEmailTemplate } from '@/lib/email/templates/render'
-import { AboVerificationEmail } from '@/lib/email/templates/AboVerificationEmail'
-import { DocumentExpiryEmail } from '@/lib/email/templates/DocumentExpiryEmail'
-import { EventRoleRequestEmail } from '@/lib/email/templates/EventRoleRequestEmail'
-import { PaymentStatusEmail } from '@/lib/email/templates/PaymentStatusEmail'
-import { PaymentSubmittedEmail } from '@/lib/email/templates/PaymentSubmittedEmail'
-import { TripRegistrationEmail } from '@/lib/email/templates/TripRegistrationEmail'
-import { WelcomeEmail } from '@/lib/email/templates/WelcomeEmail'
-
-// Use ComponentType so React.createElement can accept it.
-// Calling an FC directly returns ReactNode (which includes undefined in React 18+),
-// not ReactElement — so React.createElement is the correct call site.
-type EmailTemplateComponent = React.ComponentType<Record<string, unknown>>
-
-// Map template keys to their visual components for rendering during retry
-const TEMPLATE_COMPONENTS: Record<string, EmailTemplateComponent> = {
-  welcome: WelcomeEmail as EmailTemplateComponent,
-  payment_status: PaymentStatusEmail as EmailTemplateComponent,
-  document_expiring_soon: DocumentExpiryEmail as EmailTemplateComponent,
-  doc_expiry: DocumentExpiryEmail as EmailTemplateComponent,
-  abo_verification_result: AboVerificationEmail as EmailTemplateComponent,
-  trip_registration_status: TripRegistrationEmail as EmailTemplateComponent,
-  event_role_request_result: EventRoleRequestEmail as EmailTemplateComponent,
-  trip_registration_cancelled: TripRegistrationEmail as EmailTemplateComponent,
-  payment_submitted: PaymentSubmittedEmail as EmailTemplateComponent,
-}
+import { getEmailConfig, resendCopy, sendTransactionalEmail } from '@/lib/email/send'
+import type { Json } from '@/types/supabase'
 
 export async function POST(
   req: Request,
@@ -70,28 +44,19 @@ export async function POST(
     return Response.json({ success: true })
   }
 
-  // 2. Re-render the HTML based on the original payload/template
-  const TemplateComponent = TEMPLATE_COMPONENTS[log.template]
-  if (!TemplateComponent) return Response.json({ error: `No renderer for template: ${log.template}` }, { status: 500 })
+  // 2. Send the same email again. The failed row keeps its subject and HTML
+  //    (2612-DEV-1058); rows from before that, and codes or tickets, do not.
+  const copy = resendCopy(log.payload)
+  if (copy === null) return Response.json({ error: 'This email cannot be sent again from here' }, { status: 409 })
+  if ((await getEmailConfig()).enabled !== true) return Response.json({ error: 'Emails are switched off' }, { status: 409 })
 
-  try {
-    // React.createElement always returns ReactElement — safe to pass to renderEmailTemplate.
-    // Calling TemplateComponent(props) directly returns ReactNode (includes undefined in React 18).
-    const element = React.createElement(TemplateComponent, log.payload as Record<string, unknown>)
-    const html = await renderEmailTemplate(element)
+  const meta = { ...(log.payload as Record<string, unknown>) }
+  delete meta.resend
+  const result = await sendTransactionalEmail({ to: log.recipient, ...copy, template: log.template, meta })
+  if (!result.sent) return Response.json({ error: result.error }, { status: 502 })
 
-    // 3. Re-invoke sendNotificationEmail — bypasses no gates since this is an
-    //    admin-triggered retry; a new notification_delivery_log row is written by the dispatcher.
-    await sendNotificationEmail({
-      to: log.recipient,
-      subject: `[RETRY] ${log.template.replace(/_/g, ' ')}`,
-      html,
-      template: log.template,
-      meta: log.payload as Record<string, unknown>,
-    })
-
-    return Response.json({ success: true })
-  } catch (err: unknown) {
-    return Response.json({ error: (err as Error).message }, { status: 500 })
-  }
+  // The copy has done its job: drop it, which also removes the Retry button.
+  const { error: clearErr } = await supabase.from('notification_delivery_log').update({ payload: meta as Json }).eq('id', id)
+  if (clearErr) console.error('[email] resent, but the copy was not cleared', id, clearErr.code)
+  return Response.json({ success: true })
 }
