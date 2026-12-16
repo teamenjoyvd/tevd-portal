@@ -5,11 +5,12 @@ import { t } from '@/lib/i18n'
 import { getBaseUrl } from '@/lib/utils/base-url'
 import { EmailFrame } from './EmailFrame'
 import { EmailPreviewPicker } from './EmailPreviewPicker'
+import { EmailPreviewSend } from './EmailPreviewSend'
 
 const LANGS = [['bg', 'Български'], ['en', 'English']] as const
 
-/** 2612-DEV-1060: every email in both languages, with made-up data. Sends nothing. */
-export async function EmailPreviewTab({ selected }: { selected?: string }) {
+/** 2612-DEV-1060: every email in both languages, with made-up data. Sends only the test an admin asks for. */
+export async function EmailPreviewTab({ selected, ownEmail }: { selected?: string; ownEmail: string }) {
   const groups = emailSampleGroups.map((g) => ({ name: g.name, samples: g.samples.map(({ id, name }) => ({ id, name })) }))
   const all = emailSampleGroups.flatMap((g) => g.samples)
   const sample = all.find((s) => s.id === selected) ?? all[0]
@@ -29,6 +30,7 @@ export async function EmailPreviewTab({ selected }: { selected?: string }) {
         <p className="text-sm text-text-secondary mt-1 max-w-prose">{t('admin.settings.emailPreview.desc', 'en')}</p>
       </div>
       <EmailPreviewPicker groups={groups} selected={sample.id} />
+      <EmailPreviewSend id={sample.id} own={ownEmail} />
       {missing && <p className="text-sm font-medium text-text-primary">{t('admin.settings.emailPreview.missing', 'en')}</p>}
       <div className="grid gap-6 md:grid-cols-2 items-start">
         {versions.map((v) => (

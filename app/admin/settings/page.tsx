@@ -28,7 +28,7 @@ export default async function AdminSettingsPage({
   const sb = createServiceClient()
   const { data: profile } = await sb
     .from('profiles')
-    .select('role')
+    .select('role, contact_email')
     .eq('clerk_id', userId)
     .single()
   if (profile?.role !== 'admin') redirect('/')
@@ -109,7 +109,7 @@ export default async function AdminSettingsPage({
       <Suspense>
         <SettingsTabs tab={tab}>
           {tab === 'email' && <EmailTab config={emailConfig} />}
-          {tab === 'preview' && <EmailPreviewTab selected={email} />}
+          {tab === 'preview' && <EmailPreviewTab ownEmail={profile.contact_email ?? ''} selected={email} />}
           {tab === 'notifications' && <NotificationsTab rows={notificationsData.rows} page={page} count={notificationsData.count} />}
           {tab === 'reminders' && <RemindersTab {...remindersData} />}
           {tab === 'system' && <SystemTab showCancelled={await showCancelledEvents(sb)} />}
