@@ -12,7 +12,7 @@ flowchart TD
     ADM --> ML["Ticket email: code + join link\nvia sendTransactionalEmail"]
     ADM -. "trigger: trg_schedule_admission_reminders" .-> SR
     SR[("notification_queue\nreminders per admission_id")]
-    SR --> CRON5["pg_cron - every 5 min, only when a row is due\ndeliver-email-notifications edge fn"]
+    SR --> CRON5["pg_cron - every minute, only when a row is due\n/api/internal/jobs/event-reminders"]
     CRON5 --> RESEND_REM["Resend API"]
     RESEND_REM --> EL5[("notification_delivery_log")]
 

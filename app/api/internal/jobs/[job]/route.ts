@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
 import { finaliseCancellations } from '@/lib/server/event-cancellations'
+import { sendEventReminders } from '@/lib/server/event-reminders'
 import { emailJoinLink } from '@/lib/server/tickets/link-email'
 import { retryPassEmails } from '@/lib/server/tickets/pass-email'
 import { healPendingAdmissions } from '@/lib/server/tickets/redeem'
@@ -10,6 +11,9 @@ import { importAllSeries } from '@/lib/server/zoom/sessions'
 import { journeyFinalize } from '@/lib/server/zoom/participation'
 import { sendAttentionDigest } from '@/lib/server/attention-digest'
 
+/** 40 reminders at two a second, with room to spare. */
+export const maxDuration = 60
+
 /** Scheduled work that needs Node (ADR-018). pg_cron posts here. */
 type Job = (supabase: ReturnType<typeof createServiceClient>) => Promise<unknown>
 const JOBS = new Map<string, Job>([
@@ -18,6 +22,7 @@ const JOBS = new Map<string, Job>([
   ['tickets-retry-email', retryPassEmails],
   ['tickets-release-left', (supabase) => releaseLeft({ supabase, zoom: createZoomPort(supabase) })],
   ['event-cancellations', (supabase) => finaliseCancellations({ supabase, zoom: createZoomPort(supabase) })],
+  ['event-reminders', (supabase) => sendEventReminders(supabase)],
   ['journey-finalize', (supabase) => journeyFinalize({ supabase })],
   ['admin-attention-digest', (supabase) => sendAttentionDigest(supabase)],
 ])

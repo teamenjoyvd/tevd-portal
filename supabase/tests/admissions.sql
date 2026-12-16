@@ -159,6 +159,31 @@ SELECT pg_temp.ok('a door admission gets no reminder',
   NOT EXISTS (SELECT 1 FROM notification_queue q JOIN ticket_admissions a ON a.id = q.admission_id
               WHERE a.attendee_name = 'Door'));
 
+-- 2612-DEV-1064: reminders are claimed by the portal job only, once, and again
+-- when the run that held them died.
+CREATE FUNCTION pg_temp.due(p_patch text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE 'UPDATE notification_queue SET ' || p_patch || ' WHERE admission_id = $1'
+    USING ((SELECT r FROM r4)->'admission'->>'id')::uuid;
+END $$;
+CREATE FUNCTION pg_temp.claims() RETURNS bigint LANGUAGE sql AS $$
+  SELECT count(*) FROM claim_due_reminders('test', 1000) q WHERE q.admission_id = ((SELECT r FROM r4)->'admission'->>'id')::uuid $$;
+SELECT pg_temp.ok('a reminder not due yet is not claimed', pg_temp.claims() = 0);
+SELECT pg_temp.due($q$send_at = now() - interval '1 minute'$q$);
+SELECT pg_temp.ok('the edge function never gets a reminder',
+  NOT EXISTS (SELECT 1 FROM claim_due_notifications('email', 'test', 1000) WHERE type::text LIKE 'event_reminder%'));
+SELECT pg_temp.ok('the portal job claims a due reminder', pg_temp.claims() = 1);
+SELECT pg_temp.ok('once', pg_temp.claims() = 0);
+SELECT pg_temp.due($q$claimed_at = now() - interval '6 minutes'$q$);
+SELECT pg_temp.ok('again when the run that held it died', pg_temp.claims() = 1);
+SELECT pg_temp.due($q$claimed_at = now() - interval '6 minutes', attempts = max_attempts$q$);
+SELECT pg_temp.ok('but never past the last attempt', pg_temp.claims() = 0);
+SELECT pg_temp.due($q$status = 'sent'$q$);
+SELECT pg_temp.ok('and never one that was sent', pg_temp.claims() = 0);
+SELECT set_config('request.jwt.claims', '{}', true);
+SELECT pg_temp.ok('a claim-less call is refused', pg_temp.state($q$SELECT * FROM claim_due_reminders('x')$q$) = 'P0001');
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
 -- Moving the event moves the reminders; turning reminders off and on brings them back.
 UPDATE calendar_events SET start_time = start_time + interval '1 day', end_time = end_time + interval '1 day'
   WHERE id = (SELECT meet FROM ev);
