@@ -16,6 +16,11 @@ const PRODUCT = '11111111-1111-4111-8111-111111111111'
 const EVENT = '22222222-2222-4222-8222-222222222222'
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: () => mockAuth(), currentUser: () => mockUser() }))
+const remember = vi.fn()
+vi.mock('@/lib/server/email-language', () => ({
+  siteLanguage: async () => ({ lang: 'en', chosen: true }),
+  rememberEmailLanguage: (_db: unknown, ...a: unknown[]) => remember(...a),
+}))
 vi.mock('@/lib/rate-limit', () => ({ consumeCheckoutSlot: (ip: string) => mockSlot(ip) }))
 vi.mock('@/lib/utils/base-url', () => ({ getBaseUrl: async () => 'https://x.test' }))
 vi.mock('@/lib/server/stripe/client', () => ({
@@ -70,6 +75,11 @@ describe('POST /api/tickets/checkout', () => {
     expect(updates).toEqual([{ stripe_checkout_session_id: 'cs_1' }])
     expect(inserted[0]).toMatchObject({ buyer_profile_id: null, door_event_id: null, total_cents: 500 })
     expect(mockSlot).toHaveBeenCalledWith('1.2.3.4')
+  })
+
+  it('remembers the language the buyer bought in (2612-DEV-1062)', async () => {
+    await post(body)
+    expect(remember).toHaveBeenCalledWith('ann@example.com', { lang: 'en', chosen: true })
   })
 
   it('ignores price and entries in the request', async () => {

@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
 import { consumeBpDeviceSlot, consumeCodeAttempt, consumeDeviceCodeAttempt, consumeRegistrationSlot } from '@/lib/rate-limit'
 import { bpSeriesKey, resolveBpSession } from '@/lib/server/bp/session'
+import { rememberEmailLanguage, siteLanguage } from '@/lib/server/email-language'
 import { createZoomPort } from '@/lib/server/zoom/port'
 import { claimFirstDevice, createDeviceCode, holdsDevice, moveDevice } from '@/lib/server/tickets/device'
 import { deviceCookieName } from '@/lib/server/tickets/held'
@@ -113,6 +114,8 @@ async function registerOrRequest(input: RegisterInput, kind: 'register' | 'reque
       }
     }
     if (bp !== undefined) shareLinkId = await bpShareLink(supabase, eventId, bp, { email, name, profileId })
+    // Before the place: its email is written in this language.
+    await rememberEmailLanguage(supabase, email, await siteLanguage())
     return await placeFree(supabase, { eventId, name, email, profileId, mode: parsed.data.mode ?? null, shareLinkId, kind })
   } catch (err) {
     console.error('[tickets] registerFree', err instanceof Error ? err.name : 'error')

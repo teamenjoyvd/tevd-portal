@@ -30,7 +30,7 @@ const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 // Vercel Preview with no Clerk secrets, so clerk.signIn() fails outright).
 // Named once so a new authenticated spec can't be added to one list and
 // silently omitted from the other two.
-const AUTHENTICATED_SPECS = /(admin-auth|admin-mobile-auth|admin-tickets-auth|los-submission-auth|profile-bento-auth|payments-on-behalf|payments-guest|event-registrations-auth|member-role-cancel-auth|admin-cancel-event-auth|admin-zoom-discovery-auth|admin-reminders-auth|admin-insights-auth|admin-unmatched-auth|roles-board-auth|notifications-auth|install-app-auth|admin-calendar-list-auth|admin-email-preview-auth)\.spec\.ts/
+const AUTHENTICATED_SPECS = /(admin-auth|admin-mobile-auth|admin-tickets-auth|los-submission-auth|profile-bento-auth|payments-on-behalf|payments-guest|event-registrations-auth|member-role-cancel-auth|admin-cancel-event-auth|admin-zoom-discovery-auth|admin-reminders-auth|admin-insights-auth|admin-unmatched-auth|roles-board-auth|notifications-auth|install-app-auth|admin-calendar-list-auth|admin-email-preview-auth|email-language-auth)\.spec\.ts/
 
 // 2612-DEV-1028: CI runs every project on a production build (E2E_SERVER=production,
 // scripts/e2e-server.js). Under load the dev runtime starts failing ticketed

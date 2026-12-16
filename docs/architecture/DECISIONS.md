@@ -1167,5 +1167,5 @@ Twenty emails were written one at a time. Each template carries its own colours,
 
 ### Consequences
 - Nothing that is sent has changed yet. Each group moves in its own issue, which deletes its old templates. Until then both systems exist.
-- Moving a group needs each person's language, which is stored only on share links today. That comes first.
+- The language is kept per email address in `email_languages` (2612-DEV-1062), because guests, buyers and members are all reached by address. It is written by the person's own request (registering, buying, using the site signed in), never by an admin. English that nobody chose, which every new browser starts with, only fills a gap and never replaces a stored language. No row means Bulgarian. `lib/server/email-language.ts` is the only reader and writer.
 - Reminder and document emails are sent by an edge function with its own HTML (`supabase/functions/_shared/email-templates.ts`). Moving them has to settle how Deno gets the same output.

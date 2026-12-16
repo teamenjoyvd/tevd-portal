@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getCallerContext } from '@/lib/supabase/guards'
 import { createZoomPort } from '@/lib/server/zoom/port'
+import { copyEmailLanguage } from '@/lib/server/email-language'
 import type { Database, Json } from '@/types/supabase'
 import { ticketErrorCode } from './errors'
 import { emailJoinLink } from './link-email'
@@ -136,6 +137,7 @@ export async function correctPassEmail(deps: AdminDeps, id: string, email: strin
   const keep = pass.holder_profile_id !== null && (await ownsEmail(deps.supabase, pass.holder_profile_id, email))
   const profileId = keep ? pass.holder_profile_id : null
   await updatePass(deps.supabase, id, { ...UNSENT, holder_email: email, holder_profile_id: profileId })
+  await copyEmailLanguage(deps.supabase, pass.holder_email, email)
   await audit(
     deps,
     'correct_email',
@@ -341,6 +343,7 @@ async function reRegisterAdmission(deps: SessionDeps, id: string, patch: Reregis
     .maybeSingle()
   if (error) throw error
   if (claimed === null) throw new AdminActionError('busy')
+  if ('attendee_email' in patch && row.attendee_email !== null) await copyEmailLanguage(supabase, row.attendee_email, patch.attendee_email)
 
   if (!(await cancelInZoom(deps, claimed))) {
     const { error: undoError } = await supabase
@@ -466,6 +469,7 @@ export async function anonymisePerson(deps: AdminDeps, email: string) {
   await scrubDeliveryLog(deps, email)
   await dropUnmatched(deps, email)
   await dropLead(deps, email)
+  await dropLanguage(deps, email)
   return { zoomFailed: await cancelAllInZoom(deps, data) }
 }
 
@@ -474,6 +478,14 @@ async function dropLead(deps: AdminDeps, email: string) {
   const address = email.trim().toLowerCase()
   if (address === '') return
   const { error } = await deps.supabase.from('leads').delete().eq('email', address)
+  if (error) throw error
+}
+
+/** 2612-DEV-1062: the language remembered for this address. */
+async function dropLanguage(deps: AdminDeps, email: string) {
+  const address = email.trim().toLowerCase()
+  if (address === '') return
+  const { error } = await deps.supabase.from('email_languages').delete().eq('email', address)
   if (error) throw error
 }
 

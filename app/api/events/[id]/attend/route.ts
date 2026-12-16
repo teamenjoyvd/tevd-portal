@@ -7,6 +7,7 @@ import { NextRequest } from 'next/server'
 import { currentUser } from '@clerk/nextjs/server'
 import { withProfile } from '@/lib/supabase/with-profile'
 import { attendEvent, cancelMemberRegistration } from '@/lib/server/member-registration'
+import { rememberEmailLanguage, siteLanguage } from '@/lib/server/email-language'
 import { verifiedEmails } from '@/lib/server/tickets/passes'
 
 type AttendProfile = {
@@ -53,6 +54,8 @@ export async function POST(
 
   let result
   try {
+    // Before the place: its email is written in this language.
+    await rememberEmailLanguage(supabase, email, await siteLanguage())
     result = await attendEvent(supabase, {
       eventId: id,
       profileId: profile.id,
