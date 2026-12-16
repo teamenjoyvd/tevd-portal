@@ -17,7 +17,8 @@ export function guestRegistered(lang: Lang, props: Guest & { nth?: number | null
   const { guest, nth = null } = props
   const day = formatDayMonth(props.event.start)
   if (nth !== null && nth > 1) {
-    const time = ordinal(nth, lang)
+    // A hyphen that does not break: „2-ри“ stays on one line.
+    const time = ordinal(nth, lang).replace('-', '\u2011')
     return {
       ...guestBody(lang, props),
       subject: t(`${guest} идва отново на ${day}`, `${guest} is coming back on ${day}`),

@@ -11,6 +11,8 @@ import { getBaseUrl } from '@/lib/utils/base-url'
 
 const TEMPLATE = 'email_test'
 const QR_CONTENT_ID = 'ticket-qr'
+/** Of the 100 a day the free plan allows: the rest is for real emails (2612-DEV-1072). */
+const STOP_AT = 60
 const body = z.object({ id: z.string(), lang: z.enum(['bg', 'en']), to: z.string().trim().pipe(z.email().max(320)) })
 
 /** 2612-DEV-1070: one email from Email preview, with its made-up data, to a real inbox. */
@@ -23,10 +25,12 @@ export async function POST(req: Request) {
   const input = body.safeParse(await req.json().catch(() => null))
   if (!input.success) return Response.json({ error: 'Enter a valid email address' }, { status: 400 })
   const { id, lang, to } = input.data
-  const sample = emailSampleGroups.flatMap((g) => g.samples).find((s) => s.id === id)
+  const samples = emailSampleGroups.flatMap((g) => g.samples)
+  const at = samples.findIndex((s) => s.id === id)
+  const sample = samples[at]
   if (sample === undefined) return Response.json({ error: 'Unknown email' }, { status: 404 })
-  // Room for every email in both languages, once an hour.
-  if (!(await consumeEmailCap({ recipient: to.toLowerCase(), template: TEMPLATE, windowMs: 60 * 60_000, max: 100 }))) {
+  // Room for every email in both languages, twice an hour.
+  if (!(await consumeEmailCap({ recipient: to.toLowerCase(), template: TEMPLATE, windowMs: 60 * 60_000, max: 200 }))) {
     return Response.json({ error: 'Too many tests to this address. Try again in an hour.' }, { status: 429 })
   }
 
@@ -34,7 +38,8 @@ export async function POST(req: Request) {
   const message = sample.build(lang, { baseUrl, qrSrc: `cid:${QR_CONTENT_ID}` })
   const result = await sendTransactionalEmail({
     to,
-    subject: `[${lang === 'bg' ? 'Тест' : 'Test'}] ${message.subject}`,
+    // Numbered: several emails share a subject, and mail apps would merge them.
+    subject: `[${lang === 'bg' ? 'Тест' : 'Test'} ${at + 1}/${samples.length}] ${message.subject}`,
     html: await renderEmailMessage(message, lang, baseUrl),
     template: TEMPLATE,
     meta: { email: id, lang },
@@ -44,5 +49,6 @@ export async function POST(req: Request) {
       contentId: QR_CONTENT_ID,
     }],
   })
-  return result.sent ? Response.json({ success: true }) : Response.json({ error: 'The email was not sent' }, { status: 502 })
+  if (!result.sent) return Response.json({ error: 'The email was not sent' }, { status: 502 })
+  return Response.json({ success: true, stop: (result.usedToday ?? 0) >= STOP_AT })
 }

@@ -67,7 +67,8 @@ export type SendEmailPayload = {
 }
 
 export type TransactionalEmailResult =
-  | { sent: true }
+  /** `usedToday`: emails sent today. Resend says so only on its free plan, which allows 100 a day. */
+  | { sent: true; usedToday?: number }
   | { sent: false; error: string }
 
 // -- Resending a failed email ---------------------------------------------------
@@ -104,10 +105,11 @@ async function _dispatch(
 
   let status: 'sent' | 'failed'
   let resendId: string | null = null
+  let usedToday: number | undefined
   let errorMsg: string | null = null
 
   try {
-    const { data, error } = await getResend().emails.send({
+    const { data, error, headers } = await getResend().emails.send({
       from,
       to:      payload.to,
       subject: payload.subject,
@@ -117,6 +119,8 @@ async function _dispatch(
 
     if (error) throw new Error(error.message)
     resendId = data?.id ?? null
+    const used = Number(headers?.['x-resend-daily-quota'] ?? NaN)
+    if (Number.isFinite(used)) usedToday = used
     status   = 'sent'
   } catch (err) {
     status   = 'failed'
@@ -144,7 +148,7 @@ async function _dispatch(
     // Logging failure must never propagate.
   }
 
-  if (status === 'sent') return { sent: true }
+  if (status === 'sent') return usedToday === undefined ? { sent: true } : { sent: true, usedToday }
   return { sent: false, error: errorMsg ?? 'Unknown error' }
 }
 
