@@ -2,7 +2,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 /**
  * The one place that decides who gets calendar_events.meeting_url (2608-DEV-760).
- * Copied for Deno in supabase/functions/_shared/ticketed-event.ts: change both.
  */
 
 type EventIdentity = { id: string; source: string; series_key: string | null; allow_guest_registration: boolean | null }

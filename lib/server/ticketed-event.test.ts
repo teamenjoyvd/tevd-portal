@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isTicketedEvent, sharedMeetingUrl } from './meeting-url-visibility'
-import { isTicketedEvent as isTicketedDeno } from '../../supabase/functions/_shared/ticketed-event'
 
 const db = (products: Record<string, string | null>[], error: unknown = null) =>
   ({
@@ -17,11 +16,7 @@ const db = (products: Record<string, string | null>[], error: unknown = null) =>
 const event = (source: string, series_key: string | null = null, allow_guest_registration = false) =>
   ({ id: 'e1', source, series_key, allow_guest_registration, meeting_url: 'https://meet' })
 
-// Both copies must agree on every row.
-describe.each([
-  ['app', isTicketedEvent],
-  ['edge function', isTicketedDeno as unknown as typeof isTicketedEvent],
-])('isTicketedEvent (%s)', (_name, ticketed) => {
+describe('isTicketedEvent', () => {
   it.each([
     ['zoom, no product', event('zoom'), [], true],
     ['google', event('google'), [], false],
@@ -35,11 +30,11 @@ describe.each([
     ['open for guests, no product yet', event('portal', null, true), [], true],
     ['a Google event open for guests', event('google', null, true), [], true],
   ])('%s', async (_label, e, products, expected) => {
-    expect(await ticketed(db(products), e)).toBe(expected)
+    expect(await isTicketedEvent(db(products), e)).toBe(expected)
   })
 
   it('fails closed', async () => {
-    expect(await ticketed(db([], { message: 'down' }), event('portal'))).toBe(true)
+    expect(await isTicketedEvent(db([], { message: 'down' }), event('portal'))).toBe(true)
   })
 })
 
