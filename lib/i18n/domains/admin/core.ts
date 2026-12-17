@@ -1,7 +1,31 @@
 export const adminCore = {
   // -- Nav --
   'admin.nav.portal': { en: 'Portal', bg: 'Портал' },
-  'admin.nav.openMenu': { en: 'Open admin navigation', bg: 'Отвори навигацията' },
+  'admin.nav.more': { en: 'More', bg: 'Още' },
+  'admin.nav.sections': { en: 'Admin sections', bg: 'Раздели' },
+  'admin.nav.pages': { en: 'Pages in this section', bg: 'Страници в раздела' },
+  'admin.nav.waiting': { en: '{{count}} waiting', bg: '{{count}} чакат' },
+
+  // -- Home (2612-DEV-1074) --
+  'admin.home.title': { en: 'Home', bg: 'Начало' },
+  'admin.home.next': { en: 'Next event', bg: 'Следващо събитие' },
+  'admin.home.noNext': { en: 'No upcoming events.', bg: 'Няма предстоящи събития.' },
+  'admin.home.online': { en: 'Online', bg: 'Онлайн' },
+  'admin.home.inPerson': { en: 'In the room', bg: 'В залата' },
+  'admin.home.of': { en: '{{taken}} of {{capacity}}', bg: '{{taken}} от {{capacity}}' },
+  'admin.home.openEvent': { en: 'Open the event', bg: 'Към събитието' },
+  'admin.home.openDoor': { en: 'Open the door list', bg: 'Към входа' },
+  'admin.home.waiting': { en: 'Waiting for you', bg: 'Чака ви' },
+  'admin.home.allDone': { en: 'Nothing is waiting.', bg: 'Нищо не чака.' },
+  'admin.home.loadFailed': { en: 'The list didn’t load. Reload the page.', bg: 'Списъкът не се зареди. Презаредете страницата.' },
+  'admin.home.open': { en: 'Open', bg: 'Отвори' },
+  'admin.home.item.trips': { en: 'Trip requests', bg: 'Заявки за пътувания' },
+  'admin.home.item.roles': { en: 'Event role requests', bg: 'Заявки за роли в събития' },
+  'admin.home.item.coOwnership': { en: 'Co-ownership requests', bg: 'Заявки за съсобственост' },
+  'admin.home.item.los': { en: 'LOS imports to review', bg: 'LOS данни за преглед' },
+  'admin.home.item.payments': { en: 'Payments to check', bg: 'Плащания за проверка' },
+  'admin.home.item.tickets': { en: 'Tickets that need a look', bg: 'Билети, които искат внимание' },
+  'admin.home.item.events': { en: 'Events that need a look', bg: 'Събития, които искат внимание' },
 
   // -- Members Tab --
   'admin.members.table.name': { en: 'Name', bg: 'Име' },

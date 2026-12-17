@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { clerk } from '@clerk/testing/playwright'
 import { gotoProtected } from './auth-helpers'
-import { ADMIN_NAV } from '../lib/nav'
+import { ADMIN_NAV, ADMIN_SECTIONS, ADMIN_SETTINGS } from '../lib/nav'
 
 /**
  * 390px overflow coverage for the admin section (issue #678).
@@ -130,6 +130,30 @@ test.describe('admin section at 390px', () => {
         `against a local server with local Supabase + npm run e2e:seed-clerk.`,
       )
     }
+  })
+
+  // 2612-DEV-1074 (ADR-026): on a phone the sections are a bar at the bottom,
+  // and every page not in it is one tap away under More.
+  test('the bottom bar reaches every admin page', async ({ page, context }) => {
+    await context.addCookies([{ name: 'tevd_lang', value: 'en', url: BASE_URL }])
+    await signInAs(page, ADMIN_EMAIL)
+    await gotoProtected(page, '/admin')
+    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible({ timeout: 60_000 })
+
+    const bar = page.getByRole('navigation', { name: 'Admin sections' }).filter({ has: page.getByRole('button', { name: 'More' }) })
+    await expect(bar).toBeVisible()
+    for (const key of ['home', 'events', 'trips', 'people'] as const) {
+      const section = ADMIN_SECTIONS.find(s => s.key === key)!
+      await expect(bar.getByRole('link', { name: section.labels.en, exact: false })).toHaveAttribute('href', section.href)
+    }
+
+    await bar.getByRole('button', { name: 'More' }).click()
+    const sheet = page.getByRole('dialog')
+    for (const s of ADMIN_SECTIONS.filter(s => !['home', 'events', 'trips', 'people'].includes(s.key))) {
+      for (const p of s.pages) await expect(sheet.getByRole('link', { name: p.labels.en, exact: true })).toHaveAttribute('href', p.href)
+    }
+    await sheet.getByRole('link', { name: ADMIN_SETTINGS.labels.en, exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/settings/)
   })
 
   for (const locale of ['en', 'bg'] as const) {

@@ -4,7 +4,7 @@
 // Consumer guide:
 //   Header    — PUBLIC_NAV + FOOTER_MEMBER_NAV (library + roles, no /los)
 //   Footer    — PUBLIC_NAV + FOOTER_MEMBER_NAV (library + roles, no /los)
-//   AdminNav  — ADMIN_NAV
+//   AdminNav  — ADMIN_SECTIONS + ADMIN_SETTINGS (ADMIN_NAV is the flat list of every page)
 
 export type NavItem = {
   href: string
@@ -49,17 +49,76 @@ export const FOOTER_MEMBER_NAV: NavItem[] = MEMBER_NAV.filter(
   item => item.href !== '/los'
 )
 
-export const ADMIN_NAV: NavItem[] = [
-  { href: '/admin/approval-hub', labels: { en: 'Approval Hub', bg: 'Approval Hub' } },
-  { href: '/admin/trips',        labels: { en: 'Trips',        bg: 'Пътувания'   } },
-  { href: '/admin/items',        labels: { en: 'Items',        bg: 'Артикули'     } },
-  { href: '/admin/payments',     labels: { en: 'Payments',     bg: 'Плащания'     } },
-  { href: '/admin/tickets',      labels: { en: 'Tickets',      bg: 'Билети'       } },
-  { href: '/admin/door',         labels: { en: 'Door',         bg: 'Вход'         } },
-  { href: '/admin/calendar',     labels: { en: 'Calendar',     bg: 'Calendar'     } },
-  { href: '/admin/stats',        labels: { en: 'Stats',        bg: 'Статистика'   } },
-  { href: '/admin/bp',           labels: { en: 'Business Preview', bg: 'Бизнес презентация' } },
-  { href: '/admin/content',      labels: { en: 'Content',      bg: 'Content'      } },
-  { href: '/admin/members',      labels: { en: 'Members',      bg: 'Members'      } },
-  { href: '/admin/settings',     labels: { en: 'Settings',     bg: 'Settings'     } },
+/**
+ * The admin menu (2612-DEV-1074). Sections are nouns: what a page is about.
+ * Things to act on ("approve", "check") live in Home's to-do list, not here,
+ * and setup (Settings) sits apart. Each page belongs to exactly one section;
+ * a section with one page shows no sub-menu. Addresses never change here:
+ * only where a page sits in the menu.
+ */
+export type AdminSection = {
+  key: 'home' | 'events' | 'trips' | 'people' | 'money' | 'website'
+  /** Where the section opens: its first page. */
+  href: string
+  labels: { en: string; bg: string }
+  /** The section's own sub-menu. Empty for Home. */
+  pages: NavItem[]
+}
+
+export const ADMIN_HOME = '/admin'
+
+export const ADMIN_SECTIONS: AdminSection[] = [
+  { key: 'home', href: ADMIN_HOME, labels: { en: 'Home', bg: 'Начало' }, pages: [] },
+  {
+    key: 'events', href: '/admin/calendar', labels: { en: 'Events', bg: 'Събития' },
+    pages: [
+      { href: '/admin/calendar', labels: { en: 'Calendar',         bg: 'Календар'           } },
+      { href: '/admin/tickets',  labels: { en: 'Tickets',          bg: 'Билети'             } },
+      { href: '/admin/door',     labels: { en: 'Door',             bg: 'Вход'               } },
+      { href: '/admin/bp',       labels: { en: 'Business Preview', bg: 'Бизнес презентация' } },
+      { href: '/admin/stats',    labels: { en: 'Statistics',       bg: 'Статистика'         } },
+    ],
+  },
+  {
+    key: 'trips', href: '/admin/trips', labels: { en: 'Trips', bg: 'Пътувания' },
+    pages: [{ href: '/admin/trips', labels: { en: 'Trips', bg: 'Пътувания' } }],
+  },
+  {
+    key: 'people', href: '/admin/members', labels: { en: 'People', bg: 'Хора' },
+    pages: [
+      { href: '/admin/members',      labels: { en: 'Members',  bg: 'Членове' } },
+      { href: '/admin/approval-hub', labels: { en: 'Requests', bg: 'Заявки'  } },
+    ],
+  },
+  {
+    key: 'money', href: '/admin/payments', labels: { en: 'Money', bg: 'Финанси' },
+    pages: [
+      { href: '/admin/payments', labels: { en: 'Payments', bg: 'Плащания' } },
+      { href: '/admin/items',    labels: { en: 'Fees',     bg: 'Такси'    } },
+    ],
+  },
+  {
+    key: 'website', href: '/admin/content', labels: { en: 'Website', bg: 'Сайт' },
+    pages: [{ href: '/admin/content', labels: { en: 'Website', bg: 'Сайт' } }],
+  },
 ]
+
+export const ADMIN_SETTINGS: NavItem = { href: '/admin/settings', labels: { en: 'Settings', bg: 'Настройки' } }
+
+/** Every admin page the menu reaches, Home first: what the 390px e2e sweep walks. */
+export const ADMIN_NAV: NavItem[] = [
+  { href: ADMIN_HOME, labels: ADMIN_SECTIONS[0].labels },
+  ...ADMIN_SECTIONS.flatMap(s => s.pages),
+  ADMIN_SETTINGS,
+]
+
+/** True when `pathname` is `href` or a page below it (`/admin/trips/123`). */
+export function isUnder(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`)
+}
+
+/** The section a page belongs to; null for Settings and anything unknown. */
+export function adminSectionFor(pathname: string): AdminSection | null {
+  if (pathname === ADMIN_HOME) return ADMIN_SECTIONS[0]
+  return ADMIN_SECTIONS.find(s => s.pages.some(p => isUnder(pathname, p.href))) ?? null
+}
