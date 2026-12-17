@@ -1170,3 +1170,25 @@ Twenty emails were written one at a time. Each template carries its own colours,
 - **The facts decide the wording, not the template.** A ticket email shows the code and button only when the event can be joined online, the QR code only when it has a room, "non-refundable" only when somebody paid, and "valid through" only when the ticket outlives the event. `lib/server/email-event.ts` is the one place that turns an event row into what an email says about it; it never passes on a meeting link, also not one typed into the location.
 - The language is kept per email address in `email_languages` (2612-DEV-1062), because guests, buyers and members are all reached by address. It is written by the person's own request (registering, buying, using the site signed in), never by an admin. English that nobody chose, which every new browser starts with, only fills a gap and never replaces a stored language. No row means Bulgarian. `lib/server/email-language.ts` is the only reader and writer.
 - **An edge function sends no designed email.** Deno cannot import the portal's templates, and a second copy would drift, so reminders moved to the portal job `event-reminders` (ADR-018, 2612-DEV-1064). Document expiry still goes out from `deliver-email-notifications` with its own HTML and moves the same way with the membership emails.
+
+---
+
+## ADR-026 — The Admin Menu: Sections, Sub-menus and a To-do Home
+
+**Date:** 2026-12-18
+**Status:** Accepted; the menu and Home are built (2612-DEV-1074); the event page with tabs follows in its own issue
+
+### Context
+The admin menu was twelve items in one row. It mixed actions with things ("Approval Hub" next to "Members"), some names said little ("Items", "Business Preview" with no hint it is the Monday event), half the Bulgarian labels were English, and `/admin` opened the approvals page. One Tuesday's work was spread over Calendar, the event page, Tickets, Door and Statistics. Three layouts were compared: a grouped side menu, a few sections whose things open with tabs (the pattern of event tools such as Eventbrite and Luma), and a menu made of to-do lists. The second was chosen, with the to-do list as its Home.
+
+### Decision
+1. **Sections are nouns**: what a page is about. Home, Events, Trips, People, Money, Website; Settings and the way back to the portal sit apart. Verbs ("approve", "check") are not menu items: they are lines on Home.
+2. **Every page belongs to one section** (`ADMIN_SECTIONS` in `lib/nav.ts`). A section with more than one page shows its pages as a sub-menu under the bar. The sub-menu is links, not tabs: tabs stay for views inside a page.
+3. **Home (`/admin`) is the to-do list**: the next event with its places taken and the door list, then one line per kind of waiting work, each linking to the page where it is done. `lib/server/admin-todo.ts` counts; the pages stay the source of the detail. Home's count is the badge on Home in the menu.
+4. **On a phone the sections are a bar at the bottom**: Home, Events, Trips, People, and More for the rest. On a computer they are the top bar.
+5. **Addresses do not change.** Only where a page sits in the menu and what it is called.
+
+### Consequences
+- A new admin page is added to one section in `lib/nav.ts`; `ADMIN_NAV` (every page, Home first) is derived from it and is what the 390px e2e sweep walks.
+- A new kind of waiting work is added to `TODO_HREF` in `lib/server/admin-todo.ts`, so it shows on Home instead of growing the menu.
+- The event page gets tabs (Overview, People, Tickets, Door, Reminders, Statistics, Edit) in a follow-up, so one event's work sits in one place; until then Tickets, Door and Statistics stay pages under Events.

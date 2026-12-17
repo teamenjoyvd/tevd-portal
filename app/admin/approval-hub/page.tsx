@@ -58,10 +58,10 @@ function ApprovalHubInner() {
   return (
     <div>
       <h1 className="font-display text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
-        Approval Hub
+        Requests
       </h1>
       <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>
-        Review and action pending requests from members.
+        Requests from members waiting for a decision.
       </p>
 
       <AdminTabs

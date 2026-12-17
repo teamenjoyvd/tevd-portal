@@ -38,21 +38,21 @@ export default async function ItemsListPage() {
       {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <h1 className="font-display text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>
-          Items
+          Fees
         </h1>
         <Link
           href="/admin/items/new"
           className="px-4 py-2 rounded-xl text-sm font-semibold text-on-accent hover:opacity-90 transition-opacity"
           style={{ backgroundColor: 'var(--brand-crimson)' }}
         >
-          New Item
+          New fee
         </Link>
       </div>
 
       {/* ── Desktop table ── */}
       <div className="hidden md:block">
         {items.length === 0 ? (
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No items yet.</p>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No fees yet.</p>
         ) : (
           <div
             className="rounded-2xl border overflow-hidden"
@@ -109,7 +109,7 @@ export default async function ItemsListPage() {
       {/* ── Mobile card stack ── */}
       <div className="md:hidden space-y-3">
         {items.length === 0 ? (
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No items yet.</p>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No fees yet.</p>
         ) : (
           items.map(item => {
             const trip = resolveTrip(item.trips)
