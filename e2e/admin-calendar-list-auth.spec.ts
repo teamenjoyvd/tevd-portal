@@ -48,7 +48,8 @@ test('the event page shows its tabs, and Edit comes back to it', async ({ page }
 
   await page.getByRole('link', { name: 'Edit event' }).click()
   const form = page.getByRole('dialog')
-  await expect(form.locator('input').first()).toHaveValue(event.title, { timeout: 15_000 })
+  // The title box by its placeholder: a ticketed event shows its price box first.
+  await expect(form.getByPlaceholder('Title', { exact: true })).toHaveValue(event.title, { timeout: 15_000 })
   await page.keyboard.press('Escape')
   await page.waitForURL(`**/admin/calendar/${event.id}`)
   await expect(page.getByRole('heading', { name: event.title })).toBeVisible({ timeout: 15_000 })
