@@ -42,7 +42,7 @@ export async function TicketRegister({ supabase, flow, lang, share }: Props) {
   const [held, member] = blocked === null ? await Promise.all([heldAdmissions(supabase, event.id), loadMember(supabase)]) : [[], null]
 
   return (
-    <BuyShell brand={t('event.join.brandName', lang)} title={event.title} subtitle={formatDateTime(event.start_time)}>
+    <BuyShell lang={lang} title={event.title} subtitle={formatDateTime(event.start_time)}>
       {blocked !== null ? (
         <p className="text-sm" style={{ color: 'var(--text-primary)' }}>{t(blocked, lang)}</p>
       ) : (

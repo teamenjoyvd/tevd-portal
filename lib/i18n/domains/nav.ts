@@ -1,5 +1,6 @@
 export const nav = {
   'nav.home':                { en: 'Home',                            bg: 'Начало'             },
+  'nav.backToSite':          { en: 'Back to the website',             bg: 'Към сайта'          },
   'nav.about':               { en: 'About',                           bg: 'За нас'             },
   'nav.calendar':            { en: 'Calendar',                        bg: 'Календар'           },
   'nav.trips':               { en: 'Trips',                           bg: 'Пътувания'          },

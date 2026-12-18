@@ -32,13 +32,12 @@ export default async function BpPage({ searchParams }: Props) {
   const beacon = code === null ? null : <ShareVisitBeacon bp={code} />
   const supabase = createServiceClient()
   const lang = await getLangFromCookies()
-  const brand = t('event.join.brandName', lang)
   const session = await resolveBpSession(supabase, bpSeriesKey(series))
   const flow = session === null ? null : await getTicketFlow(supabase, session.id)
 
   if (session === null || flow === null || flow.kind !== 'free') {
     return (
-      <BuyShell brand={brand} title={t('tickets.bp.title', lang)}>
+      <BuyShell lang={lang} title={t('tickets.bp.title', lang)}>
         {beacon}
         <BpJourney eventId={null} code={code} />
         <p data-testid="bp-none" className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('tickets.bp.none', lang)}</p>
@@ -49,7 +48,7 @@ export default async function BpPage({ searchParams }: Props) {
   const fill = bpFill(await bpTaken(supabase, session.id), session.online_capacity)
   const [held, member] = await Promise.all([heldAdmissions(supabase, session.id), loadMember(supabase)])
   return (
-    <BuyShell brand={brand} title={session.title} subtitle={formatDateTime(session.start_time)}>
+    <BuyShell lang={lang} title={session.title} subtitle={formatDateTime(session.start_time)}>
       {beacon}
       <BpJourney eventId={session.id} code={code} />
       <BpFillBadge fill={fill} lang={lang} />

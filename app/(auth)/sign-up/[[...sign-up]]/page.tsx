@@ -1,5 +1,7 @@
 import { SignUp } from '@clerk/nextjs'
-import Image from 'next/image'
+import { BackToSite, BrandLink } from '@/components/layout/BrandLink'
+import { t } from '@/lib/i18n'
+import { getLangFromCookies } from '@/lib/utils/lang-cookie'
 
 const clerkAppearance = {
   elements: {
@@ -18,22 +20,20 @@ const clerkAppearance = {
   },
 }
 
-export default function SignUpPage() {
+export default async function SignUpPage() {
+  const lang = await getLangFromCookies()
   return (
     <div
       className="min-h-screen flex flex-col items-center justify-center px-4 py-12"
       style={{ backgroundColor: 'var(--brand-parchment)' }}
     >
-      <div className="mb-8 flex flex-col items-center gap-3">
-        <Image src="/logo.png" alt="teamenjoyVD" width={52} height={52} className="rounded-full" />
-        <span
-          className="font-display text-xl font-bold tracking-tight"
-          style={{ color: 'var(--brand-forest)' }}
-        >
-          TEAMENJOY<span style={{ color: 'var(--brand-crimson)' }}>VD</span>
-        </span>
+      <div className="mb-8">
+        <BrandLink label={t('nav.backToSite', lang)} size="lg" />
       </div>
       <SignUp appearance={clerkAppearance} />
+      <div className="mt-6">
+        <BackToSite label={t('nav.backToSite', lang)} />
+      </div>
     </div>
   )
 }

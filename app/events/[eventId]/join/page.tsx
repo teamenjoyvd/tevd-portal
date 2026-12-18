@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getTicketFlow } from '@/lib/server/tickets/flow'
 import { TicketJoin } from './components/TicketJoin'
 import { t } from '@/lib/i18n'
+import { BackToSite, BrandLink } from '@/components/layout/BrandLink'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
 
 type Props = {
@@ -22,9 +23,9 @@ function InvalidState({ eventId, lang }: { eventId: string; lang: 'en' | 'bg' })
       style={{ backgroundColor: 'var(--bg-global)' }}
     >
       <div className="w-full md:max-w-sm md:text-center">
-        <p className="text-xs font-bold tracking-widest uppercase mb-8 md:mb-6" style={{ color: 'var(--status-alert-fg)' }}>
-          {t('event.join.brandName', lang)}
-        </p>
+        <div className="mb-8 md:mb-6">
+          <BrandLink label={t('nav.backToSite', lang)} />
+        </div>
         <div
           className="rounded-2xl border px-5 py-8 md:px-8 md:py-10 text-center"
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-default)' }}
@@ -40,6 +41,9 @@ function InvalidState({ eventId, lang }: { eventId: string; lang: 'en' | 'bg' })
           >
             {t('event.join.registerAgain', lang)}
           </Link>
+        </div>
+        <div className="mt-6 text-center">
+          <BackToSite label={t('nav.backToSite', lang)} />
         </div>
       </div>
     </div>

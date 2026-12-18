@@ -41,7 +41,6 @@ export const events = {
   'event.roles.label.products': { en: 'Products', bg: 'Продукти'  },
 
   // join page
-  'event.join.brandName':          { en: 'TeamEnjoyVD',                                              bg: 'TeamEnjoyVD'                                                    },
   'event.join.linkExpired':        { en: 'This link has expired.',                                   bg: 'Тази връзка е изтекла.'                                         },
   'event.join.linkInvalid':        { en: 'This link is invalid.',                                    bg: 'Тази връзка е невалидна.'                                       },
   'event.join.linkRevoked':        { en: 'This link is no longer active.',                           bg: 'Тази връзка вече не е активна.'                                 },
