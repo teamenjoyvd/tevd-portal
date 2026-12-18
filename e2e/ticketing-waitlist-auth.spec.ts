@@ -42,6 +42,7 @@ test('a guest asks for a place on a full event and the admin lets them in', asyn
   expect((await run.state()).registrants.filter((r) => r.session === event.session)).toEqual([])
 
   await signInAndGoto(page, ADMIN_EMAIL, `/admin/calendar/${event.id}`)
+  await page.getByRole('tab', { name: 'People' }).click() // 2612-DEV-1076
   await page.getByRole('button', { name: 'Wanda Waiting' }).first().click()
   const sheet = page.getByRole('dialog')
   await sheet.getByRole('button', { name: 'Let in' }).click()

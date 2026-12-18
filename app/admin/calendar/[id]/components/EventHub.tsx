@@ -1,11 +1,13 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/apiClient'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import type { TranslationKey } from '@/lib/i18n'
-import { formatDateTime } from '@/lib/format'
+import { formatCurrency, formatDateTime } from '@/lib/format'
+import { sofiaDateKey } from '@/lib/calendar-dates'
+import type { EventStat } from '@/lib/stats'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { StagePill } from '@/components/journey/StagePill'
 import { JourneyFunnel } from '@/components/journey/JourneyFunnel'
@@ -27,32 +29,14 @@ function matches(r: EventRegistration, f: Filter, q: string): boolean {
 
 const live = (r: EventRegistration) => r.exit !== 'cancelled' && r.exit !== 'revoked'
 
-type Props = {
-  eventId: string
-  onlineCapacity: number | null
-  inPersonCapacity: number | null
-  /** Unique visitors over the event's invite links; null when it has none. */
-  linkVisitors: number | null
-  /** A Zoom session has an unmatched-participants sheet to export. */
-  zoomLinked: boolean
-}
-
-/**
- * The admin event hub roster (ADR-022, 2611-DEV-902). Reads the same
- * event_journey rows as the calendar popup, so the two never disagree.
- */
-export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisitors, zoomLinked }: Props) {
-  const { t } = useLanguage()
+/** The event's people, shared by Overview and People: one request (ADR-022). */
+function useHub(eventId: string) {
   const queryKey = ['event-registrations', eventId] as const
-  const [filter, setFilter] = useState<Filter>('all')
-  const [q, setQ] = useState('')
-  const [openId, setOpenId] = useState<string | null>(null)
-  const { data, isLoading, isError } = useQuery<{ registrations: EventRegistration[] }>({
+  const query = useQuery<{ registrations: EventRegistration[] }>({
     queryKey,
     queryFn: () => apiClient(`/api/events/${eventId}/registrations`),
   })
-  const rows = useMemo(() => data?.registrations ?? [], [data])
-
+  const rows = useMemo(() => query.data?.registrations ?? [], [query.data])
   const counts = useMemo(() => {
     const active = rows.filter(live)
     return {
@@ -63,6 +47,39 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisito
       all: rows.length,
     }
   }, [rows])
+  return { queryKey, rows, counts, isLoading: query.isLoading, isError: query.isError }
+}
+
+function HubState({ isLoading, isError }: { isLoading: boolean; isError: boolean }) {
+  const { t } = useLanguage()
+  if (isLoading) {
+    return <div className="h-40 rounded-container animate-pulse" style={{ backgroundColor: 'var(--skeleton-base)' }} />
+  }
+  if (isError) {
+    return <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{t('cal.reg.error')}</p>
+  }
+  return null
+}
+
+type OverviewProps = {
+  eventId: string
+  startTime: string
+  onlineCapacity: number | null
+  inPersonCapacity: number | null
+  /** Unique visitors over the event's invite links; null when it has none. */
+  linkVisitors: number | null
+  /** Actions for this event (cancel its tickets, open the door), drawn under the numbers. */
+  actions?: ReactNode
+}
+
+/**
+ * The event page's Overview tab (2612-DEV-1076): places taken, the event's
+ * numbers from the statistics, and the invite funnel. Reads the same
+ * event_journey rows as People and the calendar popup, so they never disagree.
+ */
+export function EventOverview({ eventId, startTime, onlineCapacity, inPersonCapacity, linkVisitors, actions }: OverviewProps) {
+  const { t } = useLanguage()
+  const { rows, counts, isLoading, isError } = useHub(eventId)
 
   // The invite funnel: only people who came through a link, led by the links' visitors.
   const linkBars = useMemo(
@@ -70,19 +87,10 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisito
     [rows, linkVisitors],
   )
 
-  const needle = q.trim().toLowerCase()
-  const shown = rows.filter((r) => matches(r, filter, needle))
-  const open = rows.find((r) => `${r.source}-${r.id}` === openId) ?? null
-
-  if (isLoading) {
-    return <div className="h-40 rounded-container animate-pulse" style={{ backgroundColor: 'var(--skeleton-base)' }} />
-  }
-  if (isError) {
-    return <p className="text-sm" style={{ color: 'var(--status-alert-fg)' }}>{t('cal.reg.error')}</p>
-  }
+  if (isLoading || isError) return <HubState isLoading={isLoading} isError={isError} />
 
   return (
-    <section className="space-y-4" aria-label={t('cal.tab.registrations')}>
+    <section className="space-y-4" aria-label={t('admin.event.tab.overview')}>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         <Stat label={t('cal.reg.filter.online')} value={counts.online} of={onlineCapacity} />
         <Stat label={t('cal.reg.filter.in_person')} value={counts.in_person} of={inPersonCapacity} />
@@ -90,6 +98,63 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisito
         <Stat label={t('cal.reg.filter.attention')} value={counts.attention} alert={counts.attention > 0} />
       </div>
 
+      <EventNumbers eventId={eventId} startTime={startTime} />
+
+      {linkBars && (
+        <div className="rounded-container border p-3 space-y-2" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }} data-testid="hub-funnel">
+          <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{t('cal.reg.funnel.title')}</p>
+          <JourneyFunnel bars={linkBars} bordered={false} />
+        </div>
+      )}
+
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </section>
+  )
+}
+
+/**
+ * The event's row of the statistics (2612-DEV-940), asked for its own day so
+ * the totals match the Statistics page exactly.
+ */
+function EventNumbers({ eventId, startTime }: { eventId: string; startTime: string }) {
+  const { t } = useLanguage()
+  const day = sofiaDateKey(startTime)
+  const { data } = useQuery<{ events: EventStat[] }>({
+    queryKey: ['admin-stats', day, day],
+    queryFn: () => apiClient(`/api/admin/stats?from=${day}&to=${day}`),
+  })
+  const row = data?.events.find((e) => e.event_id === eventId)
+  if (!row) return null
+  const finished = row.no_show !== null
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-2" data-testid="hub-numbers">
+      <Stat label={t('admin.stats.col.registered')} value={row.registered} />
+      <Stat label={t('admin.stats.col.participated')} value={row.participated} />
+      {finished && <Stat label={t('admin.stats.col.noShow')} value={row.no_show ?? 0} />}
+      <Text label={t('admin.stats.col.revenue')} value={formatCurrency(row.revenue_cents / 100)} />
+    </div>
+  )
+}
+
+/**
+ * The event page's People tab (2612-DEV-1076): exports, search, filters and
+ * the list, each person opening their journey with any ticket actions.
+ */
+export function EventPeople({ eventId, zoomLinked, children }: { eventId: string; zoomLinked: boolean; children?: ReactNode }) {
+  const { t } = useLanguage()
+  const { queryKey, rows, counts, isLoading, isError } = useHub(eventId)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [q, setQ] = useState('')
+  const [openId, setOpenId] = useState<string | null>(null)
+
+  const needle = q.trim().toLowerCase()
+  const shown = rows.filter((r) => matches(r, filter, needle))
+  const open = rows.find((r) => `${r.source}-${r.id}` === openId) ?? null
+
+  if (isLoading || isError) return <HubState isLoading={isLoading} isError={isError} />
+
+  return (
+    <section className="space-y-4" aria-label={t('cal.tab.registrations')}>
       <div className="flex flex-wrap items-center gap-1.5" data-testid="hub-export">
         <span className="text-xs font-semibold mr-1" style={{ color: 'var(--text-secondary)' }}>{t('admin.hub.export.title')}</span>
         {(['people', 'sharers', ...(zoomLinked ? ['unmatched'] : [])] as const).map((sheet) => (
@@ -104,13 +169,6 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisito
           </a>
         ))}
       </div>
-
-      {linkBars && (
-        <div className="rounded-container border p-3 space-y-2" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card)' }} data-testid="hub-funnel">
-          <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{t('cal.reg.funnel.title')}</p>
-          <JourneyFunnel bars={linkBars} bordered={false} />
-        </div>
-      )}
 
       <div className="flex flex-col md:flex-row md:items-center gap-2">
         <input
@@ -216,7 +274,17 @@ export function EventHub({ eventId, onlineCapacity, inPersonCapacity, linkVisito
           {open !== null && <PersonJourney r={open} queryKey={queryKey} />}
         </SheetContent>
       </Sheet>
+      {children}
     </section>
+  )
+}
+
+function Text({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-container border p-3" style={{ borderColor: 'var(--border-default)', backgroundColor: 'var(--bg-card-raised)' }}>
+      <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>{label}</p>
+      <p className="text-xl font-semibold" style={{ color: 'var(--text-primary)' }}>{value}</p>
+    </div>
   )
 }
 

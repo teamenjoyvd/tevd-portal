@@ -218,6 +218,26 @@ function AdmissionCard({ admission: a, showEvent = false, started }: { admission
   )
 }
 
+/**
+ * Cancel every ticket for one event, after showing how many it touches.
+ * Also on the admin event page's Overview (2612-DEV-1076).
+ */
+export function CancelSessionTickets({ eventId, invalidate }: { eventId: string; invalidate?: readonly unknown[] }) {
+  const { t } = useLanguage()
+  const preview = useQuery<{ passes: number; admissions: number }>({
+    queryKey: [TICKETS_KEY, 'cancel-preview', eventId],
+    queryFn: () => apiClient(`/api/admin/tickets/sessions/${eventId}/cancel`),
+  })
+  return (
+    <TicketAction disabled={preview.data === undefined} invalidate={invalidate} spec={{
+      path: `sessions/${eventId}/cancel`, label: 'admin.tickets.cancelSession',
+      confirm: t('admin.tickets.cancelSession.confirm')
+        .replace('{{a}}', String(preview.data?.admissions ?? ''))
+        .replace('{{p}}', String(preview.data?.passes ?? '')),
+    }} />
+  )
+}
+
 export function SessionsTab() {
   const { t } = useLanguage()
   const [id, setId] = useState('')
@@ -232,11 +252,6 @@ export function SessionsTab() {
     enabled: id !== '',
   })
   const session = sessions.data?.find((s) => s.id === id)
-  const preview = useQuery<{ passes: number; admissions: number }>({
-    queryKey: [TICKETS_KEY, 'cancel-preview', id],
-    queryFn: () => apiClient(`/api/admin/tickets/sessions/${id}/cancel`),
-    enabled: session !== undefined && !session.cancelled,
-  })
   const of = (n: number, cap: number | null) => (cap === null ? String(n) : `${n} / ${cap}`)
 
   return (
@@ -258,14 +273,7 @@ export function SessionsTab() {
           <Link href={`/admin/calendar/${session.id}`} className="text-sm font-semibold" style={{ color: 'var(--link)' }}>
             {t('admin.hub.open')} →
           </Link>
-          {!session.cancelled && (
-            <TicketAction disabled={preview.data === undefined} spec={{
-              path: `sessions/${session.id}/cancel`, label: 'admin.tickets.cancelSession',
-              confirm: t('admin.tickets.cancelSession.confirm')
-                .replace('{{a}}', String(preview.data?.admissions ?? ''))
-                .replace('{{p}}', String(preview.data?.passes ?? '')),
-            }} />
-          )}
+          {!session.cancelled && <CancelSessionTickets eventId={session.id} />}
         </>
       )}
       {id !== '' && (

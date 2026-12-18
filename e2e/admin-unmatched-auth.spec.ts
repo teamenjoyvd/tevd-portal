@@ -74,6 +74,7 @@ test.describe('unmatched Zoom participants @auth', () => {
   test('the hub lists them and each is attached, counted or ignored once', async ({ page }) => {
     test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
     await signInAndGoto(page, ADMIN_EMAIL, `/admin/calendar/${eventId}`)
+    await page.getByRole('tab', { name: 'People' }).click() // 2612-DEV-1076: unmatched participants sit under People
     await expect(page.getByRole('heading', { name: 'In Zoom, not matched' })).toBeVisible({ timeout: 15_000 })
     const row = (name: string) => page.getByTestId('unmatched-row').filter({ hasText: name })
 

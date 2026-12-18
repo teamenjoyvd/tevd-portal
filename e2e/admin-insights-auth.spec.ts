@@ -87,12 +87,15 @@ test.describe('admin insights @auth', () => {
     await expect(funnel.getByTestId('funnel-registered')).toContainText('67%')
     await expect(funnel.getByTestId('funnel-participated')).toContainText('1')
     await expect(funnel.getByTestId('funnel-participated')).toContainText('100%')
+    // 2612-DEV-1076: Overview carries the event's row of the statistics too.
+    await expect(page.getByTestId('hub-numbers')).toContainText('Registered')
     await noOverflow(page)
   })
 
   test('the hub exports people and invite links as CSV', async ({ page }) => {
     test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
     await signInAndGoto(page, ADMIN_EMAIL, `/admin/calendar/${eventId}`)
+    await page.getByRole('tab', { name: 'People' }).click() // 2612-DEV-1076: the list and exports are on People
     const exportRow = page.getByTestId('hub-export')
     await expect(exportRow).toBeVisible({ timeout: 15_000 })
     await expect(exportRow.getByRole('link')).toHaveCount(2) // no Zoom: no unmatched sheet
