@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 // Served from node_modules, not downloaded from Google at build time (2611-DEV-841).
 import "@fontsource-variable/sora/wght.css";
+import Link from "next/link";
 
 // The family next/font used to expose as --font-sora; the page reads it by that name.
 const SORA_VARS = { "--font-sora": "'Sora Variable', sans-serif" } as CSSProperties;
@@ -529,14 +530,13 @@ export default function ERC2026() {
       </div>
 
       <div style={{ padding: "32px 20px 48px", textAlign: "center" }}>
-        <a
-          href="https://www.teamenjoyvd.com"
-          target="_blank"
-          rel="noopener noreferrer"
+        <Link
+          href="/"
+          data-testid="back-to-site"
           style={{ fontFamily: "var(--font-body)", fontSize: "12px", color: "var(--text-tertiary)", textDecoration: "none" }}
         >
           teamenjoyvd.com
-        </a>
+        </Link>
       </div>
     </div>
   );

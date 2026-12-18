@@ -54,7 +54,7 @@ export async function TicketJoin({ supabase, flow, admissionId, lang, share, swi
   const next = blocked !== null && flow.kind === 'code' && event.seriesKey !== null ? await nextSession(supabase, event.seriesKey) : null
 
   return (
-    <BuyShell brand={t('event.join.brandName', lang)} title={event.title} subtitle={formatDateTime(event.start_time)}>
+    <BuyShell lang={lang} title={event.title} subtitle={formatDateTime(event.start_time)}>
       {blocked !== null ? (
         <div className="space-y-4">
           <p className="text-sm" style={text}>{blocked}</p>

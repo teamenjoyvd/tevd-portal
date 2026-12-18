@@ -45,12 +45,11 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
   const { eventId } = await params
   const { session_id } = await searchParams
   const [lang, result] = await Promise.all([getLangFromCookies(), load(session_id)])
-  const brand = t('event.join.brandName', lang)
 
   if (result.status !== 'fulfilled') {
     const pending = result.status === 'error' || result.status === 'mismatch'
     return (
-      <BuyShell brand={brand} title={t(pending ? 'tickets.return.pendingTitle' : 'tickets.return.unpaidTitle', lang)}>
+      <BuyShell lang={lang} title={t(pending ? 'tickets.return.pendingTitle' : 'tickets.return.unpaidTitle', lang)}>
         <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
           {t(pending ? 'tickets.return.pending' : 'tickets.return.unpaid', lang)}
         </p>
@@ -77,7 +76,7 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
   const qr = await QRCode.toDataURL(pass.qr_token, { width: 480, margin: 2 })
 
   return (
-    <BuyShell brand={brand} title={t('tickets.return.title', lang)}>
+    <BuyShell lang={lang} title={t('tickets.return.title', lang)}>
       <div className="space-y-4">
         {pass.status === 'void' && (
           <p className="text-sm" role="alert" style={{ color: 'var(--status-alert-fg)' }}>{t('tickets.return.void', lang)}</p>

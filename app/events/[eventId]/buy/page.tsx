@@ -46,7 +46,7 @@ export default async function BuyPage({ params, searchParams }: Props) {
   const next = soldOut && event.series_key !== null ? await followingSession(supabase, event.series_key, event.start_time) : null
 
   return (
-    <BuyShell brand={t('event.join.brandName', lang)} title={event.title} subtitle={formatDateTime(event.start_time)}>
+    <BuyShell lang={lang} title={event.title} subtitle={formatDateTime(event.start_time)}>
       {blocked !== null || publishableKey === null ? (
         <div className="space-y-4">
           <p className="text-sm" data-testid="buy-blocked" style={{ color: 'var(--text-secondary)' }}>{t(blocked ?? 'tickets.buy.closed', lang)}</p>

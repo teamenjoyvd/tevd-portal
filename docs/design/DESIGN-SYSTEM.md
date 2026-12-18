@@ -371,6 +371,12 @@ settings. Applied via `@media (prefers-reduced-motion: reduce)` guard in
   **zero** `dark:` classes in `app/` and `components/` — all five that existed
   were colour, and colour is now a token. The variant stays registered for the
   non-colour cases above.
+- **No page is a dead end.** Pages outside `app/(dashboard)` get no site
+  header: the ticket pages (`BuyShell`), `/bp`, sign-in and sign-up, the
+  `app/not-found.tsx` and `app/error.tsx` screens. Each shows `BrandLink` (the
+  logo, linking to `/`), and a page a visitor can finish on also ends with
+  `BackToSite`. Both live in `components/layout/BrandLink.tsx`; a new bare page
+  uses them and is added to `e2e/no-dead-ends.spec.ts`. *(2612-DEV-1080)*
 - **Brand colours are fills, not text.** `--brand-crimson` measures 2.86:1 and
   `--brand-teal` 2.89:1 as text on the dark card. For coloured *text* use
   `--status-alert-fg`, `--status-info-fg` or `--link`. The wordmark is the one

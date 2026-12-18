@@ -37,6 +37,11 @@ test('both ways in with places: the single asks how, the pack says it keeps no p
   await expect(page.getByRole('group', { name: 'How will you join?' })).toHaveCount(0)
   await expect(page.getByText(/A pack keeps no place/)).toBeVisible()
   await fits(page)
+
+  // 2612-DEV-1080: the page has no site header, but the logo and the foot link both lead home.
+  await expect(page.getByTestId('brand-home')).toHaveAttribute('href', '/')
+  await expect(page.getByTestId('back-to-site')).toHaveText('← Back to the website')
+  await expect(page.getByTestId('back-to-site')).toHaveAttribute('href', '/')
 })
 
 test('a full room leaves only online, and says so', async ({ page }) => {
