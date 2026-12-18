@@ -114,10 +114,13 @@ function passMessage(lang: Lang, pass: TicketPass, order: Order | null, session:
   }
   const several = pass.entries_total > 1
   // A ticket for several events may meet one in a room later: it keeps both ways in.
-  const modes: AttendMode[] = session === null || several ? ['online', 'in_person'] : session.modes
+  // 2612-DEV-1078: a single bought with a held place says only how it was bought.
+  const held = pass.hold_mode === 'online' || pass.hold_mode === 'in_person' ? pass.hold_mode : null
+  const modes: AttendMode[] = held !== null ? [held]
+    : session === null || several ? ['online', 'in_person'] : session.modes
   const ticket: Ticket = {
     event: session === null ? null : {
-      ...eventCard(lang, session.event, session.modes),
+      ...eventCard(lang, session.event, held !== null ? [held] : session.modes),
       ...(several ? { place: places.next(inLang(lang)) } : {}),
     },
     online: modes.includes('online'),

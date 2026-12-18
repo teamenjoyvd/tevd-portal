@@ -1,16 +1,18 @@
 import type { createServiceClient } from '@/lib/supabase/service'
 import type { Database } from '@/types/supabase'
+import { attendModes, type AttendMode } from './flow'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 export type TicketProductRow = Database['public']['Tables']['ticket_products']['Row']
 
-const EVENT_COLUMNS = 'id, title, start_time, end_time, source, series_key, in_person_capacity, tickets_cancelled_at, cancelled_at' as const
+const EVENT_COLUMNS = 'id, title, start_time, end_time, source, series_key, in_person_capacity, tickets_cancelled_at, cancelled_at, zoom_event_ref, meeting_url, location' as const
 /** Sales end 30 minutes after the official end. */
 export const SALES_GRACE_MS = 30 * 60_000
 
 export type SaleEvent = Pick<
   Database['public']['Tables']['calendar_events']['Row'],
-  'id' | 'title' | 'start_time' | 'end_time' | 'source' | 'series_key' | 'in_person_capacity' | 'tickets_cancelled_at' | 'cancelled_at'
+  | 'id' | 'title' | 'start_time' | 'end_time' | 'source' | 'series_key' | 'in_person_capacity' | 'tickets_cancelled_at' | 'cancelled_at'
+  | 'zoom_event_ref' | 'meeting_url' | 'location'
 >
 export type Sale = { event: SaleEvent; products: TicketProductRow[]; salesOpen: boolean; onlineOver: boolean }
 
@@ -52,14 +54,23 @@ export function isDoorOpen(event: SaleEvent, now = Date.now()): boolean {
   return sofiaDay.format(now) === sofiaDay.format(new Date(event.start_time))
 }
 
-export async function isRoomFull(supabase: ServiceClient, event: SaleEvent): Promise<boolean> {
-  if (event.in_person_capacity === null) return false
-  const { count, error } = await supabase
-    .from('ticket_admissions')
-    .select('id', { count: 'exact', head: true })
-    .eq('event_id', event.id)
-    .eq('mode', 'in_person')
-    .in('status', ['pending_zoom', 'active'])
+/** 2612-DEV-1078: places left per mode, held places included. null: no limit. */
+export type PlacesLeft = Record<AttendMode, number | null>
+
+export async function placesLeft(supabase: ServiceClient, eventId: string): Promise<PlacesLeft> {
+  const { data, error } = await supabase.rpc('event_places_left', { p_event_id: eventId })
   if (error) throw error
-  return (count ?? 0) >= event.in_person_capacity
+  const left = (data ?? {}) as { online?: number | null; in_person?: number | null }
+  return { online: left.online ?? null, in_person: left.in_person ?? null }
+}
+
+/**
+ * 2612-DEV-1078: what a single ticket can be bought for. A single is for this
+ * evening, online or in the room: a mode the event offers, with a place left,
+ * and online only until the event ends. The database checks again when paying starts.
+ */
+export function singleModes(sale: Pick<Sale, 'event' | 'onlineOver'>, left: PlacesLeft): { open: AttendMode[]; full: AttendMode[] } {
+  const offered = attendModes(sale.event).filter((m) => m !== 'online' || !sale.onlineOver)
+  const isFull = (m: AttendMode) => left[m] !== null && left[m] <= 0
+  return { open: offered.filter((m) => !isFull(m)), full: offered.filter(isFull) }
 }

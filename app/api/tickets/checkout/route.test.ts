@@ -5,7 +5,9 @@ const mockUser = vi.fn()
 const mockCreate = vi.fn()
 const mockSlot = vi.fn()
 let event: Record<string, unknown>
-let admitted = 0
+// 2612-DEV-1078: places left per mode, and whether the database refuses the hold.
+let left: { online: number | null; in_person: number | null }
+let dbFull: boolean
 let inserted: Record<string, unknown>[]
 // The share link the token resolves to, or null when revoked / unknown.
 let shareLink: { id: string } | null
@@ -29,6 +31,13 @@ vi.mock('@/lib/server/stripe/client', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === 'event_places_left') return { data: left, error: null }
+      if (name !== 'create_ticket_order') throw new Error(name)
+      if (dbFull) return { data: null, error: { code: 'TK008' } }
+      inserted.push(Object.fromEntries(Object.entries(args).map(([k, v]) => [k.replace(/^p_/, ''), v])))
+      return { data: 'order1', error: null }
+    },
     from: (table: string) => {
       const q: Record<string, unknown> = {}
       Object.assign(q, {
@@ -38,10 +47,8 @@ vi.mock('@/lib/supabase/service', () => ({
           error: null,
         }),
         maybeSingle: async () => ({ data: table === 'calendar_events' ? event : table === 'event_share_links' ? shareLink : { id: 'profile1' }, error: null }),
-        insert: (r: Record<string, unknown>) => (inserted.push(r), q),
-        single: async () => ({ data: { id: 'order1' }, error: null }),
         update: (r: Record<string, unknown>) => (updates.push(r), q),
-        then: (resolve: (v: unknown) => void) => resolve({ count: admitted, error: null }),
+        then: (resolve: (v: unknown) => void) => resolve({ error: null }),
       })
       return q
     },
@@ -49,14 +56,15 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 
 const { POST } = await import('./route')
-const body = { event_id: EVENT, product_id: PRODUCT, name: 'Ann Lee', email: 'ann@example.com' }
+const body = { event_id: EVENT, product_id: PRODUCT, name: 'Ann Lee', email: 'ann@example.com', mode: 'online' }
 const post = (b: unknown) =>
   POST(new Request('http://x', { method: 'POST', body: JSON.stringify(b), headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8' } }))
 const minutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString()
 
 beforeEach(() => {
-  event = { id: EVENT, title: 'Tuesday', start_time: minutes(0), end_time: minutes(90), source: 'zoom', series_key: 'tuesday', in_person_capacity: 10, tickets_cancelled_at: null, cancelled_at: null }
-  admitted = 0
+  event = { id: EVENT, title: 'Tuesday', start_time: minutes(0), end_time: minutes(90), source: 'zoom', series_key: 'tuesday', in_person_capacity: 10, tickets_cancelled_at: null, cancelled_at: null, zoom_event_ref: null, meeting_url: null, location: null }
+  left = { online: 100, in_person: 10 }
+  dbFull = false
   inserted = []
   shareLink = null
   updates = []
@@ -131,24 +139,73 @@ describe('POST /api/tickets/checkout', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
+  // 2612-DEV-1078: in the room; online is over at the end.
   it('still sells 29 minutes after the end', async () => {
     event.end_time = minutes(-29)
-    expect((await post(body)).status).toBe(200)
+    expect((await post({ ...body, mode: 'in_person' })).status).toBe(200)
   })
 
   it('door: refuses a full room and another day, before payment', async () => {
-    admitted = 10
+    dbFull = true
     expect(await (await post({ ...body, door: true })).json()).toMatchObject({ code: 'full' })
-    admitted = 0
+    dbFull = false
     event.start_time = minutes(3 * 24 * 60)
     event.end_time = minutes(3 * 24 * 60 + 90)
     expect(await (await post({ ...body, door: true })).json()).toMatchObject({ code: 'door_closed' })
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
-  it('stores the door event', async () => {
-    await post({ ...body, door: true })
-    expect(inserted[0]).toMatchObject({ door_event_id: EVENT })
+  it('stores the door event, holding a room place while paying', async () => {
+    await post({ ...body, door: true, mode: undefined })
+    expect(inserted[0]).toMatchObject({ door_event_id: EVENT, hold_event_id: EVENT, hold_mode: 'in_person' })
+  })
+
+  // 2612-DEV-1078: a single is for this evening, and its place is held from the start of payment.
+  describe('held places', () => {
+    it('holds the place the buyer chose for a single', async () => {
+      await post({ ...body, mode: 'in_person' })
+      expect(inserted[0]).toMatchObject({ hold_event_id: EVENT, hold_mode: 'in_person' })
+    })
+
+    it('holds nothing for a pack', async () => {
+      productKind = 'pack'
+      expect((await post({ ...body, mode: undefined })).status).toBe(200)
+      expect(inserted[0]).toMatchObject({ hold_event_id: null, hold_mode: null })
+    })
+
+    it('needs a mode the event offers for a single', async () => {
+      expect((await post({ ...body, mode: undefined })).status).toBe(400)
+      event.in_person_capacity = null
+      expect((await post({ ...body, mode: 'in_person' })).status).toBe(400)
+      expect(inserted).toHaveLength(0)
+    })
+
+    it('sells no online single once the event has ended, still the room', async () => {
+      event.end_time = minutes(-5)
+      expect((await post(body)).status).toBe(400)
+      expect((await post({ ...body, mode: 'in_person' })).status).toBe(200)
+    })
+
+    it('refuses a full mode before making an order', async () => {
+      left = { online: 0, in_person: 3 }
+      expect(await (await post(body)).json()).toMatchObject({ code: 'full' })
+      expect((await post({ ...body, mode: 'in_person' })).status).toBe(200)
+      expect(inserted).toHaveLength(1)
+    })
+
+    it('says full when the database refuses the hold, and never opens a payment', async () => {
+      dbFull = true
+      const res = await post(body)
+      expect(res.status).toBe(409)
+      expect(await res.json()).toMatchObject({ code: 'full' })
+      expect(mockCreate).not.toHaveBeenCalled()
+    })
+
+    it('gives the place back when the payment cannot start', async () => {
+      mockCreate.mockRejectedValue(new Error('stripe down'))
+      expect((await post(body)).status).toBe(500)
+      expect(updates).toEqual([{ status: 'expired' }])
+    })
   })
 
   it('is rate limited and validates input', async () => {

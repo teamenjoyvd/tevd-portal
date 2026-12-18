@@ -5,7 +5,8 @@ import { consumeCheckoutSlot } from '@/lib/rate-limit'
 import { rememberEmailLanguage, siteLanguage } from '@/lib/server/email-language'
 import { getStripe, isStripeConfigured } from '@/lib/server/stripe/client'
 import { verifiedEmails } from '@/lib/server/tickets/passes'
-import { getSale, isDoorOpen, isRoomFull } from '@/lib/server/tickets/sales'
+import { getSale, isDoorOpen, placesLeft, singleModes } from '@/lib/server/tickets/sales'
+import type { AttendMode } from '@/lib/server/tickets/flow'
 import { resolveShareLink } from '@/lib/server/tickets/share'
 import { getBaseUrl } from '@/lib/utils/base-url'
 import { MAX_TICKET_QUANTITY } from '@/lib/events/ticket-quantity'
@@ -19,6 +20,8 @@ const bodySchema = z
     product_id: z.uuid(),
     ...person,
     door: z.boolean().default(false),
+    // 2612-DEV-1078: a single ticket is for this evening, online or in the room; its place is held.
+    mode: z.enum(['online', 'in_person']).nullish(),
     lang: z.enum(['en', 'bg']).default('bg'),
     quantity: z.number().int().min(1).max(MAX_TICKET_QUANTITY).default(1),
     // Tickets 2..quantity; ticket 1 is the buyer's. A null ticket is unnamed:
@@ -72,32 +75,48 @@ export async function POST(req: Request) {
     if (product === undefined) return fail(404, 'not_found')
     // A pack is one person's entries; a door purchase admits the buyer tonight.
     if (input.quantity > 1 && (product.kind !== 'single' || input.door)) return fail(400, 'invalid_input')
+    // 2612-DEV-1078: the place a purchase holds while paying. A door purchase
+    // holds a room place; a single holds the place chosen; a pack holds none.
+    let hold: AttendMode | null = null
     if (input.door) {
       if (!isDoorOpen(sale.event)) return fail(409, 'door_closed')
-      if (await isRoomFull(supabase, sale.event)) return fail(409, 'full')
+      hold = 'in_person'
+    } else if (product.kind === 'single') {
+      const { open, full } = singleModes(sale, await placesLeft(supabase, sale.event.id))
+      if (input.mode == null) return fail(400, 'invalid_input')
+      if (full.includes(input.mode)) return fail(409, 'full')
+      if (!open.includes(input.mode)) return fail(400, 'invalid_input')
+      hold = input.mode
     }
 
     await rememberEmailLanguage(supabase, input.email, await siteLanguage())
     const baseUrl = await getBaseUrl()
-    const { data: order, error } = await supabase
-      .from('ticket_orders')
-      .insert({
-        buyer_name: input.name,
-        buyer_email: input.email,
-        buyer_profile_id: await buyerProfileId(supabase, input.email),
-        share_link_id: await resolveShareLink(supabase, sale.event.id, input.share),
-        product_id: product.id,
-        door_event_id: input.door ? sale.event.id : null,
-        // No discount: the same price for every ticket.
-        quantity: input.quantity,
-        attendees: input.quantity > 1 ? input.attendees : null,
-        total_cents: product.price_cents * input.quantity,
-      })
-      .select('id')
-      .single()
+    // The place check and the hold happen together in the database (TK008 when full).
+    const { data: orderId, error } = await supabase.rpc('create_ticket_order', {
+      p_buyer_name: input.name,
+      p_buyer_email: input.email,
+      p_buyer_profile_id: await buyerProfileId(supabase, input.email),
+      p_share_link_id: await resolveShareLink(supabase, sale.event.id, input.share),
+      p_product_id: product.id,
+      p_door_event_id: input.door ? sale.event.id : null,
+      // No discount: the same price for every ticket.
+      p_quantity: input.quantity,
+      p_attendees: input.quantity > 1 ? input.attendees : null,
+      p_total_cents: product.price_cents * input.quantity,
+      p_hold_event_id: hold === null ? null : sale.event.id,
+      p_hold_mode: hold,
+    })
+    if (error?.code === 'TK008') return fail(409, 'full')
     if (error) throw error
+    const order = { id: orderId }
 
     const metadata = { order_id: order.id, event_id: sale.event.id }
+    // 2612-DEV-1078: nobody can pay a session that was never made, so its place goes back.
+    const release = async (err: unknown): Promise<never> => {
+      const { error: releaseError } = await supabase.from('ticket_orders').update({ status: 'expired' }).eq('id', order.id).eq('status', 'pending')
+      if (releaseError) console.error('[POST /api/tickets/checkout] release', releaseError.code)
+      throw err
+    }
     const session = await getStripe().checkout.sessions.create(
       {
         mode: 'payment',
@@ -125,7 +144,7 @@ export async function POST(req: Request) {
         expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
       },
       { idempotencyKey: order.id },
-    )
+    ).catch(release)
 
     // Until this is stored nobody can pay: the client secret has not left the server.
     const { error: storeError } = await supabase

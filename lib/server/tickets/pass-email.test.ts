@@ -70,6 +70,17 @@ describe('the ticket email', () => {
     expect(m.qr).toBe(true)
     expect(m.html).toContain('ABCD2345')
   })
+  // 2612-DEV-1078: a single bought with a held place says only how it was bought.
+  it('a single held for the room: the QR code and no join button, on an event with both', async () => {
+    const m = await sent(pass({ hold_event_id: 'e1', hold_mode: 'in_person' }))
+    expect(m.html).not.toMatch(/\/join|онлайн/i)
+    expect(m.qr).toBe(true)
+  })
+  it('a single held online: no QR code, on an event with both', async () => {
+    const m = await sent(pass({ hold_event_id: 'e1', hold_mode: 'online' }))
+    expect(m.html).toContain('href="https://portal.example/events/e1/join"')
+    expect(m.html).not.toMatch(/QR|на входа/)
+  })
   it('several events: says how many and until when, and keeps both ways in', async () => {
     h.tables.ticket_products = [{ id: 'p1', kind: 'pack', event_id: null, series_key: 'tue' }]
     h.tables.calendar_events = [event({ ...online, series_key: 'tue', start_time: '2026-12-22T17:30:00Z' })]
