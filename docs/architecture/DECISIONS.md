@@ -932,6 +932,15 @@ The code is the ticket: whoever enters it may untick the holder and join under t
 - **Changing who a ticket is for** needs no transfer flow: forward the email, or an admin corrects the pass's name and email (`passes/[id]/name`, `passes/[id]/email`). Admissions already made keep their names.
 - **Lost tickets.** "Resend my tickets" covers up to `MAX_TICKET_QUANTITY` passes of one address, still within the per-address cap of 10 emails a day.
 
+### Amendment 2026-12-18 (#1078): a single holds its place; nothing is sold past the places
+Before this, a paid ticket held nothing: places were counted only when a ticket was used, so an evening could sell more tickets than it had places and refuse them at the door or the code (`TK008`).
+- **A single is for one evening, online or in the room.** The buyer picks the way in on the buy page, which offers only a way with a place left; when every way is full the page says sold out and links the series' next evening. A held single is refused on any other evening (`TK004`).
+- **The hold.** `create_ticket_order` checks the places and inserts the order in one call, under the event row lock (and, in person, the `'event-capacity:'` advisory lock) that `ticket_admit` takes. The order holds `quantity` places until `hold_until` (35 minutes: Stripe closes the payment at 31). Paid, each single's pass carries `hold_event_id`/`hold_mode` until it has any admission for that evening; a void pass holds nothing. A session that could not be created gives the place back at once.
+- **A pack holds nothing.** Each entry takes a place when it is used: online with the code on the day, or at the door while the room has space. Booking a room place ahead with a pack entry is not built.
+- **A door purchase** holds a room place while paying, then is admitted as before.
+- **One count.** `places_taken(event, mode, except_pass)` is admissions (not roles) plus unpaid orders within their window plus unused held passes. `ticket_admit` passes the ticket being used, so its own hold is not counted against it; `in_person_seats_taken` and `switch_admission_mode` count holds too. The buy page reads `event_places_left`.
+- **Known gap.** A payment completed after its order expired still fulfils, and its pass then holds a place that may already be taken; it is admitted past the limit only if the door or an admin lets it in.
+
 ---
 
 ## ADR-020 — A Linked Webinar Is Priced at €5 on Link

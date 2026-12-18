@@ -20,6 +20,22 @@ export async function nextSession(supabase: ServiceClient, seriesKey: string, be
   return data === null || (before !== undefined && Date.parse(data.start_time) >= Date.parse(before)) ? null : data
 }
 
+/** 2612-DEV-1078: the series' first session starting after `after`, skipping cancelled ones. */
+export async function followingSession(supabase: ServiceClient, seriesKey: string, after: string): Promise<Session | null> {
+  const { data, error } = await supabase
+    .from('calendar_events')
+    .select('id, start_time')
+    .eq('series_key', seriesKey)
+    .is('cancelled_at', null)
+    .is('tickets_cancelled_at', null)
+    .gt('start_time', after)
+    .order('start_time')
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
 /**
  * 2612-DEV-1055: the session whose join page a ticket's email links to. The one
  * it was bought for while that is still ahead, else the next one it covers.

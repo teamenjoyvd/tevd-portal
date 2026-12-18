@@ -66,10 +66,12 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
   const { pass } = result
   const supabase = createServiceClient()
   const sale = result.eventId === null ? null : await getSale(supabase, result.eventId)
-  const canJoin = sale !== null && !result.doorAdmitted && pass.status === 'active'
+  // 2612-DEV-1078: a single bought for the room has its place kept; it is used at the door, not online.
+  const room = pass.hold_mode === 'in_person' && !result.doorAdmitted && pass.status === 'active'
+  const canJoin = sale !== null && !room && !result.doorAdmitted && pass.status === 'active'
     && sale.event.tickets_cancelled_at === null && !sale.event.cancelled_at && !sale.onlineOver && isDoorOpen(sale.event)
   // Another day: say so, instead of showing a code with nothing to do with it.
-  const joinLater = sale !== null && !result.doorAdmitted && pass.status === 'active'
+  const joinLater = sale !== null && !room && !result.doorAdmitted && pass.status === 'active'
     && sale.event.tickets_cancelled_at === null && !sale.event.cancelled_at && !sale.onlineOver && !isDoorOpen(sale.event)
   const held = canJoin && (await holdsPlaceOf(supabase, sale.event.id, pass.id))
   const qr = await QRCode.toDataURL(pass.qr_token, { width: 480, margin: 2 })
@@ -86,6 +88,11 @@ export default async function BuyReturnPage({ params, searchParams }: Props) {
         )}
         {canJoin && (
           <JoinWithTicket eventId={sale.event.id} lang={lang} code={pass.unlock_code} held={held} />
+        )}
+        {room && sale !== null && (
+          <p className="text-sm" data-testid="return-room" style={{ color: 'var(--text-primary)' }}>
+            {t('tickets.return.roomHeld', lang).replace('{{when}}', formatDateTime(sale.event.start_time))}
+          </p>
         )}
         {joinLater && (
           <p className="text-sm" style={{ color: 'var(--text-primary)' }}>

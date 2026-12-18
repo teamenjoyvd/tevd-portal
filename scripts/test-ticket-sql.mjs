@@ -102,6 +102,11 @@ const switchMode = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests
 const switchPassed = (switchMode.err.match(/NOTICE: {2}ok /g) ?? []).length
 check(`switch mode SQL (${switchPassed} checks)`, switchMode.code === 0 && switchPassed > 0, switchMode.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
 
+// 2612-DEV-1078: a single holds its place from payment until used; a pack holds none.
+const holds = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/holds.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
+const holdsPassed = (holds.err.match(/NOTICE: {2}ok /g) ?? []).length
+check(`held places SQL (${holdsPassed} checks)`, holds.code === 0 && holdsPassed > 0, holds.err.split('\n').filter((l) => !l.includes('NOTICE')).join('\n'))
+
 // 2612-DEV-964: tree_nodes and downline-profile policies without recursion.
 const tree = await psql(`BEGIN;\n${readFileSync(new URL('../supabase/tests/tree-nodes.sql', import.meta.url), 'utf8')}\nROLLBACK;`)
 const treePassed = (tree.err.match(/NOTICE: {2}ok /g) ?? []).length

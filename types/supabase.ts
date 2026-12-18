@@ -2426,6 +2426,9 @@ export type Database = {
           currency: string
           door_event_id: string | null
           fulfilled_at: string | null
+          hold_event_id: string | null
+          hold_mode: string | null
+          hold_until: string | null
           id: string
           product_id: string
           quantity: number
@@ -2445,6 +2448,9 @@ export type Database = {
           currency?: string
           door_event_id?: string | null
           fulfilled_at?: string | null
+          hold_event_id?: string | null
+          hold_mode?: string | null
+          hold_until?: string | null
           id?: string
           product_id: string
           quantity?: number
@@ -2464,6 +2470,9 @@ export type Database = {
           currency?: string
           door_event_id?: string | null
           fulfilled_at?: string | null
+          hold_event_id?: string | null
+          hold_mode?: string | null
+          hold_until?: string | null
           id?: string
           product_id?: string
           quantity?: number
@@ -2497,6 +2506,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "ticket_orders_hold_event_id_fkey"
+            columns: ["hold_event_id"]
+            isOneToOne: false
+            referencedRelation: "calendar_events"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "ticket_orders_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
@@ -2523,6 +2539,8 @@ export type Database = {
           holder_email: string
           holder_name: string
           holder_profile_id: string | null
+          hold_event_id: string | null
+          hold_mode: string | null
           id: string
           order_id: string | null
           order_seq: number
@@ -2542,6 +2560,8 @@ export type Database = {
           holder_email: string
           holder_name: string
           holder_profile_id?: string | null
+          hold_event_id?: string | null
+          hold_mode?: string | null
           id?: string
           order_id?: string | null
           order_seq?: number
@@ -2561,6 +2581,8 @@ export type Database = {
           holder_email?: string
           holder_name?: string
           holder_profile_id?: string | null
+          hold_event_id?: string | null
+          hold_mode?: string | null
           id?: string
           order_id?: string | null
           order_seq?: number
@@ -2590,6 +2612,13 @@ export type Database = {
             columns: ["order_id"]
             isOneToOne: false
             referencedRelation: "ticket_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ticket_passes_hold_event_id_fkey"
+            columns: ["hold_event_id"]
+            isOneToOne: false
+            referencedRelation: "calendar_events"
             referencedColumns: ["id"]
           },
           {
@@ -3384,6 +3413,27 @@ export type Database = {
         Args: { p_event_id: string; p_exclude_registration: string | null }
         Returns: number
       }
+      places_taken: {
+        Args: { p_event_id: string; p_except_pass: string | null; p_mode: string }
+        Returns: number
+      }
+      event_places_left: { Args: { p_event_id: string }; Returns: Json }
+      create_ticket_order: {
+        Args: {
+          p_attendees: Json | null
+          p_buyer_email: string
+          p_buyer_name: string
+          p_buyer_profile_id: string | null
+          p_door_event_id: string | null
+          p_hold_event_id: string | null
+          p_hold_mode: string | null
+          p_product_id: string
+          p_quantity: number
+          p_share_link_id: string | null
+          p_total_cents: number
+        }
+        Returns: string
+      }
       fn_schedule_admission_reminders_record: {
         Args: { p_admission_id: string; p_event_title: string; p_start_time: string }
         Returns: undefined
@@ -3576,6 +3626,8 @@ export type Database = {
           holder_email: string
           holder_name: string
           holder_profile_id: string | null
+          hold_event_id: string | null
+          hold_mode: string | null
           id: string
           order_id: string | null
           order_seq: number
