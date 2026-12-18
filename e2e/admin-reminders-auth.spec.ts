@@ -60,6 +60,7 @@ test.describe('admin reminder lists @auth', () => {
   test('the event hub names the person a reminder goes to', async ({ page }) => {
     test.skip(sb === null, 'no SUPABASE_SERVICE_ROLE_KEY')
     await signInAndGoto(page, ADMIN_EMAIL, `/admin/calendar/${eventId}`)
+    await page.getByRole('tab', { name: 'Reminders' }).click() // 2612-DEV-1076
     await expect(page.getByText(NAME).filter({ visible: true }).first()).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText(EMAIL).filter({ visible: true }).first()).toBeVisible()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)

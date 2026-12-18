@@ -87,7 +87,8 @@ export function ScannerClient({ events }: { events: DoorEvent[] }) {
   )
 }
 
-function Door({ event }: { event: DoorEvent }) {
+/** One event's door: also the Door tab of the admin event page (2612-DEV-1076). */
+export function Door({ event }: { event: DoorEvent }) {
   const { t } = useLanguage()
   const qc = useQueryClient()
   const [panel, setPanel] = useState<Panel>('scan')

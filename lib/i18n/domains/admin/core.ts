@@ -6,6 +6,13 @@ export const adminCore = {
   'admin.nav.pages': { en: 'Pages in this section', bg: 'Страници в раздела' },
   'admin.nav.waiting': { en: '{{count}} waiting', bg: '{{count}} чакат' },
 
+  // -- Event page (2612-DEV-1076) --
+  'admin.event.tab.overview': { en: 'Overview', bg: 'Обобщение' },
+  'admin.event.tab.people': { en: 'People', bg: 'Хора' },
+  'admin.event.tab.door': { en: 'Door', bg: 'Вход' },
+  'admin.event.tab.reminders': { en: 'Reminders', bg: 'Напомняния' },
+  'admin.event.edit': { en: 'Edit event', bg: 'Редактирай събитието' },
+
   // -- Home (2612-DEV-1074) --
   'admin.home.title': { en: 'Home', bg: 'Начало' },
   'admin.home.next': { en: 'Next event', bg: 'Следващо събитие' },

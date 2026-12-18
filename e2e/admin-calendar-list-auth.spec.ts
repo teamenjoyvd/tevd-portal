@@ -29,3 +29,28 @@ test('a Zoom event shows its source and price, and its row opens the event hub',
   await page.waitForURL(`**/admin/calendar/${event.id}`)
   await expect(page.getByRole('heading', { name: event.title })).toBeVisible({ timeout: 15_000 })
 })
+
+/** 2612-DEV-1076 (ADR-026): one event's work on one page, in tabs, at 390px. */
+test('the event page shows its tabs, and Edit comes back to it', async ({ page }) => {
+  const start = Date.now() + 3 * 86_400_000
+  const event = await run.event({ start_time: new Date(start).toISOString(), end_time: new Date(start + 3_600_000).toISOString() })
+  await run.product(event.id, 'single')
+
+  await signInAndGoto(page, ADMIN_EMAIL, `/admin/calendar/${event.id}`)
+  // Not today, so no Door tab.
+  await expect(page.getByRole('tab')).toHaveText(['Overview', 'People', 'Reminders'], { timeout: 15_000 })
+  await expect(page.getByRole('button', { name: 'Cancel session' })).toBeVisible()
+  for (const name of ['People', 'Reminders', 'Overview']) {
+    await page.getByRole('tab', { name }).click()
+    await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `no overflow on ${name}`).toBeLessThanOrEqual(390)
+  }
+
+  await page.getByRole('link', { name: 'Edit event' }).click()
+  const form = page.getByRole('dialog')
+  // The title box by its placeholder: a ticketed event shows its price box first.
+  await expect(form.getByPlaceholder('Title', { exact: true })).toHaveValue(event.title, { timeout: 15_000 })
+  await page.keyboard.press('Escape')
+  await page.waitForURL(`**/admin/calendar/${event.id}`)
+  await expect(page.getByRole('heading', { name: event.title })).toBeVisible({ timeout: 15_000 })
+})

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { apiClient } from '@/lib/apiClient'
 import { formatCurrency, formatDateTime, toSofiaLocalInput } from '@/lib/format'
 import { Drawer } from '@/components/ui/drawer'
@@ -44,6 +45,27 @@ function guestsToNotify(ev: AdminCalendarEvent, f: EventFormState): number {
 type TimeScope = 'upcoming' | 'past' | 'all'
 type CategoryFilter = 'All' | 'N21' | 'Personal'
 
+/** The edit form filled from an event. */
+function formFor(ev: AdminCalendarEvent): EventFormState {
+  return {
+    title: ev.title,
+    description: ev.description ?? '',
+    start_time: toSofiaLocalInput(ev.start_time),
+    end_time:   toSofiaLocalInput(ev.end_time),
+    week_number: ev.week_number,
+    category: ev.category,
+    event_type: ev.event_type,
+    access_roles: Array.isArray(ev.access_roles) ? ev.access_roles : [...ALL_ROLES],
+    meeting_url: ev.meeting_url ?? '',
+    location: ev.location ?? '',
+    allow_guest_registration: ev.allow_guest_registration,
+    in_person_capacity: ev.in_person_capacity,
+    available_roles: Array.isArray(ev.available_roles)
+      ? ev.available_roles
+      : [...DEFAULT_AVAILABLE_ROLES],
+  }
+}
+
 export default function AdminCalendarClient() {
   const { t } = useLanguage()
   const { syncMutation, createMutation, updateMutation, deleteMutation, restoreMutation } = useAdminCalendarMutations()
@@ -75,7 +97,12 @@ export default function AdminCalendarClient() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('All')
-  const [timeScope, setTimeScope] = useState<TimeScope>('upcoming')
+  // 2612-DEV-1076: the event page's Edit lands here with ?edit=<id>; the
+  // event may be past, so look across all of them until it is found.
+  const router = useRouter()
+  const editParam = useSearchParams().get('edit')
+  const [returnTo, setReturnTo] = useState<string | null>(null)
+  const [timeScope, setTimeScope] = useState<TimeScope>(editParam ? 'all' : 'upcoming')
   const [monthFilter, setMonthFilter] = useState<string>('')
 
   const handleSearchChange = useCallback((value: string) => {
@@ -164,27 +191,34 @@ export default function AdminCalendarClient() {
   }
 
   function openEdit(ev: AdminCalendarEvent) {
-    setForm({
-      title: ev.title,
-      description: ev.description ?? '',
-      start_time: toSofiaLocalInput(ev.start_time),
-      end_time:   toSofiaLocalInput(ev.end_time),
-      week_number: ev.week_number,
-      category: ev.category,
-      event_type: ev.event_type,
-      access_roles: Array.isArray(ev.access_roles) ? ev.access_roles : [...ALL_ROLES],
-      meeting_url: ev.meeting_url ?? '',
-      location: ev.location ?? '',
-      allow_guest_registration: ev.allow_guest_registration,
-      in_person_capacity: ev.in_person_capacity,
-      available_roles: Array.isArray(ev.available_roles)
-        ? ev.available_roles
-        : [...DEFAULT_AVAILABLE_ROLES],
-    })
+    setForm(formFor(ev))
     setFormError(null)
     setEditing(ev)
     setDrawerOpen(true)
   }
+
+  // Open the form once the list has the event (set during render, not in an
+  // effect), then drop ?edit so a reload doesn't reopen it.
+  const [handledEdit, setHandledEdit] = useState<string | null>(null)
+  if (editParam && !isLoading && handledEdit !== editParam) {
+    setHandledEdit(editParam)
+    const ev = events.find((e) => e.id === editParam)
+    if (ev) {
+      setReturnTo(ev.id)
+      setForm(formFor(ev))
+      setFormError(null)
+      setEditing(ev)
+      setDrawerOpen(true)
+    }
+  }
+  useEffect(() => {
+    if (handledEdit !== null) router.replace('/admin/calendar', { scroll: false })
+  }, [handledEdit, router])
+
+  // Saved or closed: back to the event page it came from.
+  useEffect(() => {
+    if (returnTo !== null && !drawerOpen) router.push(`/admin/calendar/${returnTo}`)
+  }, [returnTo, drawerOpen, router])
 
   function handleClose() {
     setDrawerOpen(false)

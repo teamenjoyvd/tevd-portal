@@ -1176,7 +1176,7 @@ Twenty emails were written one at a time. Each template carries its own colours,
 ## ADR-026 — The Admin Menu: Sections, Sub-menus and a To-do Home
 
 **Date:** 2026-12-18
-**Status:** Accepted; the menu and Home are built (2612-DEV-1074); the event page with tabs follows in its own issue
+**Status:** Accepted; the menu and Home are built (2612-DEV-1074), and the event page has its tabs (2612-DEV-1076)
 
 ### Context
 The admin menu was twelve items in one row. It mixed actions with things ("Approval Hub" next to "Members"), some names said little ("Items", "Business Preview" with no hint it is the Monday event), half the Bulgarian labels were English, and `/admin` opened the approvals page. One Tuesday's work was spread over Calendar, the event page, Tickets, Door and Statistics. Three layouts were compared: a grouped side menu, a few sections whose things open with tabs (the pattern of event tools such as Eventbrite and Luma), and a menu made of to-do lists. The second was chosen, with the to-do list as its Home.
@@ -1191,4 +1191,5 @@ The admin menu was twelve items in one row. It mixed actions with things ("Appro
 ### Consequences
 - A new admin page is added to one section in `lib/nav.ts`; `ADMIN_NAV` (every page, Home first) is derived from it and is what the 390px e2e sweep walks.
 - A new kind of waiting work is added to `TODO_HREF` in `lib/server/admin-todo.ts`, so it shows on Home instead of growing the menu.
-- The event page gets tabs (Overview, People, Tickets, Door, Reminders, Statistics, Edit) in a follow-up, so one event's work sits in one place; until then Tickets, Door and Statistics stay pages under Events.
+- **The event page has tabs** (2612-DEV-1076): Overview (places, the event's row of the statistics, the invite funnel, cancelling its tickets), People (the list, each person's journey and ticket actions, exports, unmatched Zoom participants), Door (on the day the door has it), Reminders. `?tab=` opens one. Tickets get no tab: each ticket is a person in People. Edit opens the calendar's form for the event (`/admin/calendar?edit=<id>`) and returns to the event page.
+- The Tickets, Door and Statistics pages stay under Events for what spans events: passes and orders for a whole series, choosing among today's doors, and totals over weeks.
