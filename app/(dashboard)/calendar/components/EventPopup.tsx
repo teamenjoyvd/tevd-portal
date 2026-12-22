@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useLanguage } from '@/lib/hooks/useLanguage'
 import { apiClient, ApiError } from '@/lib/apiClient'
 import { isRoleWindowClosed } from '@/lib/events/role-cutoff'
+import { isShareable } from '@/lib/events/shareable'
 import QRCode from 'qrcode'
 import { toast } from 'sonner'
 import EventPopupShell, { type EventHeader } from './popup/EventPopupShell'
@@ -54,6 +55,9 @@ export default function EventPopup({
   // 2608-DEV-749, was 15). Admins always see the full UI. The window itself
   // lives in lib/events/role-cutoff.ts, shared with the route that enforces it.
   const isClosed = isCancelled || (!isAdmin && !!event && isRoleWindowClosed(event.start_time))
+
+  const canShare = !!event &&
+    isShareable({ allow_guest_registration: event.allow_guest_registration, ticketKind: event.ticket?.kind ?? null })
 
   const isEventEnded = !!event && openedAt >= new Date(event.end_time).getTime()
 
@@ -146,7 +150,7 @@ export default function EventPopup({
   })
 
   async function handleShare() {
-    if (!event?.allow_guest_registration || shareLoading) return
+    if (!event || !canShare || shareLoading) return
     setShareLoading(true)
     try {
       const canNative = typeof navigator.share === 'function'
@@ -173,7 +177,7 @@ export default function EventPopup({
   }
 
   async function handleQrShare() {
-    if (!event?.allow_guest_registration || qrLoading) return
+    if (!canShare || qrLoading) return
     setQrLoading(true)
     try {
       const { token } = await apiClient<{ token: string }>('/api/profile/event-shares', {
@@ -213,6 +217,7 @@ export default function EventPopup({
       isLoading={isLoading}
       onClose={onClose}
       isGuest={isGuest}
+      canShare={canShare}
       showMeta={showMeta}
       shareLoading={shareLoading}
       shareCopied={shareCopied}
