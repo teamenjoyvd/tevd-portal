@@ -8,6 +8,8 @@ import { randomBytes } from 'crypto'
 import { z } from 'zod'
 import { NextRequest } from 'next/server'
 import { getLangFromCookies } from '@/lib/utils/lang-cookie'
+import { isShareable } from '@/lib/events/shareable'
+import { getTicketFlow } from '@/lib/server/tickets/flow'
 
 // ── POST ─────────────────────────────────────────────────────────────────
 
@@ -37,14 +39,18 @@ export async function POST(req: NextRequest): Promise<Response> {
   // tevd_lang cookie at write time and store it on the share link row.
   const lang = await getLangFromCookies()
 
-  // Verify event exists and has guest registration enabled
+  // Verify the event exists and is open to people without an account
   const { data: event } = await supabase
     .from('calendar_events')
     .select('id, allow_guest_registration, cancelled_at')
     .eq('id', event_id)
     .single()
 
-  if (!event?.allow_guest_registration) {
+  // The flag alone settles most events; only a flag-off one needs its products.
+  const ticketKind = event && !event.allow_guest_registration
+    ? (await getTicketFlow(supabase, event_id))?.kind ?? null
+    : null
+  if (!event || !isShareable({ allow_guest_registration: event.allow_guest_registration, ticketKind })) {
     return Response.json({ error: 'Event does not allow guest registration' }, { status: 400 })
   }
   // 2611-DEV-824: nothing to invite anyone to (#821).

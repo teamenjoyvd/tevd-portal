@@ -61,6 +61,8 @@ type Props = {
   isLoading: boolean
   onClose: () => void
   isGuest: boolean
+  /** isShareable (2612-DEV-1082): guest registration is on, or registering is free. */
+  canShare: boolean
   showMeta: boolean
   shareLoading: boolean
   shareCopied: boolean
@@ -80,7 +82,7 @@ type Props = {
 }
 
 export default function EventPopupShell({
-  event, preview, isLoading, onClose, isGuest, showMeta,
+  event, preview, isLoading, onClose, isGuest, canShare, showMeta,
   shareLoading, shareCopied, qrLoading, qrDataUrl, onQrDismiss, onShare, onQrShare, downloadQr,
   isAdmin, isEventEnded, attendPending, onAttend, onCancelAttend,
   t, children,
@@ -95,7 +97,7 @@ export default function EventPopupShell({
   const cancelled = Boolean(header?.cancelled_at)
   // 2612-DEV-926: share stays on ticketed events too; attending is the ticket line there.
   const showActions =
-    event !== undefined && event.allow_guest_registration === true && isGuest === false && !cancelled
+    event !== undefined && canShare && isGuest === false && !cancelled
 
   return (
     <>

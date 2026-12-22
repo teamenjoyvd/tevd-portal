@@ -251,3 +251,103 @@ test.describe('member register form at 390px @auth', () => {
     expect(overflow).toBeLessThanOrEqual(0)
   })
 })
+
+// -- 2612-DEV-1082: Zoom meetings, imported with guest registration off ---------
+
+test.describe('sharing a Zoom meeting from the calendar popup @auth', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  const zoomIds: string[] = []
+
+  /** As the Zoom import writes it: the flag off, the price on its product. */
+  async function seedZoomMeeting(kind: 'free_registration' | 'single'): Promise<string> {
+    const now = Date.now()
+    const { data, error } = await sb!
+      .from('calendar_events')
+      .insert({
+        title: `E2E Zoom ${kind} ${TEST_RUN_ID}`,
+        start_time: new Date(now + 3600_000).toISOString(),
+        end_time: new Date(now + 7200_000).toISOString(),
+        week_number: 1,
+        source: 'zoom',
+        event_type: 'online',
+        allow_guest_registration: false,
+        meeting_url: MEETING_URL,
+      })
+      .select('id')
+      .single()
+    if (error) throw new Error(`Failed to seed a Zoom meeting: ${error.message}`)
+    zoomIds.push(data.id)
+    const { error: productError } = await sb!
+      .from('ticket_products')
+      .insert({ event_id: data.id, kind, price_cents: kind === 'single' ? 500 : 0, entries: 1 })
+    if (productError) throw new Error(`Failed to seed its product: ${productError.message}`)
+    return data.id
+  }
+
+  /** The address opens the agenda at the event; a tap on it opens the popup. */
+  async function openZoomPopup(page: Page, id: string, kind: string): Promise<Locator> {
+    await page.goto(`/calendar?event=${id}`)
+    const card = visible(page, page.getByRole('button', { name: `E2E Zoom ${kind} ${TEST_RUN_ID}` })).first()
+    await expect(card).toBeVisible({ timeout: 15_000 })
+    const dialog = page.getByRole('dialog')
+    // The first tap can land before hydration.
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await card.click()
+      await expect(dialog).toBeVisible({ timeout: 2_000 })
+    }).toPass({ timeout: 15_000 })
+    return dialog
+  }
+
+  test.afterAll(async () => {
+    if (!sb || zoomIds.length === 0) return
+    await clearEventTickets(sb, zoomIds)
+    await sb.from('event_share_links').delete().in('event_id', zoomIds)
+    await sb.from('calendar_events').delete().in('id', zoomIds)
+  })
+
+  test('a free one has Share and QR, and a guest on the link is credited to the member', async ({ page, browser }) => {
+    skipIfUnseeded()
+    const id = await seedZoomMeeting('free_registration')
+
+    await signInAsMember(page)
+    const dialog = await openZoomPopup(page, id, 'free_registration')
+    await expect(dialog.getByRole('button', { name: /share event/i })).toBeVisible({ timeout: 15_000 })
+    // QR, not Share: the native share sheet cannot be driven from a test.
+    await dialog.getByRole('button', { name: /qr code/i }).click()
+    await expect(page.getByText('Scan to register')).toBeVisible({ timeout: 15_000 })
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+
+    const { data: link, error } = await sb!
+      .from('event_share_links').select('id, token').eq('event_id', id).eq('profile_id', memberProfileId!).single()
+    if (error) throw new Error(`No share link was made: ${error.message}`)
+
+    const guestContext = await browser.newContext()
+    try {
+      const guest = await guestContext.newPage()
+      await guest.goto(`/events/${id}/register?share=${link.token}`)
+      await guest.fill('#ticket-name', 'E2E New Person')
+      await guest.fill('#ticket-email', `e2e-zoom-share-${TEST_RUN_ID}@example.com`)
+      await submit(guest).click()
+      await expect(guest.getByText('You are registered.')).toBeVisible({ timeout: 15_000 })
+    } finally {
+      await guestContext.close()
+    }
+    const { data: places } = await sb!.from('ticket_admissions').select('share_link_id').eq('event_id', id)
+    expect(places).toEqual([{ share_link_id: link.id }])
+  })
+
+  test('a paid one offers no share, and the route refuses it', async ({ page }) => {
+    skipIfUnseeded()
+    const id = await seedZoomMeeting('single')
+
+    await signInAsMember(page)
+    const dialog = await openZoomPopup(page, id, 'single')
+    // The ticket line is there, so the event has loaded.
+    await expect(dialog.locator(`a[href^="/events/${id}/buy"]`).first()).toBeVisible({ timeout: 15_000 })
+    await expect(dialog.getByRole('button', { name: /share event/i })).toHaveCount(0)
+    const res = await page.request.post('/api/profile/event-shares', { data: { event_id: id, share_method: 'clipboard' } })
+    expect(res.status()).toBe(400)
+  })
+})
